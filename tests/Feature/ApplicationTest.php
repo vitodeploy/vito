@@ -9,6 +9,7 @@ use App\Facades\SSH;
 use App\Models\Deployment;
 use App\Models\GitHook;
 use App\Models\Site;
+use App\Models\SourceControl;
 use App\Models\Worker;
 use App\Notifications\DeploymentCompleted;
 use App\SiteTypes\Blank;
@@ -122,8 +123,12 @@ test('cannot update a deployment script belonging to another site', function () 
     ]);
 });
 
-test('deploy classic', function () {
+test('deploy classic', function (bool $bitbucket) {
     SSH::fake('fake output');
+    if ($bitbucket) {
+        $this->site->update(['source_control_id' => SourceControl::factory()->bitbucket()->create(['user_id' => $this->user->id])->id]);
+        Http::fake(['api.bitbucket.org/*' => Http::response(['values' => []])]);
+    }
     Http::fake([
         'github.com/*' => Http::response([
             'sha' => '123',
@@ -156,9 +161,14 @@ test('deploy classic', function () {
 
     SSH::assertExecutedContains('cd -- '.escapeshellarg('/home/vito/'.$this->site->domain));
     SSH::assertExecutedContains('git pull');
+    if ($bitbucket) {
+        SSH::assertExecutedContains('Host bitbucket.org-'.$this->site->getSshKeyName()."\n        Hostname ssh.bitbucket.org");
+    } else {
+        SSH::assertNotExecutedContains('ssh-keyscan');
+    }
 
     Notification::assertSentTo($this->notificationChannel, DeploymentCompleted::class);
-});
+})->with(['github' => false, 'bitbucket' => true]);
 
 test('deploy proceeds when the source control API is temporarily unavailable', function (int $status) {
     SSH::fake('fake output');
@@ -287,8 +297,12 @@ test('deploy reverse proxy with port and start command is allowed', function () 
     ]);
 });
 
-test('deploy modern', function () {
+test('deploy modern', function (bool $bitbucket) {
     SSH::fake('fake output');
+    if ($bitbucket) {
+        $this->site->update(['source_control_id' => SourceControl::factory()->bitbucket()->create(['user_id' => $this->user->id])->id]);
+        Http::fake(['api.bitbucket.org/*' => Http::response(['values' => []])]);
+    }
     Http::fake([
         'github.com/*' => Http::response([
             'sha' => '123',
@@ -339,9 +353,12 @@ test('deploy modern', function () {
     expect($lastDeployment->release)->not->toBeNull();
 
     SSH::assertExecutedContains('composer install');
+    if ($bitbucket) {
+        SSH::assertExecutedContains('Host bitbucket.org-'.$this->site->getSshKeyName()."\n        Hostname ssh.bitbucket.org");
+    }
 
     Notification::assertSentTo($this->notificationChannel, DeploymentCompleted::class);
-});
+})->with(['github' => false, 'bitbucket' => true]);
 
 test('rollback', function () {
     SSH::fake('fake output');

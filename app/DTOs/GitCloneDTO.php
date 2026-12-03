@@ -23,5 +23,6 @@ final readonly class GitCloneDTO
         public ?string $commit = null,
         public ?int $siteId = null,
         public ?ServerLog $log = null,
+        public ?string $sshHostname = null,
     ) {}
 }
