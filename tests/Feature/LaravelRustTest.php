@@ -124,7 +124,7 @@ test('laravel rust sites generate native proxy configuration for supported webse
     HostedDomain::factory()->for($this->rustSite)->primary()->create(['domain' => 'rust.test']);
     $this->server->webserver()->update(['name' => $webserver]);
     $vhost = $this->rustSite->fresh()->webserver()->generateVhost($this->rustSite);
-    expect($vhost)->toContain('rust.test')->toContain('127.0.0.1:8500')->not->toContain('fastcgi');
+    expect($vhost)->toContain('rust.test')->toContain('localhost:8500')->not->toContain('fastcgi');
 })->with(['nginx', 'caddy']);
 
 test('laravel rust first deploy installs its process synchronously and rejects failed restarts', function () {
