@@ -78,22 +78,11 @@ class SyncSiteDeployKey
      */
     private function ensureSshKey(Site $site): void
     {
-        if ($site->ssh_key) {
+        if ($site->getRawOriginal('ssh_key') || ! empty($site->type_data['deploy_key_id'])) {
             return;
         }
 
-        $keyName = $site->getSshKeyName();
-        $publicKey = app(SetupDeployKey::class)->generateKey($site->server, $site->user ?? $site->server->getSshUser(), $keyName, $site->id);
-
-        if (str_starts_with($keyName, 'iuser_') && $site->isolatedUser) {
-            $site->isolatedUser->ssh_key = $publicKey;
-            $site->isolatedUser->save();
-            $site->setRelation('isolatedUser', $site->isolatedUser->fresh());
-
-            return;
-        }
-
-        $site->ssh_key = $publicKey;
+        $site->ssh_key = app(SetupDeployKey::class)->generateKey($site->server, $site->user ?? $site->server->getSshUser(), 'site_'.$site->id, $site->id);
         $site->save();
     }
 

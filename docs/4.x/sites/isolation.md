@@ -27,6 +27,11 @@ Sites that share a user also share that user's PHP-FPM pool and its installed
 If you prefer the older behaviour, simply give every site its own unique user. Sharing is optional.
 :::
 
+Each site still gets its own SSH key (`~/.ssh/site_<id>` in the shared user's home), registered as that site's deploy
+key, so sites sharing a user can deploy different repositories or the same repository. Sites that were set up with the
+user's shared key (`iuser_<id>`) on an earlier version keep using it; they only get their own key when their source
+control is switched to another token-based provider. GitHub App source controls do not use deploy keys.
+
 ## Usernames
 
 A username must:

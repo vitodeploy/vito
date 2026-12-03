@@ -49,7 +49,7 @@ use RuntimeException;
  * @property string $source_control
  * @property int $source_control_id
  * @property string $repository
- * @property string $ssh_key
+ * @property ?string $ssh_key
  * @property string $branch
  * @property SiteStatus $status
  * @property int $port
