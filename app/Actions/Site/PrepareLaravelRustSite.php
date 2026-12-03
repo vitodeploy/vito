@@ -3,9 +3,11 @@
 namespace App\Actions\Site;
 
 use App\Helpers\EnvParser;
+use App\Exceptions\SSHCommandError;
 use App\Models\Environment;
 use App\Models\Site;
 use App\RuntimePresets\LaravelRust;
+use App\SSH\OS\OS;
 use Illuminate\Support\Facades\DB;
 
 class PrepareLaravelRustSite
@@ -21,7 +23,11 @@ class PrepareLaravelRustSite
         if (trim($exists) !== 'exists') {
             $examplePath = $site->basePath().'/source/.env.example';
             $hasExample = trim($site->server->ssh($site->user)->exec(view('ssh.laravel-rust.has-env', ['path' => $examplePath]))) === 'exists';
-            $variables = collect(EnvParser::parse($hasExample ? $site->server->os()->readFile($examplePath) : ''))->keyBy('key');
+            $example = $hasExample ? $site->server->ssh($site->user)->clearLog()->exec(view('ssh.laravel-rust.read-example', ['path' => $examplePath, 'limit' => OS::READ_LIMIT])) : '';
+            if (strlen($example) > OS::READ_LIMIT) {
+                throw new SSHCommandError('The environment template is larger than '.OS::READ_LIMIT.' bytes.');
+            }
+            $variables = collect(EnvParser::parse($example))->keyBy('key');
             foreach ((new LaravelRust)->defaultVariables(new Environment, []) as $key => $variable) {
                 if ($key !== 'APP_KEY' || empty($variables->get($key)['value'])) {
                     $variables->put($key, ['key' => $key, ...$variable]);

@@ -133,6 +133,27 @@ test('native environment publication can retry without treating a staged file as
     expect($this->rustSite->fresh()->env_variables)->toContain('APP_KEY');
 });
 
+test('native environment templates use bounded isolated reads and never publish on read failure', function (bool $oversized) {
+    $ssh = Mockery::mock(SSHFake::class, [''])->makePartial();
+    $ssh->shouldReceive('exec')->withArgs(fn ($command) => $command instanceof \Illuminate\Contracts\View\View && $command->name() === 'ssh.laravel-rust.has-env')
+        ->andReturnUsing(fn ($command): string => str_ends_with($command->getData()['path'], '.env.example') ? 'exists' : '');
+    $ssh->shouldReceive('exec')->withArgs(fn ($command) => $command instanceof \Illuminate\Contracts\View\View && $command->name() === 'ssh.laravel-rust.read-example')
+        ->once()->andReturnUsing(function ($command) use ($ssh, $oversized): string {
+            expect((new ReflectionProperty(\App\Helpers\SSH::class, 'asUser'))->getValue($ssh))->toBe($this->rustSite->user);
+            expect($command->render())->toContain('head -c 1048577 --')->not->toContain('sudo');
+            if (! $oversized) {
+                throw new SSHCommandError('Permission denied');
+            }
+
+            return str_repeat('x', \App\SSH\OS\OS::READ_LIMIT + 1);
+        });
+    SSH::swap($ssh);
+    expect(fn () => app(PrepareLaravelRustSite::class)->handle($this->rustSite))->toThrow(SSHCommandError::class);
+    expect($this->rustSite->fresh()->modernDeploymentEnabled())->toBeFalse()->and(SSH::getUploadedContent())->toBe('');
+    SSH::assertNotExecutedContains('mv --no-clobber');
+    SSH::assertNotExecutedContains('.env.vito-initial');
+})->with([false, true]);
+
 test('native connection urls stay masked for imported and later populated environments', function (bool $imported) {
     SSH::fake($imported ? 'exists' : '');
     app(PrepareLaravelRustSite::class)->handle($this->rustSite);
