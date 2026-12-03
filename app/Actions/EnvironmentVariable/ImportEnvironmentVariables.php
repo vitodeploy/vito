@@ -117,7 +117,7 @@ class ImportEnvironmentVariables
         foreach ($lines as $index => $line) {
             if ($open !== null) {
                 $open[] = $line;
-                if (Lines::process(['A="', $line]) !== []) {
+                if ($this->closesQuote($line)) {
                     $entries[$start] = implode("\n", $open);
                     $open = null;
                 }
@@ -127,7 +127,7 @@ class ImportEnvironmentVariables
             if (trim($line) === '' || str_starts_with(trim($line), '#')) {
                 continue;
             }
-            if (Lines::process([$line]) === []) {
+            if ($this->opensQuote($line)) {
                 [$open, $start] = [[$line], $index + 1];
 
                 continue;
@@ -140,5 +140,23 @@ class ImportEnvironmentVariables
         }
 
         return $entries;
+    }
+
+    /**
+     * Whether the line starts a quoted value that continues on the next line.
+     * A sentinel entry follows the line, so the result does not depend on whether
+     * phpdotenv emits or drops an unterminated value.
+     */
+    private function opensQuote(string $line): bool
+    {
+        return count(Lines::process([$line, 'SENTINEL='])) < 2;
+    }
+
+    /**
+     * Whether the line closes a quoted value opened on an earlier line.
+     */
+    private function closesQuote(string $line): bool
+    {
+        return count(Lines::process(['OPEN="', $line, 'SENTINEL='])) === 2;
     }
 }
