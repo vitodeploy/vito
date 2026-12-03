@@ -97,7 +97,8 @@ test('site deploy key retries preserve generated keys and skip completed registr
     expect(fn () => $method->invoke($type))->toThrow(FailedToDeployGitKey::class);
     expect($site->fresh()->ssh_key)->toBe('ssh-rsa retry-public-key');
     if ($isolated) {
-        expect($site->isolatedUser->fresh()->ssh_key)->toBe('ssh-rsa retry-public-key');
+        expect($site->isolatedUser->fresh()->ssh_key)->toBeNull();
+        expect($site->fresh()->getSshKeyName())->toBe('site_'.$site->id);
     }
 
     SSH::fake();
