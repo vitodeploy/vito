@@ -109,13 +109,17 @@ test('native rust constraints apply to tooling options and installs through ever
     $this->actingAs($this->user);
     foreach ([$this->isolatedSite, $this->sibling] as $site) {
         $this->get(route('site-tooling', ['server' => $this->server, 'site' => $site]))
-            ->assertOk()->assertInertia(fn (AssertableInertia $assert) => $assert->where('supported_versions.rust', ['1.99']));
-        $this->post(route('site-tooling.install', ['server' => $this->server, 'site' => $site, 'tool' => 'rust']), ['version' => '1.98'])
-            ->assertSessionHasErrors('version');
+            ->assertOk()->assertInertia(fn (AssertableInertia $assert) => $assert->where('supported_versions.rust', ['1.99'])->where('supported_versions.node', ['24', '22']));
+        foreach (['rust' => '1.98', 'node' => '23'] as $tool => $version) {
+            $this->post(route('site-tooling.install', ['server' => $this->server, 'site' => $site, 'tool' => $tool]), ['version' => $version])
+                ->assertSessionHasErrors('version');
+        }
     }
-    $job = (new InstallSiteToolingJob($this->sibling, 'rust', '1.98'))->withFakeQueueInteractions();
-    $job->handle();
-    $job->assertFailedWith(\Illuminate\Validation\ValidationException::class);
+    foreach (['rust' => '1.98', 'node' => '23'] as $tool => $version) {
+        $job = (new InstallSiteToolingJob($this->sibling, $tool, $version))->withFakeQueueInteractions();
+        $job->handle();
+        $job->assertFailedWith(\Illuminate\Validation\ValidationException::class);
+    }
 });
 
 test('non isolated site is forbidden', function () {

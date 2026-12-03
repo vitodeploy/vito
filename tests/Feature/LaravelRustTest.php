@@ -193,6 +193,9 @@ test('laravel rust site refuses classic deployment and incompatible installed to
     SiteToolingState::completeInstall($this->rustSite, 'rust', '1.98');
     expect(fn () => $type->assertReadyToDeploy())->toThrow(ValidationException::class);
     SiteToolingState::completeInstall($this->rustSite, 'rust', '1.99');
+    SiteToolingState::completeInstall($this->rustSite, 'node', '23');
+    expect(fn () => $type->assertReadyToDeploy())->toThrow(ValidationException::class);
+    SiteToolingState::completeInstall($this->rustSite, 'node', '24');
     $type->assertReadyToDeploy();
     expect($type->defaultDeploymentScript())->toContain('exit 1');
 });

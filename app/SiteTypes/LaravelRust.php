@@ -9,6 +9,7 @@ use App\Enums\WorkerStatus;
 use App\Models\Deployment;
 use App\Models\Site;
 use App\RuntimePresets\LaravelRust as Preset;
+use App\Tooling\NodeTooling;
 use App\Tooling\RustTooling;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -43,7 +44,7 @@ class LaravelRust extends AbstractProxiedSiteType
 
     public static function toolingVersionConstraints(): array
     {
-        return ['rust' => (new Preset)->versions()];
+        return ['rust' => (new Preset)->versions(), 'node' => ['24', '22']];
     }
 
     public static function formFields(): array
@@ -94,6 +95,9 @@ class LaravelRust extends AbstractProxiedSiteType
         }
         if (! in_array((new RustTooling)->installedVersion($this->site), (new Preset)->versions(), true)) {
             throw ValidationException::withMessages(['rust_version' => 'Laravel Rust requires Rust 1.99 or later. Install a supported toolchain before deploying.']);
+        }
+        if (! in_array((new NodeTooling)->installedVersion($this->site), static::toolingVersionConstraints()['node'], true)) {
+            throw ValidationException::withMessages(['node_version' => 'Laravel Rust requires Node.js 22 or 24. Install a supported version before deploying.']);
         }
     }
 
