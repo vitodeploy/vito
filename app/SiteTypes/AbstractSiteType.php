@@ -151,6 +151,8 @@ abstract class AbstractSiteType implements SiteType
         }
 
         if ($this->repositoryAlreadyCloned()) {
+            app(Git::class)->refreshSshHost($this->site);
+
             return;
         }
         app(Git::class)->clone($this->site);

@@ -1065,8 +1065,11 @@ test('see logs', function () {
         ->assertInertia(fn (AssertableInertia $page) => $page->component('sites/logs'));
 });
 
-test('change branch', function () {
+test('change branch', function (bool $bitbucket) {
     SSH::fake();
+    if ($bitbucket) {
+        $this->site->update(['source_control_id' => SourceControl::factory()->bitbucket()->create(['user_id' => $this->user->id])->id]);
+    }
 
     $this->actingAs($this->user);
 
@@ -1082,7 +1085,12 @@ test('change branch', function () {
     expect($this->site->branch)->toEqual('master');
 
     SSH::assertExecutedContains("git checkout -f 'master'");
-});
+    if ($bitbucket) {
+        SSH::assertExecutedContains('Host bitbucket.org-'.$this->site->getSshKeyName()."\n        Hostname ssh.bitbucket.org");
+    } else {
+        SSH::assertNotExecutedContains('ssh-keyscan');
+    }
+})->with(['github' => false, 'bitbucket' => true]);
 
 test('change branch with modern deployment checks out the source, not the live release', function () {
     SSH::fake();

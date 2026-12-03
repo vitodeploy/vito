@@ -95,6 +95,7 @@ class DeployJob implements ShouldQueue
 
     private function handleClassicDeployment($site, $log): void
     {
+        app(Git::class)->refreshSshHost($site);
         $site->server->os()->runScript(
             path: $site->path,
             script: $site->deploymentScript->content,
