@@ -10,6 +10,7 @@ types for provide more features out of the box for some specific PHP application
 - PHP (Any other PHP applications)
 - PHP Blank
 - Laravel
+- Laravel Rust (beta)
 - Node.js
 - Bun
 - Blank (Reverse Proxy)
@@ -78,3 +79,49 @@ Vito supports PHPMyAdmin installation out of the box. It will install PHPMyAdmin
 You can use your server as a load balancer by adding a new site with the Load Balancer site type.
 
 Read more about [Load Balancer](./load-balancer.md).
+
+### Laravel Rust (beta)
+
+Select **Laravel Rust**, an isolated user, the repository/branch, Rust **1.99**,
+Node **24** (or 22), and an unused port. Install a webserver and Supervisor first;
+PHP-FPM and Composer are not required. The server needs a native C compiler,
+linker, `pkg-config` and OpenSSL headers (on Ubuntu: `build-essential pkg-config
+libssl-dev`). Builds run on the server, for its architecture.
+
+This preset targets one application at the repository root. It follows the
+[official deployment contract](https://laravel.com/rust/docs/deployment) and the
+[official starter](https://github.com/laravel/cloud-starter-laravel-rust/tree/12cf9c6462d8efd4bafa130c8ebd0c682b198567),
+whose lockfile uses `laravel-rust` 0.1.4. The framework is beta; pin and test your
+application's dependencies before upgrading.
+
+Vito enables release directories during installation. **Build** runs a release
+Cargo build (`--locked` when a lockfile exists), resolves the root package's single
+binary using Cargo metadata, and copies it to `.vito/bin/app` in that release.
+The original binary name need not be `app`. A repository with multiple binaries
+needs edited build/start commands. If `package.json` exists, frontend dependencies
+and `npm run build` are required; a failed frontend build fails deployment.
+Without that manifest, frontend building is skipped. `public/` and
+`resources/views/` stay in the release. Classic deployment is not supported.
+
+Before the first deploy, review **Environment variables**. Vito initializes
+`APP_ENV=production`, `APP_DEBUG=false`, `APP_URL` and a secret `APP_KEY` when there
+is no `.env`. Import your existing key when moving an application. Configure
+`DATABASE_URL` with URL-encoded credentials and `DB_CONNECTION=postgres` (not
+`pgsql`) or `mysql`. Create the database/user through the existing database
+controls. The starter enables PostgreSQL; other drivers require their framework
+Cargo features. The editable **Pre-flight** default runs
+`./.vito/bin/app migrate --force --no-interaction`.
+
+`.env` and `storage/` are shared across releases. Redeploys do not regenerate keys
+or replace user configuration. The managed web worker runs from the application
+root, binds `SERVER_HOST=127.0.0.1`, and takes `SERVER_PORT` from the site's port.
+After changing the port, restart the worker. Use the existing deployment logs,
+worker logs and restart controls. Each release builds a separate binary so a
+running executable is not overwritten.
+
+Queues and scheduling are opt-in. Add a site worker running
+`./.vito/bin/app queue:work` and a site cron job running
+`./.vito/bin/app schedule:run` every minute. Use the isolated account and the
+site's `current` directory. Keep **Restart workers** enabled on the Pre-flight
+script so queue workers load the new release. Database queue/cache/session
+backends require migrations. Code rollback does **not** reverse database changes.

@@ -160,9 +160,15 @@ abstract class AbstractProxiedSiteType extends AbstractSiteType
                 'environment' => $this->site->worker_environment ?: null,
             ],
             $this->site,
+            installImmediately: $this->installBootstrapWorkerImmediately(),
         );
 
         $this->site->jsonUpdate('type_data', 'bootstrap_worker_id', $created->id);
+    }
+
+    protected function installBootstrapWorkerImmediately(): bool
+    {
+        return false;
     }
 
     public function bootstrapWorker(): ?Worker

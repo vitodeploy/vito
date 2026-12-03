@@ -14,6 +14,7 @@ use App\SiteFeatures\ModernDeployment\Enable;
 use App\SiteTypes\Blank;
 use App\SiteTypes\BunSite;
 use App\SiteTypes\Laravel;
+use App\SiteTypes\LaravelRust;
 use App\SiteTypes\LoadBalancer;
 use App\SiteTypes\NodeJS;
 use App\SiteTypes\NodeSite;
@@ -35,6 +36,11 @@ class SiteTypeServiceProvider extends ServiceProvider
         $this->php();
         $this->phpBlank();
         $this->laravel();
+        RegisterSiteType::make(LaravelRust::id())
+            ->label('Laravel Rust')
+            ->handler(LaravelRust::class)
+            ->form(DynamicForm::make(LaravelRust::formFields()))
+            ->register();
         $this->nodeJS();
         $this->nodeSite();
         $this->bunSite();

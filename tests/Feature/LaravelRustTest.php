@@ -1,0 +1,159 @@
+<?php
+
+use App\Actions\Site\PrepareLaravelRustSite;
+use App\Actions\Worker\InstallWorker;
+use App\Enums\WorkerStatus;
+use App\Events\SocketEvent;
+use App\Facades\SSH;
+use App\Helpers\ComponentVariables;
+use App\Models\Application;
+use App\Models\Component;
+use App\Models\ComponentCapability;
+use App\Models\Deployment;
+use App\Models\Environment;
+use App\Models\EnvironmentVariable;
+use App\Models\HostedDomain;
+use App\Models\Site;
+use App\Models\Worker;
+use App\RuntimePresets\LaravelRust;
+use App\SiteTypes\LaravelRust as LaravelRustSite;
+use App\Support\RepositoryFiles;
+use App\Tooling\SiteToolingState;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    SSH::fake('');
+    Http::fake();
+    Queue::fake();
+    Event::fake([SocketEvent::class]);
+    $this->rustSite = Site::factory()->create([
+        'server_id' => $this->server->id, 'type' => 'laravel-rust', 'user' => 'rustapp',
+        'domain' => 'rust.test', 'path' => '/home/rustapp/rust.test', 'port' => 8500,
+        'type_data' => ['rust_version' => '1.99', 'node_version' => '24'],
+    ]);
+});
+
+test('laravel rust detects the pinned official manifest and offers only compatible toolchains', function () {
+    $manifest = file_get_contents(base_path('tests/Fixtures/laravel-rust/Cargo.toml'));
+    $files = new RepositoryFiles(fn (string $path): ?string => $path === 'Cargo.toml' ? $manifest : null);
+    expect((new LaravelRust)->detect($files))->toBe(['1.99']);
+    $descriptor = collect($this->actingAs($this->user)->getJson('/bootstrap')->assertSuccessful()->json('configs.application.runtimes'))->firstWhere('id', 'laravel-rust');
+    expect($descriptor['versions'])->toBe(['1.99'])
+        ->and($descriptor['web_mode'])->toBe('proxy')
+        ->and($descriptor['required_services'])->toBe(['webserver', 'process_manager']);
+});
+
+test('laravel rust ignores absent malformed and unrelated cargo dependencies', function (?string $manifest) {
+    $files = new RepositoryFiles(fn (string $path): ?string => $path === 'Cargo.toml' ? $manifest : null);
+    expect((new LaravelRust)->detect($files))->toBeNull();
+})->with([
+    null, '', '[package]', "[package]\nname = \"app\"\n[dependencies]\nserde = \"1\"",
+    "[package]\nname = \"app\"\n[dev-dependencies]\nlaravel-rust = \"0.1\"",
+    "[package]\nname = \"app\"\n[dependencies]\n# laravel-rust = \"0.1\"",
+    "[package]\nname = \"app\"\n[dependencies]\nlaravel-rust = { version = \"0.1\"",
+    "[package]\nname = \"app\"\n[dependencies]\nlaravel-rust = { version = \"0.1\", invalid }",
+    "[package]\nname = \"app\"\n[dependencies]\nlaravel-rust = \"\"",
+]);
+
+test('laravel rust detects string and table dependency forms', function (string $dependency) {
+    $manifest = "[package]\nname = \"renamed-app\"\n".$dependency;
+    expect((new LaravelRust)->detect(new RepositoryFiles(fn (string $path): ?string => $path === 'Cargo.toml' ? $manifest : null)))->toBe(['1.99']);
+})->with(["[dependencies]\nlaravel-rust = '0.1'", "[dependencies.laravel-rust]\nversion = \"0.1\""]);
+
+test('laravel rust generates secret keys and preserves imported keys', function () {
+    $preset = new LaravelRust;
+    $generated = $preset->defaultVariables(new Environment, []);
+    $key = 'base64:'.base64_encode(str_repeat('x', 32));
+    expect(strlen(base64_decode(substr($generated['APP_KEY']['value'], 7), true)))->toBe(32)
+        ->and($generated['APP_KEY']['is_secret'])->toBeTrue()
+        ->and($preset->defaultVariables(new Environment, ['app_key' => $key])['APP_KEY']['value'])->toBe($key)
+        ->and(Validator::make(['app_key' => $key], $preset->creationRules())->passes())->toBeTrue()
+        ->and(Validator::make(['app_key' => 'short'], $preset->creationRules())->passes())->toBeFalse()
+        ->and($preset->sharedPaths())->toBe(['storage'])
+        ->and($preset->schedulerCommand())->toBe('./.vito/bin/app schedule:run');
+});
+
+test('laravel rust site installation seeds release scripts and persistent resources once', function () {
+    app(PrepareLaravelRustSite::class)->handle($this->rustSite);
+    $site = $this->rustSite->fresh();
+    expect($site->modernDeploymentEnabled())->toBeTrue()
+        ->and($site->path)->toBe('/home/rustapp/rust.test/current')
+        ->and($site->resolveEnvPath())->toBe('/home/rustapp/rust.test/source/.env')
+        ->and($site->env_variables)->toContain('APP_KEY');
+    $this->assertDatabaseHas('deployment_scripts', ['site_id' => $site->id, 'name' => 'build', 'content' => (new LaravelRust)->defaultScripts()['build']]);
+    $this->assertDatabaseHas('deployment_scripts', ['site_id' => $site->id, 'name' => 'pre-flight', 'content' => "./.vito/bin/app migrate --force --no-interaction\n"]);
+    SSH::assertExecutedContains('/source/storage');
+    $site->buildScript->update(['content' => 'custom build']);
+    app(PrepareLaravelRustSite::class)->handle($site);
+    expect($site->fresh()->buildScript->content)->toBe('custom build');
+});
+
+test('laravel rust site preserves an existing environment during installation', function () {
+    SSH::fake('exists');
+    app(PrepareLaravelRustSite::class)->handle($this->rustSite);
+    SSH::assertNotExecutedContains('cp --');
+    expect($this->rustSite->fresh()->env_variables)->toBeNull();
+});
+
+test('laravel rust site refuses classic deployment and incompatible installed tooling', function () {
+    $type = $this->rustSite->type();
+    expect(fn () => $type->assertReadyToDeploy())->toThrow(ValidationException::class);
+    app(PrepareLaravelRustSite::class)->handle($this->rustSite);
+    SiteToolingState::completeInstall($this->rustSite, 'rust', '1.98');
+    expect(fn () => $type->assertReadyToDeploy())->toThrow(ValidationException::class);
+    SiteToolingState::completeInstall($this->rustSite, 'rust', '1.99');
+    $type->assertReadyToDeploy();
+    expect($type->defaultDeploymentScript())->toContain('exit 1');
+});
+
+test('laravel rust site process ports override user environment and follow port changes', function () {
+    $worker = Worker::factory()->create(['server_id' => $this->server->id, 'site_id' => $this->rustSite->id, 'environment' => [['key' => 'SERVER_PORT', 'value' => '9999', 'is_secret' => false]]]);
+    expect($worker->effectiveEnvironment())->toMatchArray(['SERVER_HOST' => '127.0.0.1', 'SERVER_PORT' => '8500']);
+    $this->rustSite->update(['port' => 8501]);
+    expect($worker->fresh()->effectiveEnvironment()['SERVER_PORT'])->toBe('8501');
+});
+
+test('laravel rust sites generate native proxy configuration for supported webservers', function (string $webserver) {
+    HostedDomain::factory()->for($this->rustSite)->primary()->create(['domain' => 'rust.test']);
+    $this->server->webserver()->update(['name' => $webserver]);
+    $vhost = $this->rustSite->fresh()->webserver()->generateVhost($this->rustSite);
+    expect($vhost)->toContain('rust.test')->toContain('127.0.0.1:8500')->not->toContain('fastcgi');
+})->with(['nginx', 'caddy']);
+
+test('laravel rust first deploy installs its process synchronously and rejects failed restarts', function () {
+    $deployment = Deployment::factory()->create(['site_id' => $this->rustSite->id]);
+    $this->rustSite->type()->afterDeploy($deployment);
+    $worker = $this->rustSite->workers()->sole();
+    expect($worker->status)->toBe(WorkerStatus::RUNNING)
+        ->and($worker->command)->toBe('./.vito/bin/app')
+        ->and($worker->user)->toBe('rustapp');
+    $worker->update(['status' => WorkerStatus::FAILED]);
+    expect(fn () => $this->rustSite->fresh()->type()->afterDeploy($deployment))->toThrow(RuntimeException::class, 'Site processes failed to start.');
+});
+
+test('laravel rust first process failure is persisted and bubbles up to deployment', function () {
+    $this->mock(InstallWorker::class)->shouldReceive('install')->once()->andThrow(new RuntimeException('Process failed to start'));
+    $deployment = Deployment::factory()->create(['site_id' => $this->rustSite->id]);
+    expect(fn () => $this->rustSite->type()->afterDeploy($deployment))->toThrow(RuntimeException::class, 'Process failed to start');
+    $this->assertDatabaseHas('workers', ['site_id' => $this->rustSite->id, 'status' => WorkerStatus::FAILED->value]);
+    Event::assertDispatched(SocketEvent::class, fn ($event) => $event->data->type === 'worker.updated');
+});
+
+test('laravel rust uses each component allocated port even with an environment wide port', function () {
+    $application = Application::factory()->create(['runtime' => 'laravel-rust']);
+    foreach ([8500, 8501] as $port) {
+        $environment = Environment::factory()->for($application)->create(['runtime_version' => '1.99']);
+        EnvironmentVariable::factory()->for($environment)->create(['key' => 'SERVER_PORT', 'value' => '9000']);
+        $component = Component::factory()->for($environment)->for($this->server)->create(['user' => 'app'.$port]);
+        ComponentCapability::factory()->for($component)->create(['capability' => 'web', 'config' => ['port' => $port]]);
+        expect(ComponentVariables::resolve($component)['PORT']['value'])->toBe((string) $port);
+    }
+    expect((new LaravelRust)->startCommand())->toBe('env SERVER_HOST=127.0.0.1 SERVER_PORT="$PORT" ./.vito/bin/app');
+});

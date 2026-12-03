@@ -33,6 +33,37 @@ final class RepositoryFiles
 
     public function tomlString(string $path, string $table, string $key): ?string
     {
+        if (! preg_match('/^\h*'.preg_quote($key, '/').'\h*=\h*(["\'])([^"\'\r\n]*)\1\h*(?:#[^\r\n]*)?\r?$/m', $this->tomlSection($path, $table), $value)) {
+            return null;
+        }
+
+        return $value[2];
+    }
+
+    public function tomlDependencyVersion(string $path, string $dependency): ?string
+    {
+        $version = $this->tomlString($path, 'dependencies', $dependency)
+            ?? $this->tomlString($path, 'dependencies.'.$dependency, 'version');
+        if ($version !== null) {
+            return $version !== '' ? $version : null;
+        }
+
+        if (! preg_match('/^\h*'.preg_quote($dependency, '/').'\h*=\h*\{([^\r\n{}]*)\}\h*(?:#[^\r\n]*)?\r?$/m', $this->tomlSection($path, 'dependencies'), $table)) {
+            return null;
+        }
+
+        $string = '(?:"[^"\\\\\r\n]*"|\'[^\'\r\n]*\')';
+        $value = '(?:'.$string.'|true|false|\[\h*(?:'.$string.'(?:\h*,\h*'.$string.')*\h*,?)?\h*\])';
+        if (! preg_match('/\A\h*[\w-]+\h*=\h*'.$value.'(?:\h*,\h*[\w-]+\h*=\h*'.$value.')*\h*\z/', $table[1])
+            || ! preg_match('/(?:\A|,)\h*version\h*=\h*(["\'])([^"\']+)\1(?:\h*,|\h*\z)/', $table[1], $match)) {
+            return null;
+        }
+
+        return $match[2];
+    }
+
+    private function tomlSection(string $path, string $table): string
+    {
         $contents = preg_replace(
             <<<'REGEX'
             /"""(?:\\.|(?!""").)*"""|'''.*?'''|(?:"(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*'|#[^\r\n]*)(*SKIP)(*F)/s
@@ -41,13 +72,10 @@ final class RepositoryFiles
             $this->get($path) ?? '',
         ) ?? '';
         if (! preg_match('/^\h*\[\h*'.preg_quote($table, '/').'\h*\]\h*(?:#[^\r\n]*)?\r?$(.*?)(?=^\h*\[|\z)/ms', $contents, $section)) {
-            return null;
-        }
-        if (! preg_match('/^\h*'.preg_quote($key, '/').'\h*=\h*(["\'])([^"\'\r\n]*)\1\h*(?:#[^\r\n]*)?\r?$/m', $section[1], $value)) {
-            return null;
+            return '';
         }
 
-        return $value[2];
+        return $section[1];
     }
 
     /**

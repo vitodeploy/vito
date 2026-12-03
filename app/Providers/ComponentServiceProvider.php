@@ -11,6 +11,7 @@ use App\RuntimePresets\Bun;
 use App\RuntimePresets\Custom;
 use App\RuntimePresets\Go;
 use App\RuntimePresets\Laravel;
+use App\RuntimePresets\LaravelRust;
 use App\RuntimePresets\NodeJS;
 use App\RuntimePresets\PHP;
 use App\RuntimePresets\Pnpm;
@@ -26,7 +27,7 @@ class ComponentServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        foreach ([PHP::class, NodeJS::class, Bun::class, Pnpm::class, Yarn::class, StaticSite::class, Custom::class, Go::class, Rust::class, Python::class, Laravel::class] as $preset) {
+        foreach ([PHP::class, NodeJS::class, Bun::class, Pnpm::class, Yarn::class, StaticSite::class, Custom::class, Go::class, Rust::class, Python::class, Laravel::class, LaravelRust::class] as $preset) {
             RegisterRuntimePreset::make($preset::id())
                 ->handler($preset)
                 ->register();

@@ -132,7 +132,7 @@ paths:
               properties:
                 type:
                   type: string
-                  description: Site type
+                  description: Site type. Built-in values include php, php-blank, laravel, laravel-rust, node, bun, blank, wordpress, phpmyadmin and load-balancer.
                   example: 'laravel'
                 domain:
                   type: string
@@ -166,10 +166,19 @@ paths:
                   type: integer
                   description: Source control provider ID
                   example: 1
+                rust_version:
+                  type: string
+                  enum: ['1.99']
+                  description: Required for laravel-rust. Installs the selected Rust series using Mise.
+                port:
+                  type: integer
+                  minimum: 1024
+                  maximum: 65535
+                  description: Required for laravel-rust and other reverse proxy sites.
                 node_version:
                   type: string
                   enum: ['none', '22', '23', '24']
-                  description: 'Node.js runtime version to install via mise on the isolated user. `none` skips installation. Defaults to `none` for `php`, `php-blank`, and `laravel`. Locked to the existing version if any sibling site under the same isolated user already has Node configured.'
+                  description: 'Node.js runtime version to install via mise on the isolated user. `laravel-rust` requires 24 or 22. `none` skips installation for other types. Defaults to `none` for `php`, `php-blank`, and `laravel`. Locked to the existing version if any sibling site under the same isolated user already has Node configured.'
                   example: 'none'
                 bun_version:
                   type: string

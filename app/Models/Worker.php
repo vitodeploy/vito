@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use App\Enums\WorkerStatus;
-use App\Helpers\SiteShellEnvironment;
 use App\Services\ProcessManager\ProcessManager;
 use App\Traits\HasExclusiveOwner;
 use Database\Factories\WorkerFactory;
@@ -173,7 +172,7 @@ class Worker extends AbstractModel
         $base = $this->environmentMap();
 
         if ($this->site_id && $this->site) {
-            return array_merge($base, SiteShellEnvironment::collect($this->site));
+            return array_merge($base, $this->site->type()->deploymentEnvironment());
         }
 
         return $base;

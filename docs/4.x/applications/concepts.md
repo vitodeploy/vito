@@ -18,6 +18,7 @@ The deployment core is runtime-agnostic. Presets suggest editable scripts, comma
 | --- | --- | --- |
 | PHP | FPM | PHP-FPM with the selected PHP version |
 | Laravel | FPM | Suggested build/release scripts, public directory and shared storage |
+| Laravel Rust | Proxy | Rust 1.99+, resolved release binary, frontend build and persistent storage |
 | Node | Proxy | Per-component Node tooling and a managed application process |
 | Bun | Proxy | Per-component Bun tooling and a managed application process |
 | Go | Proxy | Per-component Go toolchain; builds `./app` from the root package |
@@ -52,3 +53,41 @@ The overview shows the latest run, component/domain status, preset warnings and 
 ## Beta boundaries
 
 Use disposable environments to validate your deployment and recovery procedure before relying on it for production. Deployment recovery cannot reverse database migrations or other external effects of scripts. Sites retain their existing workflows. Component moves between servers, Site conversion, application-specific raw vhost editing and a public Applications API are not provided.
+
+## Laravel Rust (beta)
+
+Choose **Laravel Rust** for the official root-level Rust application layout.
+Detection recognizes the `laravel-rust` dependency in `Cargo.toml` ahead of generic
+Rust and frontend manifests; Composer keeps priority. Single-line string,
+inline-table and `[dependencies.laravel-rust]` version declarations are supported.
+Manual runtime and command selection remain available. Only Rust 1.99 or later
+is offered; the current selectable series is 1.99. Node 24 is installed for the
+starter's frontend. See the [site preset](../sites/site-types.md#laravel-rust-beta)
+for the pinned upstream starter, native prerequisites and beta limitations.
+
+The build resolves the root package's single Cargo binary to `.vito/bin/app`
+inside each release. Cargo.lock is respected. Frontend installation/build runs
+only when `package.json` exists, and failures stop the release. Assets and views
+remain in the release, while `storage/` is shared. These defaults are editable;
+multiple binaries, workspaces and monorepo discovery are not included.
+
+The web command maps the component's allocated `PORT` to `SERVER_PORT`, overriding
+an environment-wide `SERVER_PORT`, and sets `SERVER_HOST=127.0.0.1`. Keep that
+mapping when editing the start command. Processes run from the release root under
+the component's isolated account. Each component keeps its own port.
+
+Creation generates a secret `APP_KEY`, or imports the key supplied under
+**Advanced**. Redeploys preserve it. Review `APP_URL` and production settings under
+**Variables**. Database attachments supply an encoded `DATABASE_URL` and the
+framework connection name (`postgres` or `mysql`); Redis attachments supply an
+encoded `REDIS_URL`. Do not replace these with Laravel PHP's `pgsql` alias. Enable
+the matching Cargo database feature when using a driver other than the starter's
+PostgreSQL. Named attachments prefix variables with their alias, so applications
+must configure additional named connections explicitly.
+
+The editable release command runs `./.vito/bin/app migrate --force --no-interaction`.
+Worker and scheduler capabilities remain opt-in: use `./.vito/bin/app queue:work`
+for a worker and `./.vito/bin/app schedule:run` for the scheduler. Existing release
+activation restarts workers and scheduler execution uses the current release.
+Application failure recovery and rollback follow the normal
+[deployment contract](deployments.md); code rollback cannot reverse schema changes.

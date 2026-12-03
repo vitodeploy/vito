@@ -523,3 +523,18 @@ test('database deletion and configuration uploads hold the attachment admission 
     expect($lock->get())->toBeTrue();
     $lock->release();
 });
+
+test('laravel rust attachments retain encoded urls and use native connection names', function (string $engine, string $connection) {
+    $this->application->update(['runtime' => 'laravel-rust']);
+    $this->server->database()->update(['name' => $engine]);
+    $attachment = app(AttachDatabase::class)->attach($this->environment, ['server_id' => $this->server->id, 'database_id' => $this->database->id]);
+    $attachment->credentials = ['username' => 'native', 'password' => 'p@ss:/?#'];
+    $attachment->save();
+    $generic = AttachmentVariables::for($attachment, $this->component);
+    expect($generic['DATABASE_URL'])->toContain('p%40ss%3A%2F%3F%23@')
+        ->and($this->application->preset()->attachmentAliases($attachment, $generic))->toBe(['DB_CONNECTION' => $connection]);
+    $attachment->alias = 'REPORTING';
+    expect($this->application->preset()->attachmentAliases($attachment, []))->toBe(['REPORTING_DB_CONNECTION' => $connection]);
+    $attachment->attachable_type = (new \App\Models\Service)->getMorphClass();
+    expect($this->application->preset()->attachmentAliases($attachment, []))->toBe([]);
+})->with([['postgresql', 'postgres'], ['mysql', 'mysql']]);
