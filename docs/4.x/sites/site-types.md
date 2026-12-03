@@ -121,7 +121,8 @@ running executable is not overwritten.
 
 Queues and scheduling are opt-in. Add a site worker running
 `./.vito/bin/app queue:work` and a site cron job running
-`./.vito/bin/app schedule:run` every minute. Use the isolated account and the
-site's `current` directory. Keep **Restart workers** enabled on the Pre-flight
+`cd /home/USER/DOMAIN/current && ./.vito/bin/app schedule:run` every minute,
+replacing `USER` and `DOMAIN` with the site's values. Use the isolated account;
+cron does not enter the site directory automatically. Keep **Restart workers** enabled on the Pre-flight
 script so queue workers load the new release. Database queue/cache/session
 backends require migrations. Code rollback does **not** reverse database changes.

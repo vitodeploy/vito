@@ -2,6 +2,7 @@
 
 namespace App\Jobs\Site\Tooling;
 
+use App\Actions\Site\Tooling\InstallSiteTooling;
 use App\Jobs\Worker\RefreshSiteWorkerConfigsJob;
 use App\Models\ServerLog;
 use App\Models\Site;
@@ -43,6 +44,7 @@ class InstallSiteToolingJob implements ShouldBeUnique, ShouldQueue
                 throw new RuntimeException("Tooling '{$this->toolId}' is not registered; it may have been removed or the worker is out of sync.");
             }
 
+            app(InstallSiteTooling::class)->validateVersion($this->site, $this->toolId, ['version' => $this->version]);
             $tool->install($this->site, $this->version);
 
             SiteToolingState::completeInstall($this->site, $this->toolId, $this->version);

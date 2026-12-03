@@ -17,10 +17,10 @@ class PrepareLaravelRustSite
         }
 
         $ssh = $site->server->ssh($site->user);
-        $envPath = $site->path.'/.env';
+        $envPath = $site->basePath().'/source/.env';
         $exists = $ssh->exec(view('ssh.laravel-rust.has-env', ['path' => $envPath]));
         if (trim($exists) !== 'exists') {
-            $ssh->exec(view('ssh.laravel.ensure-env', ['envPath' => $envPath, 'examplePath' => $site->path.'/.env.example']));
+            $ssh->exec(view('ssh.laravel.ensure-env', ['envPath' => $envPath, 'examplePath' => $site->basePath().'/source/.env.example']));
             $variables = collect(EnvParser::parse($site->server->os()->readFile($envPath)))->keyBy('key');
             foreach ((new LaravelRust)->defaultVariables(new Environment, []) as $key => $variable) {
                 if ($key !== 'APP_KEY' || empty($variables->get($key)['value'])) {
@@ -28,11 +28,11 @@ class PrepareLaravelRustSite
                 }
             }
             $variables->put('APP_URL', ['key' => 'APP_URL', 'value' => 'http://'.$site->domain, 'is_secret' => false]);
-            app(UpdateEnv::class)->update($site, ['env' => EnvParser::stringify($variables->values()->all())]);
+            app(UpdateEnv::class)->update($site, ['env' => EnvParser::stringify($variables->values()->all()), 'path' => $envPath]);
         }
 
-        $ssh->exec(view('ssh.laravel-rust.prepare-storage', ['path' => $site->path]));
-        $ssh->exec(view('ssh.modern-deployment.enable', ['site' => $site, 'sharedResources' => ['.env', 'storage']]), 'enable-modern-deployment', $site->id);
+        $ssh->exec(view('ssh.laravel-rust.prepare-storage', ['path' => $site->basePath().'/source']));
+        $ssh->exec(view('ssh.laravel-rust.prepare-release', ['path' => $site->basePath()]), 'prepare-native-release', $site->id);
         DB::transaction(function () use ($site): void {
             $site->type_data = [
                 ...$site->type_data,

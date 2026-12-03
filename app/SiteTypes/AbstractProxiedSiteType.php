@@ -171,6 +171,8 @@ abstract class AbstractProxiedSiteType extends AbstractSiteType
         return false;
     }
 
+    public function afterReleaseRestore(Deployment $deployment): void {}
+
     public function bootstrapWorker(): ?Worker
     {
         $storedId = $this->site->type_data['bootstrap_worker_id'] ?? null;

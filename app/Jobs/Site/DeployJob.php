@@ -13,6 +13,7 @@ use App\Models\Deployment;
 use App\Models\ServerLog;
 use App\Notifications\DeploymentCompleted;
 use App\SSH\OS\Git;
+use App\SiteTypes\AbstractProxiedSiteType;
 use App\Traits\UniqueQueue;
 use Exception;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -78,7 +79,17 @@ class DeployJob implements ShouldQueue
                 'release',
                 $site->id
             );
-            $current->activate();
+            try {
+                $type = $site->type();
+                if ($type instanceof AbstractProxiedSiteType) {
+                    $type->afterReleaseRestore($current);
+                }
+                $current->refresh()->activate();
+            } catch (Exception $recovery) {
+                $this->deployment->log?->write("Recovery failed: {$recovery->getMessage()}");
+
+                throw $recovery;
+            }
         }
     }
 

@@ -56,6 +56,11 @@ Use disposable environments to validate your deployment and recovery procedure b
 
 ## Laravel Rust (beta)
 
+Redis attachments supply stable per-environment `CACHE_PREFIX` and `REDIS_QUEUE`
+defaults so environments sharing a Redis server keep separate cache keys and queues.
+Explicit environment variables override these defaults; use distinct values unless
+sharing that data is intentional.
+
 Choose **Laravel Rust** for the official root-level Rust application layout.
 Detection recognizes the `laravel-rust` dependency in `Cargo.toml` ahead of generic
 Rust and frontend manifests; Composer keeps priority. Single-line string,

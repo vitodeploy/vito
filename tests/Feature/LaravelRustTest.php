@@ -2,10 +2,15 @@
 
 use App\Actions\Site\PrepareLaravelRustSite;
 use App\Actions\Worker\InstallWorker;
+use App\Enums\DeploymentStatus;
 use App\Enums\WorkerStatus;
 use App\Events\SocketEvent;
+use App\Exceptions\SSHCommandError;
 use App\Facades\SSH;
 use App\Helpers\ComponentVariables;
+use App\Jobs\Site\DeployJob;
+use App\Jobs\Site\RollbackJob;
+use App\Jobs\Worker\ManageJob;
 use App\Models\Application;
 use App\Models\Component;
 use App\Models\ComponentCapability;
@@ -16,8 +21,10 @@ use App\Models\HostedDomain;
 use App\Models\Site;
 use App\Models\Worker;
 use App\RuntimePresets\LaravelRust;
+use App\SSH\OS\Git;
 use App\SiteTypes\LaravelRust as LaravelRustSite;
 use App\Support\RepositoryFiles;
+use App\Support\Testing\SSHFake;
 use App\Tooling\SiteToolingState;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
@@ -60,12 +67,19 @@ test('laravel rust ignores absent malformed and unrelated cargo dependencies', f
     "[package]\nname = \"app\"\n[dependencies]\nlaravel-rust = { version = \"0.1\"",
     "[package]\nname = \"app\"\n[dependencies]\nlaravel-rust = { version = \"0.1\", invalid }",
     "[package]\nname = \"app\"\n[dependencies]\nlaravel-rust = \"\"",
+    "[package]\nname = \"app\"\n[dependencies]\nlaravel-rust = { package = \"serde\", version = \"1\" }",
+    "[package]\nname = \"app\"\n[dependencies.laravel-rust]\npackage = \"serde\"\nversion = \"1\"",
 ]);
 
 test('laravel rust detects string and table dependency forms', function (string $dependency) {
     $manifest = "[package]\nname = \"renamed-app\"\n".$dependency;
     expect((new LaravelRust)->detect(new RepositoryFiles(fn (string $path): ?string => $path === 'Cargo.toml' ? $manifest : null)))->toBe(['1.99']);
-})->with(["[dependencies]\nlaravel-rust = '0.1'", "[dependencies.laravel-rust]\nversion = \"0.1\""]);
+})->with([
+    "[dependencies]\nlaravel-rust = '0.1'",
+    "[dependencies.laravel-rust]\nversion = \"0.1\"",
+    "[dependencies]\nframework = { version = '0.1', package = 'laravel-rust' }",
+    "[dependencies.framework]\nversion = '0.1'\npackage = 'laravel-rust'",
+]);
 
 test('laravel rust generates secret keys and preserves imported keys', function () {
     $preset = new LaravelRust;
@@ -102,6 +116,31 @@ test('laravel rust site preserves an existing environment during installation', 
     expect($this->rustSite->fresh()->env_variables)->toBeNull();
 });
 
+test('laravel rust can retry interrupted initial release preparation without moving its repository', function () {
+    $ssh = Mockery::mock(SSHFake::class, ['exists'])->makePartial();
+    $ssh->shouldReceive('exec')->withArgs(fn ($command, $log = '') => $log === 'prepare-native-release')->once()->andThrow(new SSHCommandError('rsync interrupted'));
+    SSH::swap($ssh);
+    expect(fn () => app(PrepareLaravelRustSite::class)->handle($this->rustSite))->toThrow(SSHCommandError::class);
+    expect($this->rustSite->fresh()->modernDeploymentEnabled())->toBeFalse();
+    SSH::fake('exists');
+    app(PrepareLaravelRustSite::class)->handle($this->rustSite->fresh());
+    expect($this->rustSite->fresh()->modernDeploymentEnabled())->toBeTrue();
+    SSH::assertExecutedContains("'/home/rustapp/rust.test/source/'");
+    SSH::assertNotExecutedContains('mv ');
+    SSH::assertNotExecutedContains('cp --');
+});
+
+test('native site installation clones directly into its persistent source directory without php', function () {
+    $this->rustSite->update(['repository' => 'https://github.com/laravel/cloud-starter-laravel-rust.git', 'php_version' => null]);
+    $ssh = Mockery::mock(SSHFake::class, [''])->makePartial();
+    $ssh->shouldReceive('exec')->withArgs(fn ($command) => str_contains((string) $command, '/source/.git'))->once()->andThrow(new SSHCommandError('not cloned'));
+    SSH::swap($ssh);
+    $this->mock(Git::class)->shouldReceive('clone')->once()->withArgs(fn (Site $site, string $path): bool => $site->id === $this->rustSite->id && $path === '/home/rustapp/rust.test/source');
+    $this->rustSite->type()->install();
+    expect($this->rustSite->fresh()->modernDeploymentEnabled())->toBeTrue();
+    SSH::assertNotExecutedContains('php-fpm');
+});
+
 test('laravel rust site refuses classic deployment and incompatible installed tooling', function () {
     $type = $this->rustSite->type();
     expect(fn () => $type->assertReadyToDeploy())->toThrow(ValidationException::class);
@@ -118,7 +157,65 @@ test('laravel rust site process ports override user environment and follow port 
     expect($worker->effectiveEnvironment())->toMatchArray(['SERVER_HOST' => '127.0.0.1', 'SERVER_PORT' => '8500']);
     $this->rustSite->update(['port' => 8501]);
     expect($worker->fresh()->effectiveEnvironment()['SERVER_PORT'])->toBe('8501');
+    (new ManageJob($worker->fresh(), 'restart', WorkerStatus::RUNNING))->handle();
+    expect(SSH::getUploadedContent())->toContain('SERVER_PORT="8501"');
 });
+
+test('laravel rust site rollback restarts the restored binary and propagates start failure', function (bool $fails) {
+    app(PrepareLaravelRustSite::class)->handle($this->rustSite);
+    $worker = Worker::factory()->create(['server_id' => $this->server->id, 'site_id' => $this->rustSite->id, 'name' => 'app', 'command' => './.vito/bin/app', 'status' => WorkerStatus::RUNNING]);
+    $current = Deployment::factory()->create(['site_id' => $this->rustSite->id, 'release' => 'second', 'active' => true]);
+    $previous = Deployment::factory()->create(['site_id' => $this->rustSite->id, 'release' => 'first', 'active' => false]);
+    SSH::fake($worker->id.':'.$worker->id.'_00: '.($fails ? 'ERROR (spawn error)' : 'started'));
+    $job = (new RollbackJob($previous))->withFakeQueueInteractions();
+    $job->handle();
+    if ($fails) {
+        $job->assertFailedWith(RuntimeException::class);
+        expect($current->fresh()->active)->toBeTrue();
+    } else {
+        $job->assertNotFailed();
+        expect($previous->fresh()->active)->toBeTrue()->and($worker->fresh()->status)->toBe(WorkerStatus::RUNNING);
+    }
+    SSH::assertExecutedContains('supervisorctl restart');
+})->with([false, true]);
+
+test('laravel rust failed deployment recovery verifies restarted workers', function (bool $fails) {
+    app(PrepareLaravelRustSite::class)->handle($this->rustSite);
+    $worker = Worker::factory()->create(['server_id' => $this->server->id, 'site_id' => $this->rustSite->id, 'name' => 'app', 'command' => './.vito/bin/app', 'status' => WorkerStatus::FAILED]);
+    $current = Deployment::factory()->create(['site_id' => $this->rustSite->id, 'release' => 'first', 'active' => true]);
+    $failed = Deployment::factory()->create(['site_id' => $this->rustSite->id, 'release' => 'second', 'active' => false]);
+    SSH::fake($worker->id.':'.$worker->id.'_00: '.($fails ? 'ERROR (spawn error)' : 'started'));
+    $job = new DeployJob($failed);
+    if ($fails) {
+        expect(fn () => $job->failed(new RuntimeException('activation failed')))->toThrow(RuntimeException::class, 'Site processes failed to start.');
+        expect($worker->fresh()->status)->toBe(WorkerStatus::FAILED);
+    } else {
+        $job->failed(new RuntimeException('activation failed'));
+        expect($current->fresh()->active)->toBeTrue()->and($worker->fresh()->status)->toBe(WorkerStatus::RUNNING);
+    }
+    expect($failed->fresh()->status)->toBe(DeploymentStatus::FAILED);
+    SSH::assertExecutedContains('supervisorctl restart');
+})->with([false, true]);
+
+test('laravel rust failed rollback restores and verifies the previously active release', function (bool $recoveryFails) {
+    app(PrepareLaravelRustSite::class)->handle($this->rustSite);
+    $worker = Worker::factory()->create(['server_id' => $this->server->id, 'site_id' => $this->rustSite->id, 'name' => 'app', 'command' => './.vito/bin/app', 'status' => WorkerStatus::RUNNING]);
+    $current = Deployment::factory()->create(['site_id' => $this->rustSite->id, 'release' => 'second', 'active' => true]);
+    $previous = Deployment::factory()->create(['site_id' => $this->rustSite->id, 'release' => 'first', 'active' => false]);
+    SSH::fake($worker->id.':'.$worker->id.'_00: ERROR (spawn error)');
+    $job = (new RollbackJob($previous))->withFakeQueueInteractions();
+    $job->handle();
+    $job->assertFailedWith(RuntimeException::class);
+    SSH::fake($worker->id.':'.$worker->id.'_00: '.($recoveryFails ? 'ERROR (spawn error)' : 'started'));
+    if ($recoveryFails) {
+        expect(fn () => $job->failed(new RuntimeException('rollback failed')))->toThrow(RuntimeException::class, 'Site processes failed to start.');
+        expect($worker->fresh()->status)->toBe(WorkerStatus::FAILED);
+    } else {
+        $job->failed(new RuntimeException('rollback failed'));
+        expect($current->fresh()->active)->toBeTrue()->and($worker->fresh()->status)->toBe(WorkerStatus::RUNNING);
+    }
+    expect($previous->fresh()->status)->toBe(DeploymentStatus::FAILED);
+})->with([false, true]);
 
 test('laravel rust sites generate native proxy configuration for supported webservers', function (string $webserver) {
     HostedDomain::factory()->for($this->rustSite)->primary()->create(['domain' => 'rust.test']);

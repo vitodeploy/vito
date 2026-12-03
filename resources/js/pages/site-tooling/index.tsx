@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import Container from '@/components/container';
 import HeaderContainer from '@/components/header-container';
@@ -23,8 +23,11 @@ export default function SiteTooling() {
   const site = useRealtimeRecord<Site>(page.props.site, 'site')!;
 
   const configs = useConfigs();
-  const tools = configs?.tooling ?? [];
-  const { isolated_user, sibling_sites, installed_versions, tool_statuses, required_tooling } = page.props;
+  const { isolated_user, sibling_sites, installed_versions, tool_statuses, required_tooling, supported_versions } = page.props;
+  const tools = useMemo(
+    () => (configs?.tooling ?? []).map((tool) => ({ ...tool, supported_versions: supported_versions[tool.id] ?? tool.supported_versions })),
+    [configs?.tooling, supported_versions],
+  );
 
   useStatusTransitionToasts(tool_statuses, tools);
 
@@ -44,7 +47,7 @@ export default function SiteTooling() {
         }
 
         router.reload({
-          only: ['installed_versions', 'tool_statuses', 'sibling_sites', 'watch_site_ids'],
+          only: ['installed_versions', 'tool_statuses', 'sibling_sites', 'watch_site_ids', 'supported_versions'],
         });
       },
       [currentIsolatedUserId],

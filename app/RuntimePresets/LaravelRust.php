@@ -81,11 +81,12 @@ class LaravelRust extends Rust
 
     public function attachmentAliases(EnvironmentAttachment $attachment, array $generic): array
     {
-        if ($attachment->kind() === 'redis') {
-            return [];
-        }
-
         $prefix = $attachment->alias !== null ? $attachment->alias.'_' : '';
+        if ($attachment->kind() === 'redis') {
+            $namespace = 'vito_env_'.$attachment->environment_id;
+
+            return [$prefix.'CACHE_PREFIX' => $namespace.':', $prefix.'REDIS_QUEUE' => $namespace];
+        }
 
         return [$prefix.'DB_CONNECTION' => $attachment->service()?->name === 'postgresql' ? 'postgres' : 'mysql'];
     }

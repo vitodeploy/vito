@@ -3,6 +3,7 @@
 namespace App\SiteTypes;
 
 use App\Actions\Site\PrepareLaravelRustSite;
+use App\Actions\Worker\RestartSiteWorkers;
 use App\DTOs\DynamicField;
 use App\Enums\WorkerStatus;
 use App\Models\Deployment;
@@ -40,6 +41,11 @@ class LaravelRust extends AbstractProxiedSiteType
         return ['rust', 'node'];
     }
 
+    public static function toolingVersionConstraints(): array
+    {
+        return ['rust' => (new Preset)->versions()];
+    }
+
     public static function formFields(): array
     {
         return [
@@ -73,6 +79,11 @@ class LaravelRust extends AbstractProxiedSiteType
     {
         parent::install();
         app(PrepareLaravelRustSite::class)->handle($this->site);
+    }
+
+    protected function repositoryPath(): string
+    {
+        return $this->site->basePath().'/source';
     }
 
     public function assertReadyToDeploy(): void
@@ -117,5 +128,11 @@ class LaravelRust extends AbstractProxiedSiteType
         if ($this->site->workers()->where('status', '!=', WorkerStatus::RUNNING)->exists()) {
             throw new RuntimeException('Site processes failed to start. Check the worker logs.');
         }
+    }
+
+    public function afterReleaseRestore(Deployment $deployment): void
+    {
+        app(RestartSiteWorkers::class)->restart($this->site, $deployment->log);
+        $this->afterDeploy($deployment);
     }
 }

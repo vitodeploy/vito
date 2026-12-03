@@ -9,6 +9,7 @@ use App\Facades\Notifier;
 use App\Http\Resources\DeploymentResource;
 use App\Models\Deployment;
 use App\Notifications\DeploymentCompleted;
+use App\SiteTypes\AbstractProxiedSiteType;
 use App\Traits\UniqueQueue;
 use Exception;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -41,6 +42,10 @@ class RollbackJob implements ShouldQueue
                 'release',
                 $site->id
             );
+            $type = $site->type();
+            if ($type instanceof AbstractProxiedSiteType) {
+                $type->afterReleaseRestore($this->deployment);
+            }
             $this->deployment->activate();
             $this->deployment->status = DeploymentStatus::FINISHED;
             $this->deployment->save();
@@ -67,7 +72,17 @@ class RollbackJob implements ShouldQueue
                 'release',
                 $site->id
             );
-            $this->current->activate();
+            try {
+                $type = $site->type();
+                if ($type instanceof AbstractProxiedSiteType) {
+                    $type->afterReleaseRestore($this->current);
+                }
+                $this->current->refresh()->activate();
+            } catch (Exception $recovery) {
+                $this->deployment->log?->write("Rollback recovery failed: {$recovery->getMessage()}");
+
+                throw $recovery;
+            }
         }
     }
 
