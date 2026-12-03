@@ -9,11 +9,16 @@ class EnvParser
      */
     private const SECRET_PATTERNS = ['PASSWORD', 'SECRET', 'TOKEN', 'KEY', 'PRIVATE'];
 
+    private const CONNECTION_URLS = ['DATABASE_URL', 'REDIS_URL'];
+
     public const KEY_RULE = 'regex:/\A[A-Za-z0-9_.]+\z/';
 
     public static function isSecretKey(string $key): bool
     {
         $upperKey = strtoupper($key);
+        if (in_array($upperKey, self::CONNECTION_URLS, true)) {
+            return true;
+        }
 
         foreach (self::SECRET_PATTERNS as $pattern) {
             if (str_contains($upperKey, $pattern)) {
@@ -248,7 +253,7 @@ class EnvParser
         $secretKeys = array_flip(self::secretKeys($stored));
 
         return array_map(function ($variable) use ($secretKeys) {
-            $variable['is_secret'] = isset($secretKeys[$variable['key']]);
+            $variable['is_secret'] = isset($secretKeys[$variable['key']]) || in_array(strtoupper($variable['key']), self::CONNECTION_URLS, true);
 
             return $variable;
         }, $parsed);

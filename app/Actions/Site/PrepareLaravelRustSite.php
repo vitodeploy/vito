@@ -16,23 +16,27 @@ class PrepareLaravelRustSite
             return;
         }
 
-        $ssh = $site->server->ssh($site->user);
         $envPath = $site->basePath().'/source/.env';
-        $exists = $ssh->exec(view('ssh.laravel-rust.has-env', ['path' => $envPath]));
+        $exists = $site->server->ssh($site->user)->exec(view('ssh.laravel-rust.has-env', ['path' => $envPath]));
         if (trim($exists) !== 'exists') {
-            $ssh->exec(view('ssh.laravel.ensure-env', ['envPath' => $envPath, 'examplePath' => $site->basePath().'/source/.env.example']));
-            $variables = collect(EnvParser::parse($site->server->os()->readFile($envPath)))->keyBy('key');
+            $examplePath = $site->basePath().'/source/.env.example';
+            $hasExample = trim($site->server->ssh($site->user)->exec(view('ssh.laravel-rust.has-env', ['path' => $examplePath]))) === 'exists';
+            $variables = collect(EnvParser::parse($hasExample ? $site->server->os()->readFile($examplePath) : ''))->keyBy('key');
             foreach ((new LaravelRust)->defaultVariables(new Environment, []) as $key => $variable) {
                 if ($key !== 'APP_KEY' || empty($variables->get($key)['value'])) {
                     $variables->put($key, ['key' => $key, ...$variable]);
                 }
             }
             $variables->put('APP_URL', ['key' => 'APP_URL', 'value' => 'http://'.$site->domain, 'is_secret' => false]);
-            app(UpdateEnv::class)->update($site, ['env' => EnvParser::stringify($variables->values()->all()), 'path' => $envPath]);
+            $temporary = $envPath.'.vito-initial';
+            $site->server->ssh($site->user)->exec(view('ssh.laravel-rust.stage-env', ['path' => $temporary]));
+            $site->server->os()->write($temporary, EnvParser::stringify($variables->values()->all()), $site->user);
+            $site->server->ssh($site->user)->exec(view('ssh.laravel-rust.publish-env', ['path' => $envPath, 'temporary' => $temporary]), 'publish-native-env', $site->id);
+            $site->env_variables = $variables->where('is_secret', true)->keys()->all();
         }
 
-        $ssh->exec(view('ssh.laravel-rust.prepare-storage', ['path' => $site->basePath().'/source']));
-        $ssh->exec(view('ssh.laravel-rust.prepare-release', ['path' => $site->basePath()]), 'prepare-native-release', $site->id);
+        $site->server->ssh($site->user)->exec(view('ssh.laravel-rust.prepare-storage', ['path' => $site->basePath().'/source']));
+        $site->server->ssh($site->user)->exec(view('ssh.laravel-rust.prepare-release', ['path' => $site->basePath()]), 'prepare-native-release', $site->id);
         DB::transaction(function () use ($site): void {
             $site->type_data = [
                 ...$site->type_data,

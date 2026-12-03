@@ -1,6 +1,8 @@
 <?php
 
 use App\Actions\Site\PrepareLaravelRustSite;
+use App\Actions\Site\GetEnv;
+use App\Actions\Site\UpdateEnv;
 use App\Actions\Worker\InstallWorker;
 use App\Enums\DeploymentStatus;
 use App\Enums\WorkerStatus;
@@ -113,7 +115,50 @@ test('laravel rust site preserves an existing environment during installation', 
     SSH::fake('exists');
     app(PrepareLaravelRustSite::class)->handle($this->rustSite);
     SSH::assertNotExecutedContains('cp --');
+    SSH::assertNotExecutedContains('.env.vito-initial');
     expect($this->rustSite->fresh()->env_variables)->toBeNull();
+});
+
+test('native environment publication can retry without treating a staged file as initialized', function () {
+    $ssh = Mockery::mock(SSHFake::class, [''])->makePartial();
+    $ssh->shouldReceive('exec')->withArgs(fn ($command, $log = '') => $log === 'publish-native-env')->once()->andThrow(new SSHCommandError('connection interrupted'));
+    SSH::swap($ssh);
+    expect(fn () => app(PrepareLaravelRustSite::class)->handle($this->rustSite))->toThrow(SSHCommandError::class);
+    expect($this->rustSite->fresh()->modernDeploymentEnabled())->toBeFalse();
+    $staged = SSH::getUploadedContent();
+    expect($staged)->toContain('APP_ENV=production')->toContain('APP_DEBUG=false')->toContain('APP_KEY=base64:');
+    SSH::fake('');
+    app(PrepareLaravelRustSite::class)->handle($this->rustSite->fresh());
+    SSH::assertExecutedContains('mv --no-clobber');
+    expect($this->rustSite->fresh()->env_variables)->toContain('APP_KEY');
+});
+
+test('native connection urls stay masked for imported and later populated environments', function (bool $imported) {
+    SSH::fake($imported ? 'exists' : '');
+    app(PrepareLaravelRustSite::class)->handle($this->rustSite);
+    $content = "DATABASE_URL=postgres://native:private@localhost/app\nREDIS_URL=redis://:private@localhost\nAPP_URL=https://rust.test";
+    SSH::fake($content);
+    foreach ([false, true] as $edited) {
+        if ($edited) {
+            app(UpdateEnv::class)->update($this->rustSite, ['env' => $content]);
+        }
+        $variables = collect(app(GetEnv::class)->get($this->rustSite, reveal: false)['variables'])->keyBy('key');
+        foreach (['DATABASE_URL', 'REDIS_URL'] as $key) {
+            expect($variables[$key])->toMatchArray(['is_secret' => true, 'value' => '']);
+        }
+        expect($variables['APP_URL']['value'])->toBe('https://rust.test');
+    }
+})->with([false, true]);
+
+test('deployment activation persists an a b a sequence using stale model instances', function () {
+    $first = Deployment::factory()->create(['site_id' => $this->rustSite->id, 'active' => false]);
+    $second = Deployment::factory()->create(['site_id' => $this->rustSite->id, 'active' => false]);
+    $other = Deployment::factory()->create(['site_id' => $this->site->id, 'active' => true]);
+    $first->activate();
+    $second->activate();
+    $first->activate();
+    expect($first->fresh()->active)->toBeTrue()->and($second->fresh()->active)->toBeFalse()->and($other->fresh()->active)->toBeTrue();
+    expect($this->rustSite->deployments()->where('active', true)->count())->toBe(1);
 });
 
 test('laravel rust can retry interrupted initial release preparation without moving its repository', function () {
@@ -203,9 +248,11 @@ test('laravel rust failed rollback restores and verifies the previously active r
     $current = Deployment::factory()->create(['site_id' => $this->rustSite->id, 'release' => 'second', 'active' => true]);
     $previous = Deployment::factory()->create(['site_id' => $this->rustSite->id, 'release' => 'first', 'active' => false]);
     SSH::fake($worker->id.':'.$worker->id.'_00: ERROR (spawn error)');
+    $payload = serialize(new RollbackJob($previous));
     $job = (new RollbackJob($previous))->withFakeQueueInteractions();
     $job->handle();
     $job->assertFailedWith(RuntimeException::class);
+    $job = unserialize($payload);
     SSH::fake($worker->id.':'.$worker->id.'_00: '.($recoveryFails ? 'ERROR (spawn error)' : 'started'));
     if ($recoveryFails) {
         expect(fn () => $job->failed(new RuntimeException('rollback failed')))->toThrow(RuntimeException::class, 'Site processes failed to start.');

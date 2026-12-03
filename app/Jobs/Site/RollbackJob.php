@@ -20,8 +20,6 @@ class RollbackJob implements ShouldQueue
     use Queueable;
     use UniqueQueue;
 
-    protected ?Deployment $current = null;
-
     public function __construct(
         protected Deployment $deployment,
     ) {
@@ -31,9 +29,9 @@ class RollbackJob implements ShouldQueue
     public function handle(): void
     {
         $site = $this->deployment->site;
-        $this->current = $site->deployments()->where('active', 1)->whereNotNull('release')->first();
-
         $this->run("site-{$site->id}", function () use ($site) {
+            $this->deployment->previous_deployment_id = $site->deployments()->where('active', true)->whereNotNull('release')->value('id');
+            $this->deployment->save();
             $this->deployment->site->server->ssh($site->user)->exec(
                 view('ssh.modern-deployment.release', [
                     'basePath' => $site->basePath(),
@@ -63,11 +61,12 @@ class RollbackJob implements ShouldQueue
         $this->broadcastDeploymentUpdate();
         Notifier::send($site, new DeploymentCompleted($this->deployment, $site));
 
-        if ($this->current) {
+        $current = $site->deployments()->find($this->deployment->fresh()->previous_deployment_id);
+        if ($current) {
             $this->deployment->site->server->ssh($site->user)->exec(
                 view('ssh.modern-deployment.release', [
                     'basePath' => $site->basePath(),
-                    'releasePath' => $this->current->path(),
+                    'releasePath' => $current->path(),
                 ]),
                 'release',
                 $site->id
@@ -75,9 +74,9 @@ class RollbackJob implements ShouldQueue
             try {
                 $type = $site->type();
                 if ($type instanceof AbstractProxiedSiteType) {
-                    $type->afterReleaseRestore($this->current);
+                    $type->afterReleaseRestore($current);
                 }
-                $this->current->refresh()->activate();
+                $current->activate();
             } catch (Exception $recovery) {
                 $this->deployment->log?->write("Rollback recovery failed: {$recovery->getMessage()}");
 

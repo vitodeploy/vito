@@ -205,6 +205,9 @@ class Deployment extends AbstractModel
     {
         DB::transaction(function (): void {
             ($this->component ?? $this->site)->deployments()->whereKeyNot($this->id)->update(['active' => false]);
+            /** Another instance may have deactivated this row without updating this model. */
+            $this->active = false;
+            $this->syncOriginalAttribute('active');
             $this->active = true;
             $this->save();
         });

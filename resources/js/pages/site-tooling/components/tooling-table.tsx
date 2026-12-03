@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, FormEvent } from 'react';
 import { router } from '@inertiajs/react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -99,15 +99,19 @@ function ToolingRow({
   siblingCount: number;
   onSubmit?: () => void;
 }) {
-  const [selected, setSelected] = useState<string>(installedVersion ?? tool.supported_versions[0] ?? '');
+  const preferredVersion = installedVersion && tool.supported_versions.includes(installedVersion) ? installedVersion : (tool.supported_versions[0] ?? '');
+  const [selected, setSelected] = useState<string>(preferredVersion);
+  const previousInstalledVersion = useRef(installedVersion);
   const [submittingInstall, setSubmittingInstall] = useState(false);
   const [submittingUninstall, setSubmittingUninstall] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const submitting = submittingInstall || submittingUninstall;
 
   useEffect(() => {
-    setSelected(installedVersion ?? tool.supported_versions[0] ?? '');
-  }, [installedVersion, tool.supported_versions]);
+    const installedChanged = previousInstalledVersion.current !== installedVersion;
+    previousInstalledVersion.current = installedVersion;
+    setSelected((current) => (!installedChanged && tool.supported_versions.includes(current) ? current : preferredVersion));
+  }, [installedVersion, preferredVersion, tool.supported_versions]);
 
   const installing = status === 'installing';
   const uninstalling = status === 'uninstalling';
