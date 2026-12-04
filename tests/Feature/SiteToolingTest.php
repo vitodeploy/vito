@@ -35,6 +35,7 @@ use App\Tooling\YarnTooling;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia;
 
 uses(RefreshDatabase::class);
@@ -101,6 +102,25 @@ test('index renders for isolated site', function () {
             ->where('installed_versions.pnpm', null)
             ->where('installed_versions.yarn', null)
         );
+});
+
+test('native rust constraints apply to tooling options and installs through every shared user site', function () {
+    $this->isolatedSite->update(['type' => 'laravel-rust']);
+    $this->sibling->update(['type' => 'nodejs']);
+    $this->actingAs($this->user);
+    foreach ([$this->isolatedSite, $this->sibling] as $site) {
+        $this->get(route('site-tooling', ['server' => $this->server, 'site' => $site]))
+            ->assertOk()->assertInertia(fn (AssertableInertia $assert) => $assert->where('supported_versions.rust', ['1.99'])->where('supported_versions.node', ['24', '22']));
+        foreach (['rust' => '1.98', 'node' => '23'] as $tool => $version) {
+            $this->post(route('site-tooling.install', ['server' => $this->server, 'site' => $site, 'tool' => $tool]), ['version' => $version])
+                ->assertSessionHasErrors('version');
+        }
+    }
+    foreach (['rust' => '1.98', 'node' => '23'] as $tool => $version) {
+        $job = (new InstallSiteToolingJob($this->sibling, $tool, $version))->withFakeQueueInteractions();
+        $job->handle();
+        $job->assertFailedWith(ValidationException::class);
+    }
 });
 
 test('non isolated site is forbidden', function () {

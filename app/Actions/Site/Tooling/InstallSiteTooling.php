@@ -24,13 +24,7 @@ class InstallSiteTooling
             Validator::make(['tool' => $toolId], ['tool' => 'in:'.implode(',', ToolingRegistry::ids())])->validate();
         }
 
-        Validator::make($input, [
-            'version' => [
-                'required',
-                'string',
-                Rule::in($tool::supportedVersions()),
-            ],
-        ])->validate();
+        $this->validateVersion($site, $toolId, $input);
 
         $iuser = $site->isolatedUser;
         if (! $iuser instanceof IsolatedUser) {
@@ -49,5 +43,13 @@ class InstallSiteTooling
         SiteToolingState::setStatus($site, $toolId, SiteToolingState::STATUS_INSTALLING);
 
         dispatch(new InstallSiteToolingJob($site, $toolId, $input['version']));
+    }
+
+    /** @param array<string, mixed> $input */
+    public function validateVersion(Site $site, string $toolId, array $input): void
+    {
+        Validator::make($input, [
+            'version' => ['required', 'string', Rule::in(app(GetSiteTooling::class)->versions($site)[$toolId] ?? [])],
+        ])->validate();
     }
 }

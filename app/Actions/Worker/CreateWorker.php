@@ -13,6 +13,7 @@ use App\Models\Worker;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class CreateWorker
 {
@@ -21,7 +22,7 @@ class CreateWorker
      *
      * @throws ValidationException
      */
-    public function create(Server $server, array $input, ?Site $site = null, ?Component $component = null, ?ComponentCapability $managedBy = null): Worker
+    public function create(Server $server, array $input, ?Site $site = null, ?Component $component = null, ?ComponentCapability $managedBy = null, bool $installImmediately = false): Worker
     {
         $worker = app(ValidateComponentProcess::class)->run($managedBy ? null : $component, function () use ($server, $input, $site, $component, $managedBy): Worker {
             app(ValidateComponentProcess::class)->validate($server, $input, $component, 'worker', managedBy: $managedBy);
@@ -56,8 +57,14 @@ class CreateWorker
             return $worker;
         });
 
-        if ($managedBy) {
-            app(InstallWorker::class)->install($worker);
+        if ($managedBy || $installImmediately) {
+            try {
+                app(InstallWorker::class)->install($worker);
+            } catch (Throwable $e) {
+                (new CreateJob($worker))->failed($e);
+
+                throw $e;
+            }
         } else {
             dispatch(new CreateJob($worker))->onQueue('ssh')->afterCommit();
         }

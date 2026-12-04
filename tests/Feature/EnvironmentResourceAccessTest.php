@@ -25,6 +25,7 @@ use App\Events\SocketEvent;
 use App\Exceptions\SSHCommandError;
 use App\Facades\SSH;
 use App\Helpers\AttachmentVariables;
+use App\Helpers\ComponentVariables;
 use App\Jobs\EnvironmentAttachment\SyncEnvironmentResourceAccessJob;
 use App\Jobs\Service\ToggleNetworkingJob;
 use App\Models\Application;
@@ -32,10 +33,12 @@ use App\Models\Component;
 use App\Models\Database;
 use App\Models\DatabaseUser;
 use App\Models\Environment;
+use App\Models\EnvironmentVariable;
 use App\Models\FirewallRule;
 use App\Models\Network;
 use App\Models\NetworkServer;
 use App\Models\Server;
+use App\Models\Service;
 use App\Support\Testing\SSHFake;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -522,4 +525,44 @@ test('database deletion and configuration uploads hold the attachment admission 
     $lock = Cache::lock($key, 600);
     expect($lock->get())->toBeTrue();
     $lock->release();
+});
+
+test('laravel rust attachments retain encoded urls and use native connection names', function (string $engine, string $connection) {
+    $this->application->update(['runtime' => 'laravel-rust']);
+    $this->server->database()->update(['name' => $engine]);
+    $attachment = app(AttachDatabase::class)->attach($this->environment, ['server_id' => $this->server->id, 'database_id' => $this->database->id]);
+    $attachment->credentials = ['username' => 'native', 'password' => 'p@ss:/?#'];
+    $attachment->save();
+    $generic = AttachmentVariables::for($attachment, $this->component);
+    expect($generic['DATABASE_URL'])->toContain('p%40ss%3A%2F%3F%23@')
+        ->and($this->application->preset()->attachmentAliases($attachment, $generic))->toBe(['DB_CONNECTION' => $connection]);
+    $attachment->alias = 'REPORTING';
+    expect($this->application->preset()->attachmentAliases($attachment, []))->toBe(['REPORTING_DB_CONNECTION' => $connection]);
+    $attachment->attachable_type = (new Service)->getMorphClass();
+    expect($this->application->preset()->attachmentAliases($attachment, []))->toBe([
+        'REPORTING_CACHE_PREFIX' => 'vito_env_'.$this->environment->id.':',
+        'REPORTING_REDIS_QUEUE' => 'vito_env_'.$this->environment->id,
+    ]);
+})->with([['postgresql', 'postgres'], ['mysql', 'mysql']]);
+
+test('laravel rust isolates shared redis environments and preserves explicit namespace overrides', function () {
+    $this->application->update(['runtime' => 'laravel-rust']);
+    $service = $this->server->memoryDatabase();
+    $other = Environment::factory()->for($this->application)->create();
+    $otherComponent = Component::factory()->for($other, 'environment')->for($this->server)->create();
+    foreach ([$this->environment, $other] as $environment) {
+        app(AttachRedis::class)->attach($environment, ['service_id' => $service->id]);
+    }
+    $first = ComponentVariables::resolve($this->component->fresh());
+    $second = ComponentVariables::resolve($otherComponent->fresh());
+    expect($first['REDIS_URL']['value'])->toBe($second['REDIS_URL']['value'])
+        ->and($first['CACHE_PREFIX']['value'])->not->toBe($second['CACHE_PREFIX']['value'])
+        ->and($first['REDIS_QUEUE']['value'])->not->toBe($second['REDIS_QUEUE']['value']);
+    $this->application->update(['name' => 'Renamed application']);
+    $this->environment->update(['name' => 'Renamed environment']);
+    expect(ComponentVariables::resolve($this->component->fresh())['CACHE_PREFIX'])->toBe($first['CACHE_PREFIX']);
+    foreach (['CACHE_PREFIX' => 'custom-cache:', 'REDIS_QUEUE' => 'custom-jobs'] as $key => $value) {
+        EnvironmentVariable::factory()->for($this->environment)->create(['key' => $key, 'value' => $value]);
+        expect(ComponentVariables::resolve($this->component->fresh())[$key])->toMatchArray(['value' => $value, 'source' => 'environment']);
+    }
 });

@@ -2,7 +2,8 @@
 
 cd {{ $site->basePath() }}/source
 git stash
-git clean -f
+git clean -f @foreach ($sharedResources as $resource) --exclude={!! escapeshellarg(addcslashes($resource, '\\*?[]#! ')) !!} @endforeach
+
 git pull origin {{ $site->branch }}
 
 @if (count($sharedResources) > 0)

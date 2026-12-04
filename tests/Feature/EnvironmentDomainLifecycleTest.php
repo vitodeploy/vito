@@ -106,7 +106,7 @@ test('component vhosts render each runtime mode without site or framework coupli
     $vhost = app(SyncComponentVhost::class)->generate($this->component->fresh());
 
     expect($vhost)->toContain('app.example.com')->toContain('/.well-known/vito/'.app(SyncComponentVhost::class)->verificationKey($this->environment));
-    if ($runtime === 'node') {
+    if (in_array($runtime, ['node', 'laravel-rust'], true)) {
         expect($vhost)->toContain('127.0.0.1:10000')->not->toContain('fastcgi');
     } elseif ($runtime === 'php') {
         expect($vhost)->toContain('php8.2-fpm.sock')->toContain($this->component->currentPath().'/public');
@@ -118,7 +118,7 @@ test('component vhosts render each runtime mode without site or framework coupli
     SSH::assertExecutedContains('/etc/'.$webserver.'/sites-available/component-'.$this->component->id.'.pending');
     SSH::assertExecutedContains($webserver === 'nginx' ? 'nginx -t' : 'caddy validate');
     SSH::assertExecutedContains('trap rollback ERR');
-})->with(['php', 'node', 'static'])->with(['nginx', 'caddy']);
+})->with(['php', 'node', 'laravel-rust', 'static'])->with(['nginx', 'caddy']);
 
 test('caddy component routes deny hidden files without changing site verification handlers', function () {
     $this->application->update(['runtime' => 'static']);

@@ -7,6 +7,19 @@ use Illuminate\Support\Facades\Http;
 
 uses(RefreshDatabase::class);
 
+test('modern source cleanup preserves configured shared files and directories', function () {
+    $this->site->update([
+        'type_data' => ['modern_deployment_shared_resources' => ['.env', 'storage', "shared files' archive", 'state[1].json', '#metadata', 'cache*literal']],
+    ]);
+
+    $script = view('ssh.modern-deployment.link-resources', [
+        'site' => $this->site,
+        'releasePath' => '/home/vito/example/releases/next',
+    ])->render();
+
+    expect($script)->toContain("--exclude='.env'", "--exclude='storage'", "--exclude='shared\\ files'\\''\\ archive'", "--exclude='state\\[1\\].json'", "--exclude='\\#metadata'", "--exclude='cache\\*literal'", "\ngit pull origin ");
+});
+
 test('enable modern deployment', function () {
     SSH::fake();
 

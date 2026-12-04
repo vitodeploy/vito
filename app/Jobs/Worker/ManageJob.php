@@ -36,6 +36,9 @@ class ManageJob implements ShouldQueue
             $service = $this->worker->server->processManager();
             /** @var ProcessManager $handler */
             $handler = $service->handler();
+            if ($this->action !== 'stop') {
+                $handler->writeConfig($this->worker);
+            }
             $handler->{$this->action}($this->worker->id, $this->worker->site_id);
             $this->worker->status = $this->successStatus;
             $this->worker->error = null;
