@@ -21,7 +21,7 @@ class ServerResource extends JsonResource
             'user_id' => $this->user_id,
             'provider_id' => $this->provider_id,
             'name' => $this->name,
-            'ssh_user' => $this->ssh_user,
+            'ssh_user' => $this->getSshUser(),
             'ssh_users' => $this->getSshUsers(),
             'ip' => $this->ip,
             'local_ip' => $this->local_ip,

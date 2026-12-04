@@ -9,6 +9,7 @@ use App\Enums\ServiceStatus;
 use App\Enums\UserRole;
 use App\Facades\Notifier;
 use App\Facades\SSH;
+use App\Http\Resources\ServerResource;
 use App\Jobs\Server\InstallJob;
 use App\Models\Application;
 use App\Models\Component;
@@ -1437,4 +1438,13 @@ test('can create server when host has unrelated vito user', function () {
         'name' => 'unrelated-vito-user',
         'ip' => '7.7.7.7',
     ]);
+});
+
+test('server resource falls back to the configured ssh user', function () {
+    config(['core.ssh_user' => 'deploy']);
+    $this->server->forceFill(['ssh_user' => null])->save();
+
+    $data = (new ServerResource($this->server))->toArray(request());
+
+    expect($data['ssh_user'])->toBe('deploy');
 });
