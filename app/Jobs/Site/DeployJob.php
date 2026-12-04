@@ -80,11 +80,11 @@ class DeployJob implements ShouldQueue
                 $site->id
             );
             try {
+                $current->refresh()->activate();
                 $type = $site->type();
                 if ($type instanceof AbstractProxiedSiteType) {
                     $type->afterReleaseRestore($current);
                 }
-                $current->refresh()->activate();
             } catch (Exception $recovery) {
                 $this->deployment->log?->write("Recovery failed: {$recovery->getMessage()}");
 

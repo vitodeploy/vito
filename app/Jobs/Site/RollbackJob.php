@@ -40,11 +40,11 @@ class RollbackJob implements ShouldQueue
                 'release',
                 $site->id
             );
+            $this->deployment->activate();
             $type = $site->type();
             if ($type instanceof AbstractProxiedSiteType) {
                 $type->afterReleaseRestore($this->deployment);
             }
-            $this->deployment->activate();
             $this->deployment->status = DeploymentStatus::FINISHED;
             $this->deployment->save();
             $this->broadcastDeploymentUpdate();
@@ -72,11 +72,11 @@ class RollbackJob implements ShouldQueue
                 $site->id
             );
             try {
+                $current->activate();
                 $type = $site->type();
                 if ($type instanceof AbstractProxiedSiteType) {
                     $type->afterReleaseRestore($current);
                 }
-                $current->activate();
             } catch (Exception $recovery) {
                 $this->deployment->log?->write("Rollback recovery failed: {$recovery->getMessage()}");
 

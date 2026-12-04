@@ -3,6 +3,7 @@
 namespace App\SiteTypes;
 
 use App\Actions\Site\PrepareLaravelRustSite;
+use App\Actions\Worker\InstallWorker;
 use App\Actions\Worker\RestartSiteWorkers;
 use App\DTOs\DynamicField;
 use App\Enums\WorkerStatus;
@@ -128,15 +129,25 @@ class LaravelRust extends AbstractProxiedSiteType
 
     public function afterDeploy(Deployment $deployment): void
     {
-        parent::afterDeploy($deployment);
-        if ($this->site->workers()->where('status', '!=', WorkerStatus::RUNNING)->exists()) {
-            throw new RuntimeException('Site processes failed to start. Check the worker logs.');
+        $worker = $this->bootstrapWorker();
+        if ($worker?->status === WorkerStatus::FAILED) {
+            app(InstallWorker::class)->install($worker);
         }
+        parent::afterDeploy($deployment);
+        $this->assertWorkersRunning();
     }
 
     public function afterReleaseRestore(Deployment $deployment): void
     {
         app(RestartSiteWorkers::class)->restart($this->site, $deployment->log);
-        $this->afterDeploy($deployment);
+        parent::afterDeploy($deployment);
+        $this->assertWorkersRunning();
+    }
+
+    private function assertWorkersRunning(): void
+    {
+        if ($this->site->workers()->where('status', '!=', WorkerStatus::RUNNING)->exists()) {
+            throw new RuntimeException('Site processes failed to start. Check the worker logs.');
+        }
     }
 }

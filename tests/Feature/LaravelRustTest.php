@@ -157,6 +157,19 @@ test('native environment templates use bounded isolated reads and never publish 
     SSH::assertNotExecutedContains('.env.vito-initial');
 })->with([false, true]);
 
+test('native environment initialization rejects unsupported template values before publication', function () {
+    $ssh = Mockery::mock(SSHFake::class, [''])->makePartial();
+    $ssh->shouldReceive('exec')->withArgs(fn ($command) => $command instanceof View && $command->name() === 'ssh.laravel-rust.has-env')
+        ->andReturnUsing(fn ($command): string => str_ends_with($command->getData()['path'], '.env.example') ? 'exists' : '');
+    $ssh->shouldReceive('exec')->withArgs(fn ($command) => $command instanceof View && $command->name() === 'ssh.laravel-rust.read-example')
+        ->once()->andReturn("CUSTOM=\"first line\nsecond line\"\n");
+    SSH::swap($ssh);
+    expect(fn () => app(PrepareLaravelRustSite::class)->handle($this->rustSite))->toThrow(SSHCommandError::class, 'unsupported values');
+    expect($this->rustSite->fresh()->modernDeploymentEnabled())->toBeFalse()->and(SSH::getUploadedContent())->toBe('');
+    SSH::assertNotExecutedContains('mv --no-clobber');
+    SSH::assertNotExecutedContains('.env.vito-initial');
+});
+
 test('native connection urls stay masked for imported and later populated environments', function (bool $imported) {
     SSH::fake($imported ? 'exists' : '');
     app(PrepareLaravelRustSite::class)->handle($this->rustSite);
@@ -243,11 +256,11 @@ test('laravel rust site rollback restarts the restored binary and propagates sta
     $job->handle();
     if ($fails) {
         $job->assertFailedWith(RuntimeException::class);
-        expect($current->fresh()->active)->toBeTrue();
     } else {
         $job->assertNotFailed();
-        expect($previous->fresh()->active)->toBeTrue()->and($worker->fresh()->status)->toBe(WorkerStatus::RUNNING);
+        expect($worker->fresh()->status)->toBe(WorkerStatus::RUNNING);
     }
+    expect($previous->fresh()->active)->toBeTrue()->and($current->fresh()->active)->toBeFalse();
     SSH::assertExecutedContains('supervisorctl restart');
 })->with([false, true]);
 
@@ -265,7 +278,8 @@ test('laravel rust failed deployment recovery verifies restarted workers', funct
         $job->failed(new RuntimeException('activation failed'));
         expect($current->fresh()->active)->toBeTrue()->and($worker->fresh()->status)->toBe(WorkerStatus::RUNNING);
     }
-    expect($failed->fresh()->status)->toBe(DeploymentStatus::FAILED);
+    expect($failed->fresh()->status)->toBe(DeploymentStatus::FAILED)
+        ->and($failed->fresh()->active)->toBeFalse()->and($current->fresh()->active)->toBeTrue();
     SSH::assertExecutedContains('supervisorctl restart');
 })->with([false, true]);
 
@@ -288,8 +302,23 @@ test('laravel rust failed rollback restores and verifies the previously active r
         $job->failed(new RuntimeException('rollback failed'));
         expect($current->fresh()->active)->toBeTrue()->and($worker->fresh()->status)->toBe(WorkerStatus::RUNNING);
     }
-    expect($previous->fresh()->status)->toBe(DeploymentStatus::FAILED);
+    expect($previous->fresh()->status)->toBe(DeploymentStatus::FAILED)
+        ->and($previous->fresh()->active)->toBeFalse()->and($current->fresh()->active)->toBeTrue();
 })->with([false, true]);
+
+test('failed rollback without a prior release keeps activation aligned with the switched symlink', function () {
+    app(PrepareLaravelRustSite::class)->handle($this->rustSite);
+    $worker = Worker::factory()->create(['server_id' => $this->server->id, 'site_id' => $this->rustSite->id, 'name' => 'app', 'command' => 'env ./.vito/bin/app', 'status' => WorkerStatus::RUNNING]);
+    $target = Deployment::factory()->create(['site_id' => $this->rustSite->id, 'release' => 'first', 'active' => false]);
+    $payload = serialize(new RollbackJob($target));
+    SSH::fake($worker->id.':'.$worker->id.'_00: ERROR (spawn error)');
+    $job = (new RollbackJob($target))->withFakeQueueInteractions();
+    $job->handle();
+    $job->assertFailedWith(RuntimeException::class);
+    unserialize($payload)->failed(new RuntimeException('rollback failed'));
+    expect($target->fresh()->active)->toBeTrue()->and($target->fresh()->status)->toBe(DeploymentStatus::FAILED)
+        ->and($target->fresh()->previous_deployment_id)->toBeNull();
+});
 
 test('laravel rust sites generate native proxy configuration for supported webservers', function (string $webserver) {
     HostedDomain::factory()->for($this->rustSite)->primary()->create(['domain' => 'rust.test']);
@@ -298,7 +327,7 @@ test('laravel rust sites generate native proxy configuration for supported webse
     expect($vhost)->toContain('rust.test')->toContain('localhost:8500')->not->toContain('fastcgi');
 })->with(['nginx', 'caddy']);
 
-test('laravel rust first deploy installs its process synchronously and rejects failed restarts', function () {
+test('laravel rust deployment retries a failed bootstrap process without creating another worker', function () {
     $deployment = Deployment::factory()->create(['site_id' => $this->rustSite->id]);
     $this->rustSite->type()->afterDeploy($deployment);
     $worker = $this->rustSite->workers()->sole();
@@ -307,7 +336,10 @@ test('laravel rust first deploy installs its process synchronously and rejects f
         ->and($worker->user)->toBe('rustapp');
     expect(SSH::getUploadedContent())->toContain('command=env ./.vito/bin/app');
     $worker->update(['status' => WorkerStatus::FAILED]);
-    expect(fn () => $this->rustSite->fresh()->type()->afterDeploy($deployment))->toThrow(RuntimeException::class, 'Site processes failed to start.');
+    $this->rustSite->fresh()->type()->afterDeploy($deployment);
+    expect($this->rustSite->workers()->sole()->id)->toBe($worker->id)
+        ->and($worker->fresh()->status)->toBe(WorkerStatus::RUNNING);
+    expect(SSH::getUploadedContent())->toContain('command=env ./.vito/bin/app');
 });
 
 test('laravel rust first process failure is persisted and bubbles up to deployment', function () {
@@ -316,6 +348,10 @@ test('laravel rust first process failure is persisted and bubbles up to deployme
     expect(fn () => $this->rustSite->type()->afterDeploy($deployment))->toThrow(RuntimeException::class, 'Process failed to start');
     $this->assertDatabaseHas('workers', ['site_id' => $this->rustSite->id, 'status' => WorkerStatus::FAILED->value]);
     Event::assertDispatched(SocketEvent::class, fn ($event) => $event->data->type === 'worker.updated');
+    $this->mock(InstallWorker::class)->shouldReceive('install')->once()->withArgs(fn (Worker $worker): bool => $worker->site_id === $this->rustSite->id)
+        ->andThrow(new RuntimeException('Process retry failed'));
+    expect(fn () => $this->rustSite->fresh()->type()->afterDeploy($deployment))->toThrow(RuntimeException::class, 'Process retry failed');
+    expect($this->rustSite->workers()->sole()->status)->toBe(WorkerStatus::FAILED);
 });
 
 test('laravel rust uses each component allocated port even with an environment wide port', function () {

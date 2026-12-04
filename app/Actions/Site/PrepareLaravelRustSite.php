@@ -27,7 +27,11 @@ class PrepareLaravelRustSite
             if (strlen($example) > OS::READ_LIMIT) {
                 throw new SSHCommandError('The environment template is larger than '.OS::READ_LIMIT.' bytes.');
             }
-            $variables = collect(EnvParser::parse($example))->keyBy('key');
+            $parsed = EnvParser::parse($example);
+            if (! EnvParser::isRepresentable($example, $parsed)) {
+                throw new SSHCommandError('The environment template contains unsupported values. Use single-line values.');
+            }
+            $variables = collect($parsed)->keyBy('key');
             foreach ((new LaravelRust)->defaultVariables(new Environment, []) as $key => $variable) {
                 if ($key !== 'APP_KEY' || empty($variables->get($key)['value'])) {
                     $variables->put($key, ['key' => $key, ...$variable]);
