@@ -145,7 +145,9 @@ class LaravelRust extends AbstractProxiedSiteType
     public function afterReleaseRestore(Deployment $deployment): void
     {
         app(RestartSiteWorkers::class)->restart($this->site, $deployment->log);
-        parent::afterDeploy($deployment);
+        if ($this->bootstrapWorker() === null) {
+            $this->afterDeploy($deployment);
+        }
         $this->assertWorkersRunning();
     }
 

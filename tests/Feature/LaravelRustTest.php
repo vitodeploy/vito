@@ -344,7 +344,7 @@ test('laravel rust deployment retries a failed bootstrap process without creatin
     SSH::assertExecutedContains('supervisorctl restart');
 });
 
-test('laravel rust first deployment fails when the new process exits during startup', function () {
+test('laravel rust activation verifies a new process during deployment and restoration', function (bool $restore) {
     $ssh = Mockery::mock(SSHFake::class, [''])->makePartial();
     $ssh->shouldReceive('exec')->withArgs(fn ($command) => $command instanceof View && $command->name() === 'ssh.services.process-manager.supervisor.create-worker')
         ->once()->andReturn('1:1_00: ERROR (already started)');
@@ -353,9 +353,10 @@ test('laravel rust first deployment fails when the new process exits during star
     SSH::swap($ssh);
     $this->rustSite->load('workers');
     $deployment = Deployment::factory()->create(['site_id' => $this->rustSite->id]);
-    expect(fn () => $this->rustSite->type()->afterDeploy($deployment))->toThrow(RuntimeException::class, 'Site processes failed to start.');
+    $hook = $restore ? 'afterReleaseRestore' : 'afterDeploy';
+    expect(fn () => $this->rustSite->type()->{$hook}($deployment))->toThrow(RuntimeException::class, 'Site processes failed to start.');
     expect($this->rustSite->workers()->sole()->status)->toBe(WorkerStatus::FAILED);
-});
+})->with([false, true]);
 
 test('laravel rust first process failure is persisted and bubbles up to deployment', function () {
     $this->mock(InstallWorker::class)->shouldReceive('install')->once()->andThrow(new RuntimeException('Process failed to start'));
