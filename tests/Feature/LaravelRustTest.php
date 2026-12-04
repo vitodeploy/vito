@@ -24,7 +24,6 @@ use App\Models\HostedDomain;
 use App\Models\Site;
 use App\Models\Worker;
 use App\RuntimePresets\LaravelRust;
-use App\SiteTypes\LaravelRust as LaravelRustSite;
 use App\SSH\OS\Git;
 use App\SSH\OS\OS;
 use App\Support\RepositoryFiles;
