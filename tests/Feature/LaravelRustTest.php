@@ -10,6 +10,7 @@ use App\Events\SocketEvent;
 use App\Exceptions\SSHCommandError;
 use App\Facades\SSH;
 use App\Helpers\ComponentVariables;
+use App\Helpers\SSH as SSHHelper;
 use App\Jobs\Site\DeployJob;
 use App\Jobs\Site\RollbackJob;
 use App\Jobs\Worker\ManageJob;
@@ -23,11 +24,13 @@ use App\Models\HostedDomain;
 use App\Models\Site;
 use App\Models\Worker;
 use App\RuntimePresets\LaravelRust;
-use App\SSH\OS\Git;
 use App\SiteTypes\LaravelRust as LaravelRustSite;
+use App\SSH\OS\Git;
+use App\SSH\OS\OS;
 use App\Support\RepositoryFiles;
 use App\Support\Testing\SSHFake;
 use App\Tooling\SiteToolingState;
+use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
@@ -135,17 +138,17 @@ test('native environment publication can retry without treating a staged file as
 
 test('native environment templates use bounded isolated reads and never publish on read failure', function (bool $oversized) {
     $ssh = Mockery::mock(SSHFake::class, [''])->makePartial();
-    $ssh->shouldReceive('exec')->withArgs(fn ($command) => $command instanceof \Illuminate\Contracts\View\View && $command->name() === 'ssh.laravel-rust.has-env')
+    $ssh->shouldReceive('exec')->withArgs(fn ($command) => $command instanceof View && $command->name() === 'ssh.laravel-rust.has-env')
         ->andReturnUsing(fn ($command): string => str_ends_with($command->getData()['path'], '.env.example') ? 'exists' : '');
-    $ssh->shouldReceive('exec')->withArgs(fn ($command) => $command instanceof \Illuminate\Contracts\View\View && $command->name() === 'ssh.laravel-rust.read-example')
+    $ssh->shouldReceive('exec')->withArgs(fn ($command) => $command instanceof View && $command->name() === 'ssh.laravel-rust.read-example')
         ->once()->andReturnUsing(function ($command) use ($ssh, $oversized): string {
-            expect((new ReflectionProperty(\App\Helpers\SSH::class, 'asUser'))->getValue($ssh))->toBe($this->rustSite->user);
+            expect((new ReflectionProperty(SSHHelper::class, 'asUser'))->getValue($ssh))->toBe($this->rustSite->user);
             expect($command->render())->toContain('head -c 1048577 --')->not->toContain('sudo');
-            if (! $oversized) {
+            if ($oversized === false) {
                 throw new SSHCommandError('Permission denied');
             }
 
-            return str_repeat('x', \App\SSH\OS\OS::READ_LIMIT + 1);
+            return str_repeat('x', OS::READ_LIMIT + 1);
         });
     SSH::swap($ssh);
     expect(fn () => app(PrepareLaravelRustSite::class)->handle($this->rustSite))->toThrow(SSHCommandError::class);

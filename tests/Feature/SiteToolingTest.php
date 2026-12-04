@@ -35,6 +35,7 @@ use App\Tooling\YarnTooling;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia;
 
 uses(RefreshDatabase::class);
@@ -118,7 +119,7 @@ test('native rust constraints apply to tooling options and installs through ever
     foreach (['rust' => '1.98', 'node' => '23'] as $tool => $version) {
         $job = (new InstallSiteToolingJob($this->sibling, $tool, $version))->withFakeQueueInteractions();
         $job->handle();
-        $job->assertFailedWith(\Illuminate\Validation\ValidationException::class);
+        $job->assertFailedWith(ValidationException::class);
     }
 });
 

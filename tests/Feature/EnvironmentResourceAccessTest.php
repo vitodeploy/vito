@@ -38,6 +38,7 @@ use App\Models\FirewallRule;
 use App\Models\Network;
 use App\Models\NetworkServer;
 use App\Models\Server;
+use App\Models\Service;
 use App\Support\Testing\SSHFake;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -537,7 +538,7 @@ test('laravel rust attachments retain encoded urls and use native connection nam
         ->and($this->application->preset()->attachmentAliases($attachment, $generic))->toBe(['DB_CONNECTION' => $connection]);
     $attachment->alias = 'REPORTING';
     expect($this->application->preset()->attachmentAliases($attachment, []))->toBe(['REPORTING_DB_CONNECTION' => $connection]);
-    $attachment->attachable_type = (new \App\Models\Service)->getMorphClass();
+    $attachment->attachable_type = (new Service)->getMorphClass();
     expect($this->application->preset()->attachmentAliases($attachment, []))->toBe([
         'REPORTING_CACHE_PREFIX' => 'vito_env_'.$this->environment->id.':',
         'REPORTING_REDIS_QUEUE' => 'vito_env_'.$this->environment->id,
