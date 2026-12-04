@@ -1,7 +1,7 @@
 <?php
 
-use App\Actions\Site\PrepareLaravelRustSite;
 use App\Actions\Site\GetEnv;
+use App\Actions\Site\PrepareLaravelRustSite;
 use App\Actions\Site\UpdateEnv;
 use App\Actions\Worker\InstallWorker;
 use App\Enums\DeploymentStatus;
