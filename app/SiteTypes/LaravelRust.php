@@ -108,7 +108,7 @@ class LaravelRust extends AbstractProxiedSiteType
 
     protected function defaultStartCommand(): string
     {
-        return './.vito/bin/app';
+        return 'env ./.vito/bin/app';
     }
 
     public function deploymentEnvironment(): array

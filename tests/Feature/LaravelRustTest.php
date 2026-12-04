@@ -232,7 +232,7 @@ test('laravel rust site process ports override user environment and follow port 
 
 test('laravel rust site rollback restarts the restored binary and propagates start failure', function (bool $fails) {
     app(PrepareLaravelRustSite::class)->handle($this->rustSite);
-    $worker = Worker::factory()->create(['server_id' => $this->server->id, 'site_id' => $this->rustSite->id, 'name' => 'app', 'command' => './.vito/bin/app', 'status' => WorkerStatus::RUNNING]);
+    $worker = Worker::factory()->create(['server_id' => $this->server->id, 'site_id' => $this->rustSite->id, 'name' => 'app', 'command' => 'env ./.vito/bin/app', 'status' => WorkerStatus::RUNNING]);
     $current = Deployment::factory()->create(['site_id' => $this->rustSite->id, 'release' => 'second', 'active' => true]);
     $previous = Deployment::factory()->create(['site_id' => $this->rustSite->id, 'release' => 'first', 'active' => false]);
     SSH::fake($worker->id.':'.$worker->id.'_00: '.($fails ? 'ERROR (spawn error)' : 'started'));
@@ -250,7 +250,7 @@ test('laravel rust site rollback restarts the restored binary and propagates sta
 
 test('laravel rust failed deployment recovery verifies restarted workers', function (bool $fails) {
     app(PrepareLaravelRustSite::class)->handle($this->rustSite);
-    $worker = Worker::factory()->create(['server_id' => $this->server->id, 'site_id' => $this->rustSite->id, 'name' => 'app', 'command' => './.vito/bin/app', 'status' => WorkerStatus::FAILED]);
+    $worker = Worker::factory()->create(['server_id' => $this->server->id, 'site_id' => $this->rustSite->id, 'name' => 'app', 'command' => 'env ./.vito/bin/app', 'status' => WorkerStatus::FAILED]);
     $current = Deployment::factory()->create(['site_id' => $this->rustSite->id, 'release' => 'first', 'active' => true]);
     $failed = Deployment::factory()->create(['site_id' => $this->rustSite->id, 'release' => 'second', 'active' => false]);
     SSH::fake($worker->id.':'.$worker->id.'_00: '.($fails ? 'ERROR (spawn error)' : 'started'));
@@ -268,7 +268,7 @@ test('laravel rust failed deployment recovery verifies restarted workers', funct
 
 test('laravel rust failed rollback restores and verifies the previously active release', function (bool $recoveryFails) {
     app(PrepareLaravelRustSite::class)->handle($this->rustSite);
-    $worker = Worker::factory()->create(['server_id' => $this->server->id, 'site_id' => $this->rustSite->id, 'name' => 'app', 'command' => './.vito/bin/app', 'status' => WorkerStatus::RUNNING]);
+    $worker = Worker::factory()->create(['server_id' => $this->server->id, 'site_id' => $this->rustSite->id, 'name' => 'app', 'command' => 'env ./.vito/bin/app', 'status' => WorkerStatus::RUNNING]);
     $current = Deployment::factory()->create(['site_id' => $this->rustSite->id, 'release' => 'second', 'active' => true]);
     $previous = Deployment::factory()->create(['site_id' => $this->rustSite->id, 'release' => 'first', 'active' => false]);
     SSH::fake($worker->id.':'.$worker->id.'_00: ERROR (spawn error)');
@@ -300,8 +300,9 @@ test('laravel rust first deploy installs its process synchronously and rejects f
     $this->rustSite->type()->afterDeploy($deployment);
     $worker = $this->rustSite->workers()->sole();
     expect($worker->status)->toBe(WorkerStatus::RUNNING)
-        ->and($worker->command)->toBe('./.vito/bin/app')
+        ->and($worker->command)->toBe('env ./.vito/bin/app')
         ->and($worker->user)->toBe('rustapp');
+    expect(SSH::getUploadedContent())->toContain('command=env ./.vito/bin/app');
     $worker->update(['status' => WorkerStatus::FAILED]);
     expect(fn () => $this->rustSite->fresh()->type()->afterDeploy($deployment))->toThrow(RuntimeException::class, 'Site processes failed to start.');
 });

@@ -113,14 +113,16 @@ Cargo features. The editable **Pre-flight** default runs
 `./.vito/bin/app migrate --force --no-interaction`.
 
 `.env` and `storage/` are shared across releases. Redeploys do not regenerate keys
-or replace user configuration. The managed web worker runs from the application
-root, binds `SERVER_HOST=127.0.0.1`, and takes `SERVER_PORT` from the site's port.
+or replace user configuration. The managed web worker starts with
+`env ./.vito/bin/app` from the application root, binds `SERVER_HOST=127.0.0.1`,
+and takes `SERVER_PORT` from the site's port. Keep `env` before relative binary
+paths so Supervisor resolves them from that directory.
 After changing the port, restart the worker. Use the existing deployment logs,
 worker logs and restart controls. Each release builds a separate binary so a
 running executable is not overwritten.
 
 Queues and scheduling are opt-in. Add a site worker running
-`./.vito/bin/app queue:work` and a site cron job running
+`env ./.vito/bin/app queue:work` and a site cron job running
 `cd /home/USER/DOMAIN/current && ./.vito/bin/app schedule:run` every minute,
 replacing `USER` and `DOMAIN` with the site's values. Use the isolated account;
 cron does not enter the site directory automatically. Keep **Restart workers** enabled on the Pre-flight
