@@ -327,6 +327,8 @@ test('laravel rust sites generate native proxy configuration for supported webse
 })->with(['nginx', 'caddy']);
 
 test('laravel rust deployment retries a failed bootstrap process without creating another worker', function () {
+    SSH::fake('1:1_00: started');
+    $this->rustSite->load('workers');
     $deployment = Deployment::factory()->create(['site_id' => $this->rustSite->id]);
     $this->rustSite->type()->afterDeploy($deployment);
     $worker = $this->rustSite->workers()->sole();
@@ -339,6 +341,20 @@ test('laravel rust deployment retries a failed bootstrap process without creatin
     expect($this->rustSite->workers()->sole()->id)->toBe($worker->id)
         ->and($worker->fresh()->status)->toBe(WorkerStatus::RUNNING);
     expect(SSH::getUploadedContent())->toContain('command=env ./.vito/bin/app');
+    SSH::assertExecutedContains('supervisorctl restart');
+});
+
+test('laravel rust first deployment fails when the new process exits during startup', function () {
+    $ssh = Mockery::mock(SSHFake::class, [''])->makePartial();
+    $ssh->shouldReceive('exec')->withArgs(fn ($command) => $command instanceof View && $command->name() === 'ssh.services.process-manager.supervisor.create-worker')
+        ->once()->andReturn('1:1_00: ERROR (already started)');
+    $ssh->shouldReceive('exec')->withArgs(fn ($command) => $command instanceof View && $command->name() === 'ssh.services.process-manager.supervisor.restart-workers')
+        ->once()->andReturn('1:1_00: ERROR (spawn error)');
+    SSH::swap($ssh);
+    $this->rustSite->load('workers');
+    $deployment = Deployment::factory()->create(['site_id' => $this->rustSite->id]);
+    expect(fn () => $this->rustSite->type()->afterDeploy($deployment))->toThrow(RuntimeException::class, 'Site processes failed to start.');
+    expect($this->rustSite->workers()->sole()->status)->toBe(WorkerStatus::FAILED);
 });
 
 test('laravel rust first process failure is persisted and bubbles up to deployment', function () {

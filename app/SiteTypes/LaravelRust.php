@@ -130,10 +130,15 @@ class LaravelRust extends AbstractProxiedSiteType
     public function afterDeploy(Deployment $deployment): void
     {
         $worker = $this->bootstrapWorker();
+        $verifyBootstrap = $worker === null || $worker->status === WorkerStatus::FAILED;
         if ($worker?->status === WorkerStatus::FAILED) {
             app(InstallWorker::class)->install($worker);
         }
         parent::afterDeploy($deployment);
+        if ($verifyBootstrap) {
+            $this->site->unsetRelation('workers');
+            app(RestartSiteWorkers::class)->restart($this->site, $deployment->log);
+        }
         $this->assertWorkersRunning();
     }
 
