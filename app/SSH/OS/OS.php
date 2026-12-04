@@ -505,7 +505,7 @@ class OS
             view('ssh.os.extract-archive', [
                 'backupPath' => $backupPath,
                 'restorePath' => $restorePath,
-                'owner' => $owner,
+                'owner' => $owner ?? $this->server->getSshUser().':'.$this->server->getSshUser(),
                 'permissions' => $permissions,
             ]),
             'extract-archive'

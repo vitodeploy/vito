@@ -15,7 +15,7 @@ class RunCommand extends AbstractWorkflowAction
         return [
             DynamicField::make('server_id')->resource('server')->label('Server'),
             DynamicField::make('command')->textarea()->label('Command')->className('font-mono'),
-            DynamicField::make('user')->text()->label('User')->placeholder('vito')->description('Leave empty to run as the server\'s default user'),
+            DynamicField::make('user')->text()->label('User')->placeholder('username')->description('Leave empty to run as the server\'s default user'),
         ];
     }
 
