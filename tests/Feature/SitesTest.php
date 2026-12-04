@@ -1509,3 +1509,39 @@ dataset('create_failure_data', /** @return array<int, array{0: int}> */ function
         [404],
     ];
 });
+
+test('deleting a site removes its generated ssh key', function () {
+    SSH::fake();
+    Http::fake();
+    $siteId = $this->site->id;
+
+    app(DeleteSite::class)->delete($this->site, ['domain' => $this->site->domain]);
+
+    expect(collect(SSH::getExecutedCommands())->contains(fn (string $command): bool => str_contains($command, "sudo -H -u 'vito'")
+        && str_contains($command, '"$HOME/.ssh/site_'.$siteId.'"')
+        && str_contains($command, "suffix='-site_".$siteId."'")))->toBeTrue();
+    $this->assertDatabaseMissing('sites', ['id' => $siteId]);
+});
+
+test('deleting a site on a shared isolated user removes its generated ssh key and keeps the shared key', function () {
+    SSH::fake();
+    Http::fake();
+    $siteA = Site::factory()->create([
+        'server_id' => $this->server->id, 'user' => 'sharedkeys', 'domain' => 'key-a.test', 'path' => '/home/sharedkeys/key-a.test',
+    ]);
+    $siteB = Site::factory()->create([
+        'server_id' => $this->server->id, 'user' => 'sharedkeys', 'domain' => 'key-b.test', 'path' => '/home/sharedkeys/key-b.test',
+    ]);
+    $siteA->isolatedUser->update(['ssh_key' => 'ssh-rsa shared-user-key']);
+    expect($siteA->fresh()->getSshKeyName())->toBe('iuser_'.$siteA->isolated_user_id);
+
+    app(DeleteSite::class)->delete($siteA->fresh(), ['domain' => $siteA->domain]);
+
+    expect(collect(SSH::getExecutedCommands())->contains(fn (string $command): bool => str_contains($command, "sudo -H -u 'sharedkeys'")
+        && str_contains($command, '"$HOME/.ssh/site_'.$siteA->id.'"')))->toBeTrue();
+    SSH::assertNotExecutedContains('iuser_');
+    SSH::assertNotExecutedContains('userdel');
+    $this->assertDatabaseMissing('sites', ['id' => $siteA->id]);
+    $this->assertDatabaseHas('sites', ['id' => $siteB->id]);
+    $this->assertDatabaseHas('isolated_users', ['id' => $siteA->isolated_user_id]);
+});
