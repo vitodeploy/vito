@@ -1,7 +1,7 @@
 echo "Starting archive extraction..."
 echo "Archive path: {{ $backupPath }}"
 echo "Extract path: {{ $restorePath }}"
-echo "Owner: {{ $owner ?? 'vito:vito' }}"
+echo "Owner: {{ $owner }}"
 echo "Permissions: {{ $permissions ?? '755' }}"
 
 if ! test -f '{{ $backupPath }}'; then
@@ -52,7 +52,7 @@ if [ "$EXTRACTED_PATH" != '{{ $restorePath }}' ]; then
 fi
 
 echo "Setting owner and permissions..."
-if ! sudo chown '{{ $owner ?? 'vito:vito' }}' '{{ $restorePath }}'; then
+if ! sudo chown '{{ $owner }}' '{{ $restorePath }}'; then
     echo 'VITO_SSH_ERROR: Failed to set owner' && exit 1
 fi
 

@@ -56,7 +56,7 @@ class RestoreBackup
     private function restoreFile(BackupFile $backupFile, array $input): void
     {
         $restorePath = $input['path'];
-        $owner = $input['owner'] ?? 'vito:vito';
+        $owner = $input['owner'];
         $permissions = $input['permissions'] ?? '755';
 
         $backupFile->restored_to = $restorePath;

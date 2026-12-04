@@ -220,3 +220,16 @@ test('php routes reject a service from another server', function (string $method
     ['POST', 'php.install-extension'],
     ['POST', 'php.default-cli'],
 ]);
+
+test('fpm pool listen owner uses the server ssh user', function () {
+    $ssh = SSH::fake();
+    $this->server->update(['ssh_user' => 'ubuntu']);
+
+    $this->server->php('8.2')->handler()->createFpmPool('isolated', '8.2');
+
+    expect($ssh->getUploadedContent())
+        ->toContain('user = isolated')
+        ->toContain('listen.owner = ubuntu')
+        ->toContain('listen.group = ubuntu')
+        ->not->toContain('vito');
+});
