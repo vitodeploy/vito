@@ -1220,7 +1220,7 @@ test('extract archive defaults owner to the server ssh user', function () {
 
     $this->server->os()->extractArchive('/tmp/backup.tar.gz', '/home/ubuntu/restored');
 
-    SSH::assertExecutedContains("chown 'ubuntu:ubuntu'");
+    SSH::assertExecutedContains("chown -R -- 'ubuntu:ubuntu'");
     SSH::assertNotExecutedContains('vito:vito');
 });
 
@@ -1230,5 +1230,49 @@ test('extract archive keeps an explicit owner', function () {
 
     $this->server->os()->extractArchive('/tmp/backup.tar.gz', '/home/ubuntu/restored', 'ubuntu:www');
 
-    SSH::assertExecutedContains("chown 'ubuntu:www'");
+    SSH::assertExecutedContains("chown -R -- 'ubuntu:www'");
+});
+
+test('extract archive extracts once into a temporary directory beside the downloaded archive', function () {
+    SSH::fake();
+
+    $this->server->os()->extractArchive('/tmp/backup.tar.gz', '/home/vito/example.com-restore');
+
+    $script = SSH::getExecutedCommands()[0];
+    expect(substr_count($script, 'tar -xzf'))->toBe(1);
+    SSH::assertExecutedContains("sudo mktemp -d \"\$(dirname '/tmp/backup.tar.gz')/.vito-restore.XXXXXX\")");
+    SSH::assertExecutedContains("sudo tar -xzf '/tmp/backup.tar.gz' -C \"\$TEMP_DIR/new\"");
+    SSH::assertExecutedContains('Archive must contain exactly one top-level item');
+    SSH::assertNotExecutedContains('-C "$DEST_DIR"');
+});
+
+test('extract archive cleans up the temporary directory on exit unless a swap is pending', function () {
+    SSH::fake();
+
+    $this->server->os()->extractArchive('/tmp/backup.tar.gz', '/home/vito/example.com-restore');
+
+    SSH::assertExecutedContains("trap 'if [ -z \"\$SWAP_PENDING\" ]; then sudo rm -rf --one-file-system \"\$TEMP_DIR\" || true; fi' EXIT");
+});
+
+test('extract archive swaps the restore path only after preparing the restored files', function () {
+    SSH::fake();
+
+    $this->server->os()->extractArchive('/tmp/backup.tar.gz', '/home/vito/example.com-restore');
+
+    $script = SSH::getExecutedCommands()[0];
+    $extract = strpos($script, 'sudo tar -xzf');
+    $chown = strpos($script, 'sudo chown -R');
+    $moveAside = strpos($script, "sudo mv -T '/home/vito/example.com-restore' \"\$TEMP_DIR/old\"");
+    $moveIn = strpos($script, "sudo mv -T \"\$RESTORED\" '/home/vito/example.com-restore'");
+
+    expect($extract)->not->toBeFalse()
+        ->and($chown)->not->toBeFalse()
+        ->and($moveAside)->not->toBeFalse()
+        ->and($moveIn)->not->toBeFalse()
+        ->and($chown)->toBeGreaterThan($extract)
+        ->and($moveAside)->toBeGreaterThan($chown)
+        ->and($moveIn)->toBeGreaterThan($moveAside);
+    SSH::assertExecutedContains("sudo test -e '/home/vito/example.com-restore'");
+    SSH::assertExecutedContains("sudo mv -T \"\$TEMP_DIR/old\" '/home/vito/example.com-restore'");
+    SSH::assertNotExecutedContains("rm -rf '/home/vito/example.com-restore'");
 });

@@ -1,6 +1,6 @@
 echo "Starting compression..."
-echo "Source path: {{ $sourcePath }}"
-echo "Archive path: {{ $zipPath }}"
+echo 'Source path: {{ $sourcePath }}'
+echo 'Archive path: {{ $zipPath }}'
 
 if ! test -e '{{ $sourcePath }}'; then
     echo 'VITO_SSH_ERROR: Source path does not exist' && exit 1
