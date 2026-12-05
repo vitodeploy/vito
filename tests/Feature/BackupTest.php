@@ -1274,5 +1274,6 @@ test('extract archive swaps the restore path only after preparing the restored f
         ->and($moveIn)->toBeGreaterThan($moveAside);
     SSH::assertExecutedContains("sudo test -e '/home/vito/example.com-restore'");
     SSH::assertExecutedContains("sudo mv -T \"\$TEMP_DIR/old\" '/home/vito/example.com-restore'");
+    SSH::assertExecutedContains('Failed to move existing restore path aside, the previous content may be kept at $TEMP_DIR/old');
     SSH::assertNotExecutedContains("rm -rf '/home/vito/example.com-restore'");
 });

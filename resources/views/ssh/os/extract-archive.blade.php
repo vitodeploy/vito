@@ -49,6 +49,9 @@ echo "Moving extracted item to exact restore path..."
 if sudo test -e '{{ $restorePath }}' || sudo test -L '{{ $restorePath }}'; then
     SWAP_PENDING=1
     if ! sudo mv -T '{{ $restorePath }}' "$TEMP_DIR/old"; then
+        if sudo test -e "$TEMP_DIR/old" || sudo test -L "$TEMP_DIR/old"; then
+            echo "VITO_SSH_ERROR: Failed to move existing restore path aside, the previous content may be kept at $TEMP_DIR/old" && exit 1
+        fi
         SWAP_PENDING=
         echo 'VITO_SSH_ERROR: Failed to move existing restore path aside' && exit 1
     fi
