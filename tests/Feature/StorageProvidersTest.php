@@ -1030,14 +1030,14 @@ test('ssh storage commands pass special-character credentials and paths unchange
     'ftp' => [FTPProvider::id(), ['host' => 'h', 'port' => 21, 'username' => 'u', 'password' => 'p&w"d\'$x', 'ssl' => false, 'passive' => true], fn (string $probe): array => [
         escapeshellarg('u:p&w"d\'$x'),
         '--ftp-create-dirs -T '.escapeshellarg($probe),
-        escapeshellarg('ftp://h:21/'.implode('/', array_map(rawurlencode(...), explode('/', $probe)))),
+        escapeshellarg('ftp://h:21/'.str_replace('%25', '%', implode('/', array_map(rawurlencode(...), explode('/', $probe))))),
         '-o '.escapeshellarg($probe),
         escapeshellarg('ftp://h:21/').' -Q '.escapeshellarg('DELE '.$probe),
     ]],
     'sftp' => [SFTPProvider::id(), ['host' => 'h', 'port' => 22, 'username' => 'u', 'password' => 'p&w"d\'$x'], fn (string $probe): array => [
         escapeshellarg('u:p&w"d\'$x'),
         '-T '.escapeshellarg($probe),
-        escapeshellarg('sftp://h:22/'.implode('/', array_map(rawurlencode(...), explode('/', $probe)))),
+        escapeshellarg('sftp://h:22/'.str_replace('%25', '%', implode('/', array_map(rawurlencode(...), explode('/', $probe))))),
         '-o '.escapeshellarg($probe),
         '-Q '.escapeshellarg('rm "'.addcslashes($probe, '"\\').'"'),
     ]],

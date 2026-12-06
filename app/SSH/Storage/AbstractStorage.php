@@ -13,6 +13,6 @@ abstract class AbstractStorage implements Storage
     {
         $credentials = $this->storageProvider->credentials;
 
-        return $scheme.'://'.$credentials['host'].':'.$credentials['port'].'/'.implode('/', array_map(rawurlencode(...), explode('/', $path)));
+        return $scheme.'://'.$credentials['host'].':'.$credentials['port'].'/'.str_replace('%25', '%', implode('/', array_map(rawurlencode(...), explode('/', $path))));
     }
 }

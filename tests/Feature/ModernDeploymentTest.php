@@ -99,7 +99,7 @@ test('disable modern deployment', function () {
         ]))
         ->assertRedirect();
 
-    SSH::assertExecutedContains('if [ -L '.escapeshellarg($this->site->basePath()."-tmp/storage/it's here").' ]; then');
+    SSH::assertExecutedContains('rm -rf '.escapeshellarg($this->site->basePath()."-tmp/storage/it's here"));
     SSH::assertExecutedContains('mv '.escapeshellarg($this->site->basePath()."/source/storage/it's here"));
     SSH::assertNotExecutedContains("-tmp/' ]");
 

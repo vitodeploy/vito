@@ -306,6 +306,7 @@ test('create site', function (array $inputs) {
 
 test('wordpress install passes special characters to wp-cli unchanged', function () {
     SSH::fake();
+    Http::fake();
 
     $probe = <<<'TXT'
     p&b"c'd$e`f\g!h@i#j%k l
@@ -326,7 +327,7 @@ test('wordpress install passes special characters to wp-cli unchanged', function
         'domain' => 'example.com',
         'php_version' => '8.2',
         'title' => $probe,
-        'username' => "admin'\$x",
+        'username' => 'admin.o-neil@x_1 y',
         'email' => "a'b\$c@example.com",
         'password' => $probe,
         'database' => $database->id,
@@ -338,11 +339,37 @@ test('wordpress install passes special characters to wp-cli unchanged', function
     SSH::assertExecutedContains('--dbuser='.escapeshellarg($databaseUser->username));
     SSH::assertExecutedContains('--dbpass='.escapeshellarg($probe));
     SSH::assertExecutedContains('--title='.escapeshellarg($probe));
-    SSH::assertExecutedContains('--admin_user='.escapeshellarg("admin'\$x"));
+    SSH::assertExecutedContains('--admin_user='.escapeshellarg('admin.o-neil@x_1 y'));
     SSH::assertExecutedContains('--admin_password='.escapeshellarg($probe));
     SSH::assertExecutedContains('--admin_email='.escapeshellarg("a'b\$c@example.com"));
     SSH::assertNotExecutedContains('&amp;');
 });
+
+test('wordpress admin usernames are limited to characters wordpress keeps', function (string $username) {
+    SSH::fake();
+    Http::fake();
+
+    $this->actingAs($this->user);
+
+    $this->post(route('sites.store', ['server' => $this->server]), [
+        'type' => Wordpress::id(),
+        'domain' => 'example.com',
+        'php_version' => '8.2',
+        'title' => 'Example',
+        'username' => $username,
+        'email' => 'email@example.com',
+        'password' => 'password',
+        'database' => Database::factory()->create(['server_id' => $this->server->id])->id,
+        'database_user' => DatabaseUser::factory()->create(['server_id' => $this->server->id])->id,
+        'user' => 'example',
+    ])->assertSessionHasErrors('username');
+
+    SSH::assertNotExecutedContains('wp --path');
+})->with([
+    'quote' => ["admin'x"],
+    'dollar' => ['admin$x'],
+    'null byte' => ["admin\0x"],
+]);
 
 test('isolated user failure', function (array $inputs) {
     SSH::fake();

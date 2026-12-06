@@ -44,7 +44,7 @@ class Wordpress extends PHPSite
                 Rule::in($this->site->server->installedPHPVersions()),
             ],
             'title' => ['required', 'string', 'not_regex:/\x00/'],
-            'username' => ['required', 'string', 'not_regex:/\x00/'],
+            'username' => ['required', 'string', 'regex:/\A[A-Za-z0-9 _.@-]+\z/'],
             'password' => ['required', 'string', 'not_regex:/\x00/'],
             'email' => [
                 'required',
