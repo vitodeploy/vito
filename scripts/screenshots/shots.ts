@@ -778,6 +778,19 @@ export const pages: ShotPage[] = [
         steps: [{ click: 'main >> role=button[name="Add server"s]' }, { waitFor: '[role="dialog"]' }],
         status: 'approved',
       },
+      {
+        id: 'network-servers-edit',
+        route: '/networks/2/servers',
+        alt: 'Changing the private IP a server uses in a custom network',
+        crop: { selector: '[role="dialog"]' },
+        viewport: { width: 1440, height: 1100 },
+        steps: [
+          { click: 'main >> role=button[name="Open menu"]' },
+          { click: 'role=menuitem[name="Edit"]' },
+          { waitFor: '[role="dialog"]' },
+        ],
+        status: 'approved',
+      },
     ],
   },
   {

@@ -16,11 +16,6 @@ site at any time, either as aliases or as redirects.
   <img src="../images/sites/site-domains.light.webp" alt="Domains of a site" width="1024" height="322" loading="lazy" />
 </picture>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/sites/site-domains-create.dark.webp" />
-  <img src="../images/sites/site-domains-create.light.webp" alt="The add domain form" width="512" height="376" loading="lazy" />
-</picture>
-
 Each domain has its own DNS resolution status and its own SSL configuration, and Vito keeps the
 webserver vhost in sync as you add, change, or remove domains.
 
@@ -39,6 +34,11 @@ From the site's **Domains** page, click **Add Domain** and fill in:
 - **Domain** - the hostname to add, for example `sub.example.com`.
 - **Type** - **Alias** or **Redirect** (see above).
 - **SSL** - how the domain's certificate is handled (see [SSL per domain](#ssl-per-domain)).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/sites/site-domains-create.dark.webp" />
+  <img src="../images/sites/site-domains-create.light.webp" alt="The add domain form" width="512" height="376" loading="lazy" />
+</picture>
 
 A domain must be unique per server. Vito will reject a domain that is already in use by another
 site on the same server.

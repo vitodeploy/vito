@@ -9,16 +9,16 @@ Vito installs [Supervisor](http://supervisord.org/) on your server and uses it t
   <img src="../images/servers/server-workers.light.webp" alt="Workers running on a server" width="1024" height="265" loading="lazy" />
 </picture>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-workers-create.dark.webp" />
-  <img src="../images/servers/server-workers-create.light.webp" alt="The create worker form" width="512" height="638" loading="lazy" />
-</picture>
-
 Modern applications like Laravel use workers for long-running jobs.
 
 ## Create Workers
 
 You can create workers by entering the fields.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-workers-create.dark.webp" />
+  <img src="../images/servers/server-workers-create.light.webp" alt="The create worker form" width="512" height="638" loading="lazy" />
+</picture>
 
 For example, Consider a Laravel application the command might look like this:
 

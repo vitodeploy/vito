@@ -14,11 +14,6 @@ One of the most frequent actions you need to do when deploying a new website on 
   <img src="images/domains/domains.light.webp" alt="Domains" width="1024" height="317" loading="lazy" />
 </picture>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/domains/domains-create.dark.webp" />
-  <img src="images/domains/domains-create.light.webp" alt="The add domain form" width="576" height="294" loading="lazy" />
-</picture>
-
 Vito now supports managing your domains' DNS records directly from VitoDeploy. You can add your [DNS provider](./settings/dns-providers.md) to VitoDeploy and then add your domain from the selected DNS provider. Vito will fetch all existing DNS records and you can manage them directly from VitoDeploy.
 
 Supported record types include `A`, `AAAA`, `CNAME`, `TXT`, `MX`, `SRV`, `NS`, `CAA`, `PTR`, and `SOA`.
@@ -26,6 +21,11 @@ Supported record types include `A`, `AAAA`, `CNAME`, `TXT`, `MX`, `SRV`, `NS`, `
 ## Add domain
 
 To add a new domain, go to the `/domains` page and click on the `Add Domain` button. Then select the DNS provider you've connected and enter your domain name.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/domains/domains-create.dark.webp" />
+  <img src="images/domains/domains-create.light.webp" alt="The add domain form" width="576" height="294" loading="lazy" />
+</picture>
 
 ## Scope
 

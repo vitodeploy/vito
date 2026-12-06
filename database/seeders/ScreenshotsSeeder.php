@@ -2,18 +2,22 @@
 
 namespace Database\Seeders;
 
-use App\Enums\DeploymentStatus;
 use App\Enums\ComponentStatus;
 use App\Enums\DatabaseUserStatus;
+use App\Enums\DeploymentStatus;
 use App\Enums\EnvironmentDeploymentStatus;
 use App\Enums\HostedDomainType;
 use App\Enums\IpAddressType;
+use App\Enums\NetworkType;
+use App\Enums\OperatingSystem;
 use App\Enums\SslType;
+use App\Facades\SSH;
 use App\Models\Application;
 use App\Models\Command;
 use App\Models\Component;
 use App\Models\CronJob;
 use App\Models\DatabaseUser;
+use App\Models\Deployment;
 use App\Models\DNSProvider;
 use App\Models\DNSRecord;
 use App\Models\Domain;
@@ -22,29 +26,26 @@ use App\Models\EnvironmentDeployment;
 use App\Models\EnvironmentVariable;
 use App\Models\HostedDomain;
 use App\Models\IsolatedUser;
+use App\Models\Metric;
 use App\Models\Network;
 use App\Models\NetworkFirewallRule;
 use App\Models\NetworkPeer;
 use App\Models\NetworkServer;
 use App\Models\NotificationChannel;
+use App\Models\Project;
 use App\Models\Redirect;
 use App\Models\Script;
-use App\Models\ServerIpAddress;
-use App\Models\Ssl;
-use App\Models\StorageProvider;
-use App\Models\Worker;
-use App\Models\Workflow;
-use App\Enums\OperatingSystem;
-use App\Facades\SSH;
-use App\Models\Deployment;
-use App\Models\Metric;
-use App\Models\Project;
 use App\Models\Server;
+use App\Models\ServerIpAddress;
 use App\Models\ServerLog;
 use App\Models\ServerProvider;
 use App\Models\Site;
 use App\Models\SourceControl;
+use App\Models\Ssl;
+use App\Models\StorageProvider;
 use App\Models\User;
+use App\Models\Worker;
+use App\Models\Workflow;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
@@ -339,6 +340,22 @@ class ScreenshotsSeeder extends Seeder
 
         NetworkFirewallRule::factory()->create(['network_id' => $network->id, 'name' => 'MySQL', 'protocol' => 'tcp', 'port' => '3306']);
         NetworkFirewallRule::factory()->create(['network_id' => $network->id, 'name' => 'Redis', 'protocol' => 'tcp', 'port' => '6379']);
+
+        $custom = Network::factory()->create([
+            'project_id' => $project->id,
+            'name' => 'office-lan',
+            'type' => NetworkType::CUSTOM,
+            'port' => null,
+            'cidr' => '10.0.0.0/24',
+            'cidr_canonical' => '10.0.0.0/24',
+        ]);
+        $server = $project->servers()->where('name', 'app-1')->firstOrFail();
+        NetworkServer::factory()->create([
+            'network_id' => $custom->id,
+            'server_id' => $server->id,
+            'ip' => '10.0.0.10',
+            'server_ip_address_id' => $server->ipAddresses()->where('ip', '10.0.0.10')->value('id'),
+        ]);
     }
 
     private function application(Project $project, Server $server): void

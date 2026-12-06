@@ -10,11 +10,6 @@ server creation in the `PHP` menu in the server page or in the [Services](./serv
   <img src="../images/servers/server-php.light.webp" alt="Installed PHP versions" width="1024" height="265" loading="lazy" />
 </picture>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-php-create.dark.webp" />
-  <img src="../images/servers/server-php-create.light.webp" alt="The install PHP form" width="512" height="212" loading="lazy" />
-</picture>
-
 ## Supported PHP Versions
 
 - PHP 5.6
@@ -38,6 +33,11 @@ Vito installs PHP from the `ondrej/php` Launchpad PPA on Ubuntu 20.04 to 24.04, 
 ## Install and Uninstall
 
 Vito gives you the option to easily install and uninstall different PHP versions.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-php-create.dark.webp" />
+  <img src="../images/servers/server-php-create.light.webp" alt="The install PHP form" width="512" height="212" loading="lazy" />
+</picture>
 
 :::warning
 You cannot uninstall a PHP version if you have a site running with that PHP version. You need to

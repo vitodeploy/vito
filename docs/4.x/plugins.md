@@ -4,16 +4,6 @@
 
 Vito supports plugins to extend its functionality and integrate with various services.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/admin/admin-plugins.dark.webp" />
-  <img src="images/admin/admin-plugins.light.webp" alt="Plugins" width="1024" height="311" loading="lazy" />
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/admin/admin-plugins-create.dark.webp" />
-  <img src="images/admin/admin-plugins-create.light.webp" alt="The install plugin form" width="512" height="314" loading="lazy" />
-</picture>
-
 Plugins can be used to add new features or change the behavior of existing ones.
 
 ## What can Plugins Do?
@@ -43,9 +33,19 @@ If you are upgrading a plugin from 3.x, several provider contracts changed in v4
 Vito offers official and community plugins. Official plugins are developed and maintained by the Vito team, while
 community plugins are developed by the community.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/admin/admin-plugins.dark.webp" />
+  <img src="images/admin/admin-plugins.light.webp" alt="Plugins" width="1024" height="311" loading="lazy" />
+</picture>
+
 ### Install
 
 You can install and manage plugins through the Vito web interface. Just navigate to the **Admin > Plugins** section, and find `Official` and `Community` tabs to browse and install plugins.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/admin/admin-plugins-create.dark.webp" />
+  <img src="images/admin/admin-plugins-create.light.webp" alt="The install plugin form" width="512" height="314" loading="lazy" />
+</picture>
 
 ### Enable
 

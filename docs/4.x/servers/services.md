@@ -10,11 +10,6 @@ Vito gives you the ability to manage some of the installed services on your serv
   <img src="../images/servers/server-services.light.webp" alt="Services installed on a server" width="1024" height="659" loading="lazy" />
 </picture>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-services-create.dark.webp" />
-  <img src="../images/servers/server-services-create.light.webp" alt="The install service form" width="512" height="294" loading="lazy" />
-</picture>
-
 ## Supported Services
 
 - Nginx
@@ -69,6 +64,11 @@ Services that expose logs (for example Nginx, MySQL, PostgreSQL, Redis) have the
 ## Install
 
 You can install new services from the [Supported Services](#supported-services) section.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-services-create.dark.webp" />
+  <img src="../images/servers/server-services-create.light.webp" alt="The install service form" width="512" height="294" loading="lazy" />
+</picture>
 
 ## Uninstall
 

@@ -7,15 +7,15 @@ Every user has a profile in VitoDeploy which lets you to manage your profile set
 - Change your password
 - Manage your 2FA settings
 
-## Two-Factor Authentication (2FA)
-
-You can enable two-factor authentication to add an extra layer of security to your account. Vito uses
-TOTP, so you'll need an authenticator app (such as Google Authenticator, 1Password, or Authy).
-
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/settings/settings-profile.dark.webp" />
   <img src="../images/settings/settings-profile.light.webp" alt="Profile settings" width="1024" height="472" loading="lazy" />
 </picture>
+
+## Two-Factor Authentication (2FA)
+
+You can enable two-factor authentication to add an extra layer of security to your account. Vito uses
+TOTP, so you'll need an authenticator app (such as Google Authenticator, 1Password, or Authy).
 
 To enable 2FA:
 

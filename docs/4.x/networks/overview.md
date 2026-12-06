@@ -6,12 +6,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/networks/networks.dark.webp" />
-  <img src="../images/networks/networks.light.webp" alt="Networks" width="1024" height="317" loading="lazy" />
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/networks/networks-create.dark.webp" />
-  <img src="../images/networks/networks-create.light.webp" alt="The create network form" width="512" height="662" loading="lazy" />
+  <img src="../images/networks/networks.light.webp" alt="Networks" width="1024" height="374" loading="lazy" />
 </picture>
 
 This is useful when you want a web server to reach a database server, or a group of application servers to share a cache, without opening those services to the world.
@@ -21,6 +16,11 @@ Networks live at the top of the sidebar, above **Servers**.
 ## Network Types
 
 Vito supports three kinds of network. The type is chosen when the network is created and cannot be changed afterwards.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/networks/networks-create.dark.webp" />
+  <img src="../images/networks/networks-create.light.webp" alt="The create network form" width="512" height="662" loading="lazy" />
+</picture>
 
 | Type | Membership | Addresses | Best for |
 | --- | --- | --- | --- |

@@ -10,11 +10,6 @@ menu.
   <img src="../images/sites/sites-list.light.webp" alt="Sites on a server" width="1024" height="317" loading="lazy" />
 </picture>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/sites/create-site.dark.webp" />
-  <img src="../images/sites/create-site.light.webp" alt="The create site form" width="768" height="1100" loading="lazy" />
-</picture>
-
 Vito allows you to see all the sites in a project (main menu) or sites in a specific server (server's own menu).
 
 Also, you can easily navigate to projects, servers and sites from the top navigation bar.
@@ -23,6 +18,11 @@ Also, you can easily navigate to projects, servers and sites from the top naviga
 
 You can create a new site using the sites section on top navigation bar or navigating to the sites section in the
 server's own menu.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/sites/create-site.dark.webp" />
+  <img src="../images/sites/create-site.light.webp" alt="The create site form" width="768" height="1100" loading="lazy" />
+</picture>
 
 To create a new site, you need to provide the following information:
 

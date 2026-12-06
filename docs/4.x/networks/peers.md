@@ -9,16 +9,16 @@
   <img src="../images/networks/network-peers.light.webp" alt="Peers of a network" width="1024" height="322" loading="lazy" />
 </picture>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/networks/network-peers-create.dark.webp" />
-  <img src="../images/networks/network-peers-create.light.webp" alt="The add peer form" width="512" height="252" loading="lazy" />
-</picture>
-
 Peers are only available on **WireGuard** networks. On custom and provider networks the tab is disabled, since Vito doesn't control the tunnel.
 
 ## Adding a Peer
 
 Click **Add peer** and give it a name. Vito allocates the next free address from the network's block and adds the peer to every member's configuration.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/networks/network-peers-create.dark.webp" />
+  <img src="../images/networks/network-peers-create.light.webp" alt="The add peer form" width="512" height="252" loading="lazy" />
+</picture>
 
 You have two options for keys:
 

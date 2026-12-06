@@ -11,21 +11,6 @@ link users to databases.
   <img src="../images/servers/server-databases.light.webp" alt="Databases of a server" width="1024" height="265" loading="lazy" />
 </picture>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-databases-create.dark.webp" />
-  <img src="../images/servers/server-databases-create.light.webp" alt="The create database form" width="512" height="416" loading="lazy" />
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-database-users.dark.webp" />
-  <img src="../images/servers/server-database-users.light.webp" alt="Database users of a server" width="1024" height="265" loading="lazy" />
-</picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-database-users-create.dark.webp" />
-  <img src="../images/servers/server-database-users-create.light.webp" alt="The create database user form" width="512" height="416" loading="lazy" />
-</picture>
-
 ## Supported databases
 
 - MySQL 8.4
@@ -69,6 +54,11 @@ You will need to delete them first.
 
 To create a database, you can go to the `Databases` section in the server's menu and click on the `Create` button.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-databases-create.dark.webp" />
+  <img src="../images/servers/server-databases-create.light.webp" alt="The create database form" width="512" height="416" loading="lazy" />
+</picture>
+
 Enter a unique name for the database and select a charset and collation for the database.
 
 The charsets and collations are fetched from the database server when the database service is installed.
@@ -95,6 +85,16 @@ Syncing databases will also sync the charsets and collations of the databases ag
 ## Create database user
 
 To create a database user, you can go to the `Database Users` section in the server's menu and click on the `Create`
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-database-users.dark.webp" />
+  <img src="../images/servers/server-database-users.light.webp" alt="Database users of a server" width="1024" height="265" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-database-users-create.dark.webp" />
+  <img src="../images/servers/server-database-users-create.light.webp" alt="The create database user form" width="512" height="416" loading="lazy" />
+</picture>
 
 You can allow a database user to be accessed from outside the server by checking the `Allow remote access`. Then you
 will need to provide the IP address or hostname of the remote machine that will access the database.

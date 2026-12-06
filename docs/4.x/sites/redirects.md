@@ -11,11 +11,6 @@ service (Proxy mode).
   <img src="../images/sites/site-redirects.light.webp" alt="Redirects of a site" width="1024" height="322" loading="lazy" />
 </picture>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/sites/site-redirects-create.dark.webp" />
-  <img src="../images/sites/site-redirects-create.light.webp" alt="The create redirect form" width="512" height="376" loading="lazy" />
-</picture>
-
 This is useful when you want to move a path to a new URL, point part of your site at another application, or expose a
 background service (such as a WebSocket server) through your site's domain.
 
@@ -100,6 +95,11 @@ To create a redirect, fill in the following fields:
   address of the target service, which may be an internal address (e.g. `http://0.0.0.0:8089`).
 - **WebSocket support**: Only shown when the mode is `Proxy`. Enable it to proxy WebSocket connections (see
   [WebSocket support](#websocket-support)).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/sites/site-redirects-create.dark.webp" />
+  <img src="../images/sites/site-redirects-create.light.webp" alt="The create redirect form" width="512" height="376" loading="lazy" />
+</picture>
 
 ## Edit a Redirect
 

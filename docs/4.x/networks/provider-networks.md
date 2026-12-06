@@ -6,7 +6,7 @@ If your servers already sit inside a private network at your cloud provider — 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/networks/networks.dark.webp" />
-  <img src="../images/networks/networks.light.webp" alt="Networks" width="1024" height="317" loading="lazy" />
+  <img src="../images/networks/networks.light.webp" alt="Networks" width="1024" height="374" loading="lazy" />
 </picture>
 
 Provider networks are created, updated, and removed entirely by syncing. They are read-only in the dashboard.
