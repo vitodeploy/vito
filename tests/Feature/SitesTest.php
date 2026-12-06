@@ -27,6 +27,7 @@ use App\SiteTypes\PHPBlank;
 use App\SiteTypes\Wordpress;
 use App\SourceControlProviders\Gitea;
 use App\SourceControlProviders\Github;
+use App\SSH\OS\Git;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -519,6 +520,39 @@ test('php version switch preserves shared old pool', function () {
     SSH::assertNotExecutedContains('rm -f /etc/php/8.2/fpm/pool.d/shared.conf');
 });
 
+test('php version switch restarts the new version fpm service', function () {
+    SSH::fake();
+
+    $this->actingAs($this->user);
+
+    Service::factory()->create([
+        'server_id' => $this->server->id,
+        'type' => 'php',
+        'name' => 'php',
+        'version' => '8.4',
+        'is_default' => false,
+    ]);
+
+    $site = Site::factory()->create([
+        'server_id' => $this->server->id,
+        'user' => 'isolated',
+        'domain' => 'a.test',
+        'path' => '/home/isolated/a.test',
+        'php_version' => '8.2',
+    ]);
+
+    $this->patch(route('site-settings.update-php-version', [
+        'server' => $this->server->id,
+        'site' => $site->id,
+    ]), [
+        'version' => '8.4',
+    ])->assertSessionDoesntHaveErrors();
+
+    expect($site->refresh()->php_version)->toBe('8.4');
+
+    SSH::assertExecutedContains('systemctl restart php8.4-fpm');
+});
+
 test('create site failed due to source control', function (int $status) {
     $inputs = [
         'type' => Laravel::id(),
@@ -740,23 +774,14 @@ test('shared site deploy keys survive deleting or disconnecting either site acro
         'user' => 'sharedkeys', 'domain' => 'key-b.test', 'path' => '/home/sharedkeys/key-b.test',
     ]);
     $siteA->isolatedUser->update(['ssh_key' => 'ssh-rsa shared-user-key']);
-    $registrations = 0;
-    Http::fake(function ($request) use (&$registrations) {
-        if ($request->method() === 'POST') {
-            $registrations++;
-
-            return $registrations === 1 ? Http::response(['id' => 321], 201) : Http::response([], 422);
-        }
-        if ($request->method() === 'GET' && str_contains($request->url(), '/keys')) {
-            return Http::response([['id' => 321, 'key' => 'ssh-rsa shared-user-key']]);
-        }
-
-        return Http::response([], $request->method() === 'DELETE' ? 204 : 200);
+    $siteA->jsonUpdate('type_data', 'deploy_key_id', '321');
+    $siteB->jsonUpdate('type_data', 'deploy_key_id', '321');
+    Http::fake(fn ($request) => match ($request->method()) {
+        'POST' => Http::response(['id' => 654], 201),
+        'DELETE' => Http::response([], 204),
+        default => Http::response(),
     });
-    app(SyncSiteDeployKey::class)->setup($siteA);
-    app(SyncSiteDeployKey::class)->setup($siteB);
-    $this->assertDatabaseHas('sites', ['id' => $siteA->id, 'type_data->deploy_key_id' => '321']);
-    $this->assertDatabaseHas('sites', ['id' => $siteB->id, 'type_data->deploy_key_id' => '321']);
+    expect($siteA->fresh()->getSshKeyName())->toBe('iuser_'.$siteA->isolated_user_id);
 
     if ($operation === 'delete') {
         app(DeleteSite::class)->delete($siteA, ['domain' => $siteA->domain]);
@@ -766,26 +791,92 @@ test('shared site deploy keys survive deleting or disconnecting either site acro
         $this->actingAs($this->user)->patch(route('site-settings.update-source-control', [$this->server, $siteA]), [
             'source_control' => $replacement->id,
         ])->assertSessionDoesntHaveErrors();
-        $this->assertDatabaseHas('sites', ['id' => $siteA->id, 'source_control_id' => $replacement->id, 'type_data->deploy_key_id' => '321']);
+        $this->assertDatabaseHas('sites', ['id' => $siteA->id, 'source_control_id' => $replacement->id, 'type_data->deploy_key_id' => '654']);
+        expect($siteA->fresh()->getSshKeyName())->toBe('site_'.$siteA->id);
     }
 
     Http::assertNotSent(fn ($request): bool => $request->method() === 'DELETE');
     $this->assertDatabaseHas('sites', ['id' => $siteB->id, 'type_data->deploy_key_id' => '321']);
-    expect($siteB->fresh()->getSshKeyName())->toBe($siteA->getSshKeyName());
+    expect($siteB->fresh()->getSshKeyName())->toBe('iuser_'.$siteB->isolated_user_id);
     app(Deploy::class)->run($siteB->fresh());
     $this->assertDatabaseHas('deployments', ['site_id' => $siteB->id]);
 
     app(DeleteSite::class)->delete($siteB->fresh(), ['domain' => $siteB->domain]);
-    if ($operation !== 'delete') {
-        Http::assertNotSent(fn ($request): bool => $request->method() === 'DELETE');
-        app(DeleteSite::class)->delete($siteA->fresh(), ['domain' => $siteA->domain]);
-    }
     Http::assertSent(fn ($request): bool => $request->method() === 'DELETE' && str_ends_with($request->url(), '/keys/321'));
+    if ($operation !== 'delete') {
+        app(DeleteSite::class)->delete($siteA->fresh(), ['domain' => $siteA->domain]);
+        Http::assertSent(fn ($request): bool => $request->method() === 'DELETE' && str_ends_with($request->url(), '/keys/654'));
+    }
 })->with([false, true])->with(['delete', 'source swap'])->with([
     'same spelling' => ['owner/shared', 'owner/shared'],
     'case alias peer' => ['owner/shared', 'Owner/Shared'],
     'case alias removed' => ['Owner/Shared', 'owner/shared'],
 ]);
+
+test('a new site sharing an isolated user registers its own deploy key', function (string $repository) {
+    SSH::fake('ssh-rsa site-b-key');
+    $source = $this->site->sourceControl;
+    $siteA = Site::factory()->create([
+        'server_id' => $this->server->id, 'source_control_id' => $source->id, 'repository' => 'owner/repo-a',
+        'user' => 'sharedkeys', 'domain' => 'key-a.test', 'path' => '/home/sharedkeys/key-a.test',
+    ]);
+    $siteA->isolatedUser->update(['ssh_key' => 'ssh-rsa shared-user-key']);
+    $siteA->jsonUpdate('type_data', 'deploy_key_id', '321');
+    $siteB = Site::factory()->create([
+        'server_id' => $this->server->id, 'source_control_id' => $source->id, 'repository' => $repository,
+        'user' => 'sharedkeys', 'domain' => 'key-b.test', 'path' => '/home/sharedkeys/key-b.test',
+        'ssh_key' => null, 'type_data' => [],
+    ]);
+    Http::fake(function ($request) use ($repository) {
+        if ($request->method() === 'POST') {
+            return $request['key'] === 'ssh-rsa shared-user-key'
+                ? Http::response(['message' => 'Validation Failed', 'errors' => [['message' => 'key is already in use']]], 422)
+                : Http::response(['id' => 654], 201);
+        }
+
+        return Http::response($repository === 'owner/repo-a' ? [['id' => 321, 'key' => 'ssh-rsa shared-user-key']] : []);
+    });
+
+    app(SyncSiteDeployKey::class)->setup($siteB);
+
+    $this->assertDatabaseHas('sites', ['id' => $siteB->id, 'type_data->deploy_key_id' => '654']);
+    $this->assertDatabaseHas('sites', ['id' => $siteB->id, 'ssh_key' => 'ssh-rsa site-b-key']);
+    expect($siteB->fresh()->getSshKeyName())->toBe('site_'.$siteB->id);
+    expect($siteA->isolatedUser->fresh()->ssh_key)->toBe('ssh-rsa shared-user-key');
+    expect($siteA->fresh()->getSshKeyName())->toBe('iuser_'.$siteA->isolated_user_id);
+    SSH::assertExecutedContains('~/.ssh/site_'.$siteB->id);
+    Http::assertSent(fn ($request): bool => $request->method() === 'POST'
+        && $request->url() === 'https://api.github.com/repos/'.$repository.'/keys'
+        && $request['key'] === 'ssh-rsa site-b-key');
+    Http::assertNotSent(fn ($request): bool => $request->method() === 'POST' && $request['key'] === 'ssh-rsa shared-user-key');
+
+    app(Git::class)->clone($siteB->fresh());
+    SSH::assertExecutedContains('github.com-site_'.$siteB->id);
+})->with([
+    'different repo' => 'owner/repo-b',
+    'same repo' => 'owner/repo-a',
+]);
+
+test('retrying a legacy shared-key site keeps its registered isolated user key', function () {
+    SSH::fake();
+    Http::fake();
+    $site = Site::factory()->create([
+        'server_id' => $this->server->id, 'source_control_id' => $this->site->source_control_id, 'repository' => 'owner/repo-a',
+        'user' => 'sharedkeys', 'domain' => 'key-a.test', 'path' => '/home/sharedkeys/key-a.test',
+    ]);
+    $site->isolatedUser->update(['ssh_key' => 'ssh-rsa shared-user-key']);
+    $site->jsonUpdate('type_data', 'deploy_key_id', '321');
+
+    app(SyncSiteDeployKey::class)->setup($site);
+
+    $this->assertDatabaseHas('sites', ['id' => $site->id, 'ssh_key' => null, 'type_data->deploy_key_id' => '321']);
+    expect($site->fresh()->getSshKeyName())->toBe('iuser_'.$site->isolated_user_id);
+    expect(SSH::getExecutedCommands())->toBeEmpty();
+    Http::assertNothingSent();
+
+    app(Git::class)->clone($site->fresh());
+    SSH::assertExecutedContains('github.com-iuser_'.$site->isolated_user_id);
+});
 
 test('site key registration holds its repository lock until the reference is saved', function (string $repository) {
     SSH::fake();
@@ -1011,6 +1102,34 @@ test('update source control keeps the site untouched when the new deploy key can
     expect(SSH::getExecutedCommands())->toBeEmpty();
 });
 
+test('update source control keeps a legacy shared-key site on its shared key when the new deploy key cannot be registered', function () {
+    SSH::fake();
+    $this->actingAs($this->user);
+    $site = Site::factory()->create([
+        'server_id' => $this->server->id, 'source_control_id' => $this->site->source_control_id, 'repository' => $this->site->repository,
+        'user' => 'legacyshared', 'domain' => 'legacy.test', 'path' => '/home/legacyshared/legacy.test',
+    ]);
+    $site->isolatedUser->update(['ssh_key' => 'ssh-rsa shared-user-key']);
+    $site->jsonUpdate('type_data', 'deploy_key_id', '123');
+    expect($site->fresh()->getSshKeyName())->toBe('iuser_'.$site->isolated_user_id);
+    $originalSource = $site->source_control_id;
+    $sourceControl = SourceControl::factory()->gitlab()->create(['user_id' => $this->user->id]);
+    Http::fake([
+        'gitlab.com/api/v4/projects/*/deploy_keys*' => Http::response([], 500),
+        'gitlab.com/*' => Http::response(),
+    ]);
+
+    $this->patch(route('site-settings.update-source-control', [$this->server, $site]), [
+        'source_control' => $sourceControl->id,
+    ])->assertSessionHasErrors(['source_control' => 'Failed to add the deploy key to the new source control']);
+
+    $this->assertDatabaseHas('sites', ['id' => $site->id, 'source_control_id' => $originalSource, 'type_data->deploy_key_id' => '123']);
+    $this->assertDatabaseHas('sites', ['id' => $site->id, 'ssh_key' => null]);
+    expect($site->fresh()->getSshKeyName())->toBe('iuser_'.$site->isolated_user_id);
+    SSH::assertExecutedContains('~/.ssh/site_'.$site->id);
+    Http::assertNotSent(fn ($request): bool => $request->method() === 'DELETE');
+});
+
 test('failed to update source control', function () {
     SSH::fake();
 
@@ -1065,8 +1184,11 @@ test('see logs', function () {
         ->assertInertia(fn (AssertableInertia $page) => $page->component('sites/logs'));
 });
 
-test('change branch', function () {
+test('change branch', function (bool $bitbucket) {
     SSH::fake();
+    if ($bitbucket) {
+        $this->site->update(['source_control_id' => SourceControl::factory()->bitbucket()->create(['user_id' => $this->user->id])->id]);
+    }
 
     $this->actingAs($this->user);
 
@@ -1082,7 +1204,12 @@ test('change branch', function () {
     expect($this->site->branch)->toEqual('master');
 
     SSH::assertExecutedContains("git checkout -f 'master'");
-});
+    if ($bitbucket) {
+        SSH::assertExecutedContains('Host bitbucket.org-'.$this->site->getSshKeyName()."\n        Hostname ssh.bitbucket.org");
+    } else {
+        SSH::assertNotExecutedContains('ssh-keyscan');
+    }
+})->with(['github' => false, 'bitbucket' => true]);
 
 test('change branch with modern deployment checks out the source, not the live release', function () {
     SSH::fake();
@@ -1414,4 +1541,40 @@ dataset('create_failure_data', /** @return array<int, array{0: int}> */ function
         [403],
         [404],
     ];
+});
+
+test('deleting a site removes its generated ssh key', function () {
+    SSH::fake();
+    Http::fake();
+    $siteId = $this->site->id;
+
+    app(DeleteSite::class)->delete($this->site, ['domain' => $this->site->domain]);
+
+    expect(collect(SSH::getExecutedCommands())->contains(fn (string $command): bool => str_contains($command, "sudo -H -u 'vito'")
+        && str_contains($command, '"$HOME/.ssh/site_'.$siteId.'"')
+        && str_contains($command, "suffix='-site_".$siteId."'")))->toBeTrue();
+    $this->assertDatabaseMissing('sites', ['id' => $siteId]);
+});
+
+test('deleting a site on a shared isolated user removes its generated ssh key and keeps the shared key', function () {
+    SSH::fake();
+    Http::fake();
+    $siteA = Site::factory()->create([
+        'server_id' => $this->server->id, 'user' => 'sharedkeys', 'domain' => 'key-a.test', 'path' => '/home/sharedkeys/key-a.test',
+    ]);
+    $siteB = Site::factory()->create([
+        'server_id' => $this->server->id, 'user' => 'sharedkeys', 'domain' => 'key-b.test', 'path' => '/home/sharedkeys/key-b.test',
+    ]);
+    $siteA->isolatedUser->update(['ssh_key' => 'ssh-rsa shared-user-key']);
+    expect($siteA->fresh()->getSshKeyName())->toBe('iuser_'.$siteA->isolated_user_id);
+
+    app(DeleteSite::class)->delete($siteA->fresh(), ['domain' => $siteA->domain]);
+
+    expect(collect(SSH::getExecutedCommands())->contains(fn (string $command): bool => str_contains($command, "sudo -H -u 'sharedkeys'")
+        && str_contains($command, '"$HOME/.ssh/site_'.$siteA->id.'"')))->toBeTrue();
+    SSH::assertNotExecutedContains('iuser_');
+    SSH::assertNotExecutedContains('userdel');
+    $this->assertDatabaseMissing('sites', ['id' => $siteA->id]);
+    $this->assertDatabaseHas('sites', ['id' => $siteB->id]);
+    $this->assertDatabaseHas('isolated_users', ['id' => $siteA->isolated_user_id]);
 });

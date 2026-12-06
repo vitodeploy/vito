@@ -97,7 +97,8 @@ test('site deploy key retries preserve generated keys and skip completed registr
     expect(fn () => $method->invoke($type))->toThrow(FailedToDeployGitKey::class);
     expect($site->fresh()->ssh_key)->toBe('ssh-rsa retry-public-key');
     if ($isolated) {
-        expect($site->isolatedUser->fresh()->ssh_key)->toBe('ssh-rsa retry-public-key');
+        expect($site->isolatedUser->fresh()->ssh_key)->toBeNull();
+        expect($site->fresh()->getSshKeyName())->toBe('site_'.$site->id);
     }
 
     SSH::fake();
@@ -246,32 +247,41 @@ test('repository clone supports token and ssh authentication with optional commi
     }
 })->with([false, true])->with([null, str_repeat('a', 40)]);
 
-test('ssh clones keep hyphenated self hosted hosts intact', function () {
+test('ssh clones alias the repository host and connect to the provider ssh hostname', function (string $host, int $port, ?string $sshHostname, array $expected) {
     SSH::fake();
 
     app(Git::class)->cloneRepository(new GitCloneDTO(
-        server: $this->server, user: 'runtime', repoUrl: 'git@git.my-company.example-component_7:owner/repo.git',
-        branch: 'main', path: '/home/runtime/release', keyName: 'component_7', port: 2222,
+        server: $this->server, user: 'runtime', repoUrl: "git@{$host}-component_7:owner/repo.git",
+        branch: 'main', path: '/home/runtime/release', keyName: 'component_7', port: $port, sshHostname: $sshHostname,
     ));
 
-    expect(SSH::getExecutedCommands()[0])->toContain(
+    expect(SSH::getExecutedCommands()[0])->toContain("alias_name='{$host}-component_7'", ...$expected);
+})->with([
+    'hyphenated self hosted host' => ['git.my-company.example', 2222, null, [
         'Hostname git.my-company.example',
-        "alias_name='git.my-company.example-component_7'",
         "ssh-keygen -F '[git.my-company.example]:2222'",
         'host_keys=$(ssh-keyscan -T 5 -p 2222 -H git.my-company.example 2> /dev/null)',
         'VITO_SSH_ERROR: could not read the SSH host key of git.my-company.example:2222',
-    );
-});
+    ]],
+    'bitbucket' => ['bitbucket.org', 22, 'ssh.bitbucket.org', [
+        "Host bitbucket.org-component_7\n        Hostname ssh.bitbucket.org",
+        "ssh-keygen -F 'ssh.bitbucket.org'",
+        'ssh-keyscan -T 5 -p 22 -H ssh.bitbucket.org',
+    ]],
+]);
 
-test('ssh clones reject repository hosts that are not plain hostnames', function () {
+test('ssh clones reject repository hosts and ssh hostnames that are not plain hostnames', function (string $host, ?string $sshHostname, string $message) {
     SSH::fake();
 
     expect(fn () => app(Git::class)->cloneRepository(new GitCloneDTO(
-        server: $this->server, user: 'runtime', repoUrl: 'git@evil.example;id-component_7:owner/repo.git',
-        branch: 'main', path: '/home/runtime/release', keyName: 'component_7',
-    )))->toThrow(RuntimeException::class, 'Invalid SSH repository host.');
+        server: $this->server, user: 'runtime', repoUrl: "git@{$host}-component_7:owner/repo.git",
+        branch: 'main', path: '/home/runtime/release', keyName: 'component_7', sshHostname: $sshHostname,
+    )))->toThrow(RuntimeException::class, $message);
     expect(SSH::getExecutedCommands())->toBe([]);
-});
+})->with([
+    'repository host' => ['evil.example;id', null, 'Invalid SSH repository host.'],
+    'ssh hostname' => ['bitbucket.org', 'evil.example;id', 'Invalid SSH hostname.'],
+]);
 
 test('source control clone variables expose only github app authentication', function () {
     Http::fake();

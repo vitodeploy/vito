@@ -5,6 +5,7 @@ use App\Actions\Plugins\DisablePlugin;
 use App\Actions\Plugins\DiscoverPlugins;
 use App\Actions\Plugins\EnablePlugin;
 use App\Actions\Plugins\GetPluginInstance;
+use App\Actions\Plugins\Github\CheckForUpdates;
 use App\Actions\Plugins\Github\DownloadRelease;
 use App\Actions\Plugins\Github\GetReleaseInfo;
 use App\Actions\Plugins\Github\InstallGithubPlugin;
@@ -357,3 +358,39 @@ test('github install is rejected in demo mode before downloading', function () {
 
     expect(Plugin::query()->count())->toBe(0);
 });
+
+dataset('github plugin urls', [
+    'name ending in t' => ['https://github.com/acme/vito-audit', 'vito-audit'],
+    'name ending in t with a .git suffix' => ['https://github.com/acme/toolkit.git', 'toolkit'],
+    'name ending in git with a .git suffix' => ['https://github.com/acme/vito-backup-git.git', 'vito-backup-git'],
+]);
+
+test('github install only strips a .git suffix from the repository name', function (string $url, string $repo) {
+    $releaseInfo = Mockery::mock(GetReleaseInfo::class);
+    $releaseInfo->shouldReceive('handle')->once()->with('acme', $repo)->andReturnNull();
+    app()->instance(GetReleaseInfo::class, $releaseInfo);
+
+    expect(fn () => app(InstallGithubPlugin::class)->handle($url))
+        ->toThrow(Exception::class, 'Plugin has no released versions');
+})->with('github plugin urls');
+
+test('update checks only strip a .git suffix from the repository name', function (string $url, string $repo) {
+    $plugin = Plugin::query()->create([
+        'repo' => $url,
+        'username' => 'acme',
+        'folder' => 'Acme/VitoAudit',
+        'version' => '1.0.0',
+        'namespace' => 'App\\Vito\\Plugins\\Acme\\VitoAudit\\Plugin',
+        'is_installed' => true,
+        'is_enabled' => true,
+    ]);
+
+    $releaseInfo = Mockery::mock(GetReleaseInfo::class);
+    $releaseInfo->shouldReceive('handle')->once()->with('acme', $repo)
+        ->andReturn(vitoPestUnitPluginsPluginTestCreateTestReleaseDto('1.0.1', $repo));
+    app()->instance(GetReleaseInfo::class, $releaseInfo);
+
+    app(CheckForUpdates::class)->handle();
+
+    expect($plugin->fresh()->updates_available)->toBeTrue();
+})->with('github plugin urls');

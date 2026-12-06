@@ -9,6 +9,7 @@ use App\Enums\ServiceStatus;
 use App\Enums\UserRole;
 use App\Facades\Notifier;
 use App\Facades\SSH;
+use App\Http\Resources\ServerResource;
 use App\Jobs\Server\InstallJob;
 use App\Models\Application;
 use App\Models\Component;
@@ -28,6 +29,7 @@ use App\ServerProviders\DigitalOcean;
 use App\ServerProviders\Hetzner;
 use App\ServerProviders\Linode;
 use App\ServerProviders\Vultr;
+use App\ValidationRules\RestrictedIPAddressesRule;
 use Aws\CommandInterface;
 use Aws\Ec2\Ec2Client;
 use Aws\MockHandler;
@@ -316,6 +318,44 @@ test('create ubuntu server keeps its base system steps', function () {
     SSH::assertNotExecutedContains('install -y sudo psmisc openssl');
     SSH::assertNotExecutedContains('--no-install-recommends cron');
     SSH::assertNotExecutedContains('/etc/environment');
+});
+
+test('create custom server rejects restricted ip addresses', function (string $ip, bool $restricted) {
+    $this->actingAs($this->user);
+    Storage::fake();
+    SSH::fake('user_not_found');
+
+    $response = $this->post(route('servers.store'), [
+        'provider' => Custom::id(),
+        'name' => 'restricted',
+        'ip' => $ip,
+        'port' => '22',
+        'os' => OperatingSystem::UBUNTU22->value,
+    ]);
+
+    $restricted ? $response->assertSessionHasErrors('ip') : $response->assertSessionDoesntHaveErrors('ip');
+})->with([
+    'loopback' => ['127.0.0.1', true],
+    'other loopback' => ['127.0.0.2', true],
+    'unspecified' => ['0.0.0.0', true],
+    'link local metadata' => ['169.254.169.254', true],
+    'ipv6 loopback' => ['::1', true],
+    'expanded ipv6 loopback' => ['0:0:0:0:0:0:0:1', true],
+    'ipv4 mapped loopback' => ['::ffff:127.0.0.1', true],
+    'ipv6 link local' => ['fe80::1', true],
+    'nat64 loopback' => ['64:ff9b::7f00:1', true],
+    '6to4 loopback' => ['2002:7f00:1::', true],
+    'public ipv6' => ['2606:4700::1111', false],
+    'private lan' => ['192.168.1.10', false],
+    'public' => ['1.1.1.1', false],
+]);
+
+test('restricted ip addresses accept custom ranges from config', function () {
+    config()->set('core.restricted_ip_addresses', ['10.20.0.0/16', '192.168.1.77']);
+
+    expect(RestrictedIPAddressesRule::isRestricted('10.20.5.5'))->toBeTrue()
+        ->and(RestrictedIPAddressesRule::isRestricted('192.168.1.77'))->toBeTrue()
+        ->and(RestrictedIPAddressesRule::isRestricted('10.21.0.1'))->toBeFalse();
 });
 
 test('create server rejects a wildcard provider', function () {
@@ -1398,4 +1438,13 @@ test('can create server when host has unrelated vito user', function () {
         'name' => 'unrelated-vito-user',
         'ip' => '7.7.7.7',
     ]);
+});
+
+test('server resource falls back to the configured ssh user', function () {
+    config(['core.ssh_user' => 'deploy']);
+    $this->server->forceFill(['ssh_user' => null])->save();
+
+    $data = (new ServerResource($this->server))->toArray(request());
+
+    expect($data['ssh_user'])->toBe('deploy');
 });
