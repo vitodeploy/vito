@@ -369,6 +369,7 @@ test('wordpress admin usernames are limited to characters wordpress keeps', func
     'quote' => ["admin'x"],
     'dollar' => ['admin$x'],
     'null byte' => ["admin\0x"],
+    'double space' => ['admin  user'],
 ]);
 
 test('isolated user failure', function (array $inputs) {

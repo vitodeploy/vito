@@ -7,7 +7,9 @@ use App\DTOs\DynamicForm;
 use App\Exceptions\SSHError;
 use App\Helpers\SSH;
 use App\SiteFeatures\Action;
+use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Validator;
 
 class Enable extends Action
@@ -91,17 +93,47 @@ class Enable extends Action
      */
     public static function sharedResources(array $resources): array
     {
-        return collect($resources)
-            ->map(fn (mixed $resource): string => trim((string) $resource))
-            ->reject(fn (string $resource): bool => $resource === '')
+        return self::normalizeSharedResources($resources)
+            ->reject(fn (string $resource): bool => self::isUnsafeSharedResource($resource))
             ->values()
             ->all();
+    }
+
+    public static function validateSharedResources(string $attribute, mixed $value, Closure $fail): void
+    {
+        $resources = self::normalizeSharedResources(explode(',', (string) $value));
+
+        if ($resources->contains(fn (string $resource): bool => self::isUnsafeSharedResource($resource))) {
+            $fail(__('Shared resources must be relative paths inside the site.'));
+
+            return;
+        }
+
+        if ($resources->contains(fn (string $resource): bool => $resources->contains(fn (string $other): bool => str_starts_with($resource, $other.'/')))) {
+            $fail(__('Shared resources cannot be nested inside each other.'));
+        }
+    }
+
+    /**
+     * @param  array<int, mixed>  $resources
+     * @return Collection<int, non-empty-string>
+     */
+    private static function normalizeSharedResources(array $resources): Collection
+    {
+        return collect($resources)
+            ->map(fn (mixed $resource): string => rtrim(trim((string) $resource), '/'))
+            ->reject(fn (string $resource): bool => $resource === '');
+    }
+
+    private static function isUnsafeSharedResource(string $resource): bool
+    {
+        return str_starts_with($resource, '/') || in_array('..', explode('/', $resource), true);
     }
 
     private function validate(Request $request): void
     {
         Validator::make($request->all(), [
-            'shared_resources' => ['string', 'nullable'],
+            'shared_resources' => ['string', 'nullable', self::validateSharedResources(...)],
             'history' => ['required', 'integer', 'min:1'],
         ])->validate();
     }
