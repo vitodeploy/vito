@@ -120,6 +120,7 @@ test('disable modern deployment skips resources under a release symlink and rest
     expect($script)->toContain('SOURCE_PATH='.escapeshellarg($this->site->basePath().'/source'))
         ->toContain('find '.escapeshellarg($this->site->basePath().'-tmp').' -type l');
     expect($script)->toContain('[ ! -L '.escapeshellarg($this->site->basePath().'-tmp/storage').' ]; then');
+    expect(strpos($script, '[ -L "$LAST_RELEASE_PATH"/'.escapeshellarg('storage').' ]'))->toBeLessThan(strpos($script, 'mv $LAST_RELEASE_PATH'));
     expect(strpos($script, 'rm -rf '.escapeshellarg($this->site->basePath().'-tmp/storage/logs')))->toBeLessThan(strpos($script, 'mv "$TARGET" "$LINK"'));
 });
 
