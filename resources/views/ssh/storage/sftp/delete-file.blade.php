@@ -1,1 +1,1 @@
-curl -k -u "{{ $username }}:{{ $password }}" sftp://{{ $host }}:{{ $port }}/ -Q "rm {{ $src }}"
+curl -k -u {!! escapeshellarg($auth) !!} {!! escapeshellarg($url) !!} -Q {!! escapeshellarg('rm "'.addcslashes($src, '"\\').'"') !!}

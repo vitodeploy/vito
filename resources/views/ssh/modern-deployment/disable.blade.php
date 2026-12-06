@@ -6,8 +6,12 @@ mv $LAST_RELEASE_PATH {{ $tmpPath }}
 
 @if (count($sharedResources) > 0)
     @foreach ($sharedResources as $resource)
-        unlink {{ $tmpPath }}/{{ $resource }}
-        mv {{ $site->basePath() }}/source/{{ $resource }} {{ $tmpPath }}/{{ $resource }}
+        if [ -L {!! escapeshellarg($tmpPath.'/'.$resource) !!} ]; then
+            unlink {!! escapeshellarg($tmpPath.'/'.$resource) !!}
+        fi
+        if [ -e {!! escapeshellarg($site->basePath().'/source/'.$resource) !!} ] && [ ! -e {!! escapeshellarg($tmpPath.'/'.$resource) !!} ]; then
+            mv {!! escapeshellarg($site->basePath().'/source/'.$resource) !!} {!! escapeshellarg($tmpPath.'/'.$resource) !!}
+        fi
     @endforeach
 @endif
 

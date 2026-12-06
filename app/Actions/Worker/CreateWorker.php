@@ -82,7 +82,7 @@ class CreateWorker
                 }),
             ],
             'command' => [
-                'required', 'string', 'max:65535', 'not_regex:/\x00/',
+                'required', 'string', 'max:65535', $component ? 'not_regex:/\x00/' : 'not_regex:/[\x00\r\n]|\s;/',
             ],
             'user' => [
                 'required',

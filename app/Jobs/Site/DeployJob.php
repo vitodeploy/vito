@@ -12,6 +12,7 @@ use App\Http\Resources\DeploymentResource;
 use App\Models\Deployment;
 use App\Models\ServerLog;
 use App\Notifications\DeploymentCompleted;
+use App\SiteFeatures\ModernDeployment\Enable;
 use App\SSH\OS\Git;
 use App\Traits\UniqueQueue;
 use Exception;
@@ -135,6 +136,7 @@ class DeployJob implements ShouldQueue
                 view('ssh.modern-deployment.link-resources', [
                     'site' => $site,
                     'releasePath' => $this->deployment->path(),
+                    'sharedResources' => Enable::sharedResources(data_get($site->type_data, 'modern_deployment_shared_resources', [])),
                 ]),
                 'link-resources',
                 $site->id

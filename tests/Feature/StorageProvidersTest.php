@@ -3,6 +3,7 @@
 use App\Enums\UserRole;
 use App\Facades\FTP;
 use App\Facades\SFTP;
+use App\Facades\SSH;
 use App\Models\Backup;
 use App\Models\Database;
 use App\Models\Project;
@@ -1002,4 +1003,76 @@ test('update requires the s3 secret again when the endpoint changes', function (
 })->with([
     'api url' => [['api_url' => 'https://attacker.example']],
     'region' => [['region' => 'x@attacker.example/']],
+]);
+
+test('ssh storage commands pass special-character credentials and paths unchanged', function (string $provider, array $credentials, Closure $expected) {
+    SSH::fake();
+    Http::fake(['*oauth2/token' => Http::response(['access_token' => 'token', 'expires_in' => 14400])]);
+
+    $probe = <<<'TXT'
+    /tmp/p&b"c'd$e`f\g!h@i#j%k l
+    TXT;
+
+    $storage = StorageProviderModel::factory()->create([
+        'provider' => $provider,
+        'credentials' => $credentials,
+    ])->provider()->ssh($this->server);
+
+    $storage->upload($probe, $probe);
+    $storage->download($probe, $probe);
+    $storage->delete($probe);
+
+    foreach ($expected($probe) as $argument) {
+        SSH::assertExecutedContains($argument);
+    }
+    SSH::assertNotExecutedContains('&amp;');
+})->with([
+    'ftp' => [FTPProvider::id(), ['host' => 'h', 'port' => 21, 'username' => 'u', 'password' => 'p&w"d\'$x', 'ssl' => false, 'passive' => true], fn (string $probe): array => [
+        escapeshellarg('u:p&w"d\'$x'),
+        '--ftp-create-dirs -T '.escapeshellarg($probe),
+        escapeshellarg('ftp://h:21/'.implode('/', array_map(rawurlencode(...), explode('/', $probe)))),
+        '-o '.escapeshellarg($probe),
+        escapeshellarg('ftp://h:21/').' -Q '.escapeshellarg('DELE '.$probe),
+    ]],
+    'sftp' => [SFTPProvider::id(), ['host' => 'h', 'port' => 22, 'username' => 'u', 'password' => 'p&w"d\'$x'], fn (string $probe): array => [
+        escapeshellarg('u:p&w"d\'$x'),
+        '-T '.escapeshellarg($probe),
+        escapeshellarg('sftp://h:22/'.implode('/', array_map(rawurlencode(...), explode('/', $probe)))),
+        '-o '.escapeshellarg($probe),
+        '-Q '.escapeshellarg('rm "'.addcslashes($probe, '"\\').'"'),
+    ]],
+    'dropbox' => [Dropbox::id(), ['app_key' => 'k', 'app_secret' => 's', 'refresh_token' => 'r'], fn (string $probe): array => [
+        '--header '.escapeshellarg('Dropbox-API-Arg: '.json_encode(['path' => $probe])),
+        '--data-binary '.escapeshellarg('@'.$probe),
+        '-o '.escapeshellarg($probe),
+        '--data-raw '.escapeshellarg(json_encode(['path' => $probe])),
+    ]],
+    'local' => [Local::id(), ['path' => '/backups'], fn (string $probe): array => [
+        'mkdir -p '.escapeshellarg(dirname($probe)),
+        'cp '.escapeshellarg($probe).' '.escapeshellarg($probe),
+    ]],
+]);
+
+test('ftp ssh commands render the ssl and passive flags', function (bool $ssl, bool $passive, array $present, array $absent) {
+    SSH::fake();
+
+    $storage = StorageProviderModel::factory()->create([
+        'provider' => FTPProvider::id(),
+        'credentials' => ['host' => 'h', 'port' => 21, 'username' => 'u', 'password' => 'p', 'ssl' => $ssl, 'passive' => $passive],
+    ])->provider()->ssh($this->server);
+
+    foreach ([fn () => $storage->upload('/tmp/a', 'b'), fn () => $storage->download('a', '/tmp/b'), fn () => $storage->delete('a')] as $operation) {
+        SSH::fake();
+        $operation();
+
+        foreach ($present as $text) {
+            SSH::assertExecutedContains($text);
+        }
+        foreach ($absent as $text) {
+            SSH::assertNotExecutedContains($text);
+        }
+    }
+})->with([
+    'ssl and active' => [true, false, ['curl --ssl-reqd --ftp-port - ', "'ftp://h:21/"], ['ftp1://', ' -k ']],
+    'plain and passive' => [false, true, ["-u 'u:p' 'ftp://h:21/"], ['curl 1 ', '--ssl-reqd', '--ftp-port ']],
 ]);

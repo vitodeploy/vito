@@ -304,6 +304,46 @@ test('create site', function (array $inputs) {
     ]);
 })->with('create_data');
 
+test('wordpress install passes special characters to wp-cli unchanged', function () {
+    SSH::fake();
+
+    $probe = <<<'TXT'
+    p&b"c'd$e`f\g!h@i#j%k l
+    TXT;
+
+    /** @var Database $database */
+    $database = Database::factory()->create(['server_id' => $this->server->id]);
+    /** @var DatabaseUser $databaseUser */
+    $databaseUser = DatabaseUser::factory()->create([
+        'server_id' => $this->server->id,
+        'password' => $probe,
+    ]);
+
+    $this->actingAs($this->user);
+
+    $this->post(route('sites.store', ['server' => $this->server]), [
+        'type' => Wordpress::id(),
+        'domain' => 'example.com',
+        'php_version' => '8.2',
+        'title' => $probe,
+        'username' => "admin'\$x",
+        'email' => "a'b\$c@example.com",
+        'password' => $probe,
+        'database' => $database->id,
+        'database_user' => $databaseUser->id,
+        'user' => 'example',
+    ])->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains('--dbname='.escapeshellarg($database->name));
+    SSH::assertExecutedContains('--dbuser='.escapeshellarg($databaseUser->username));
+    SSH::assertExecutedContains('--dbpass='.escapeshellarg($probe));
+    SSH::assertExecutedContains('--title='.escapeshellarg($probe));
+    SSH::assertExecutedContains('--admin_user='.escapeshellarg("admin'\$x"));
+    SSH::assertExecutedContains('--admin_password='.escapeshellarg($probe));
+    SSH::assertExecutedContains('--admin_email='.escapeshellarg("a'b\$c@example.com"));
+    SSH::assertNotExecutedContains('&amp;');
+});
+
 test('isolated user failure', function (array $inputs) {
     SSH::fake();
     $this->actingAs($this->user);

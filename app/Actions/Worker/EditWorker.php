@@ -80,7 +80,7 @@ class EditWorker
                     ->ignore($worker->id),
             ],
             'command' => [
-                'required', 'string', 'max:65535', 'not_regex:/\x00/',
+                'required', 'string', 'max:65535', $worker->component ? 'not_regex:/\x00/' : 'not_regex:/[\x00\r\n]|\s;/',
             ],
             'user' => [
                 'required',
