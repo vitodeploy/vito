@@ -1,9 +1,13 @@
 <?php
 
+use App\Enums\DeploymentStatus;
 use App\Facades\SSH;
+use App\Models\Site;
 use App\SiteTypes\Laravel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
+use Laravel\Sanctum\Sanctum;
 
 uses(RefreshDatabase::class);
 
@@ -131,4 +135,114 @@ test('configure modern deployment', function () {
     expect($this->site->type_data['modern_deployment'])->toBeTrue();
     expect($this->site->type_data['modern_deployment_history'])->toEqual('5');
     expect($this->site->type_data['modern_deployment_shared_resources'])->toEqual(['.env', '.env.local']);
+});
+
+test('modern deployment links shared resources without pulling the source checkout', function () {
+    SSH::fake();
+    Sanctum::actingAs($this->user, ['read', 'write']);
+    Carbon::setTestNow('2026-12-06 10:00:00');
+    Http::fake(['https://api.github.com/repos/*' => Http::response([])]);
+
+    $this->site->update([
+        'type' => Laravel::id(),
+        'path' => '/home/vito/vito.test/current',
+        'type_data' => [
+            'modern_deployment' => true,
+            'modern_deployment_history' => 10,
+            'modern_deployment_shared_resources' => ['.env', ' storage', ''],
+        ],
+    ]);
+    $this->site->deploymentScript->update(['content' => 'echo deploy']);
+
+    $this->postJson(route('api.projects.servers.sites.deployments.store', [
+        'project' => $this->server->project,
+        'server' => $this->server,
+        'site' => $this->site,
+    ]))->assertSuccessful();
+
+    $this->assertDatabaseHas('deployments', ['site_id' => $this->site->id, 'status' => DeploymentStatus::FINISHED]);
+    SSH::assertExecutedContains("ln -sfn '/home/vito/vito.test/source/.env' '/home/vito/vito.test/releases/20261206100000/.env'");
+    SSH::assertExecutedContains("ln -sfn '/home/vito/vito.test/source/storage' '/home/vito/vito.test/releases/20261206100000/storage'");
+    SSH::assertNotExecutedContains('git pull');
+    SSH::assertNotExecutedContains('git stash');
+    SSH::assertNotExecutedContains('git clean');
+});
+
+test('disable modern deployment checks the active release before moving it and restores only existing resources', function () {
+    SSH::fake();
+
+    $this->site->update([
+        'type' => Laravel::id(),
+        'path' => '/home/vito/vito.test/current',
+        'type_data' => [
+            'modern_deployment' => true,
+            'modern_deployment_history' => 10,
+            'modern_deployment_shared_resources' => ['.env', 'storage'],
+        ],
+    ]);
+
+    $this->actingAs($this->user)
+        ->post(route('site-features.action', [
+            'server' => $this->server,
+            'site' => $this->site,
+            'feature' => 'modern-deployment',
+            'action' => 'disable',
+        ]))
+        ->assertRedirect();
+
+    $commands = collect(SSH::getExecutedCommands())->first(fn (string $command): bool => str_contains($command, 'RELEASE_PATH'));
+    expect($commands)->not->toBeNull()
+        ->and($commands)->toContain("if [ -L '/home/vito/vito.test/current' ] && [ -d '/home/vito/vito.test/current' ]; then")
+        ->and($commands)->toContain("elif [ -d '/home/vito/vito.test-tmp' ]; then")
+        ->and($commands)->toContain("if [ -e '/home/vito/vito.test/source/storage' ] || [ -L '/home/vito/vito.test/source/storage' ]; then")
+        ->and($commands)->toContain("mv '/home/vito/vito.test/source/.env' \"\$RELEASE_PATH\"/'.env'")
+        ->and($commands)->not->toContain('unlink')
+        ->and($commands)->not->toContain('git clean')
+        ->and(strpos($commands, "mv '/home/vito/vito.test/source/storage'"))->toBeLessThan(strpos($commands, 'mv "$RELEASE_PATH" \'/home/vito/vito.test-tmp\''));
+
+    expect($this->site->refresh()->path)->toBe('/home/vito/vito.test');
+});
+
+test('modern deployment shared resources are trimmed and must stay inside the site', function (string $input, ?array $expected) {
+    SSH::fake();
+
+    $this->site->update(['type' => Laravel::id()]);
+
+    $response = $this->actingAs($this->user)
+        ->post(route('site-features.action', [
+            'server' => $this->server,
+            'site' => $this->site,
+            'feature' => 'modern-deployment',
+            'action' => 'enable',
+        ]), [
+            'shared_resources' => $input,
+            'history' => 10,
+        ]);
+
+    $this->site->refresh();
+
+    if ($expected === null) {
+        $response->assertSessionHasErrors('shared_resources');
+        expect($this->site->modernDeploymentEnabled())->toBeFalse();
+        expect(SSH::getExecutedCommands())->toBe([]);
+
+        return;
+    }
+
+    $response->assertSessionHasNoErrors();
+    expect($this->site->type_data['modern_deployment_shared_resources'])->toBe($expected);
+})->with([
+    'spaces and empty entries' => ['.env, storage , ,public/uploads', ['.env', 'storage', 'public/uploads']],
+    'leading dot slash and trailing slash' => ['./storage/,public/uploads/', ['storage', 'public/uploads']],
+    'empty' => ['', []],
+    'parent directory' => ['.env,../shared', null],
+    'current directory' => ['.env,.', null],
+    'absolute path' => ['/etc/passwd', null],
+    'shell characters' => ['storage;rm -rf ~', null],
+]);
+
+test('stored shared resources are normalised before they reach the server', function () {
+    $site = new Site(['type_data' => ['modern_deployment_shared_resources' => ['.env', ' storage', '', '../x', 'a/./b', './public/uploads/']]]);
+
+    expect($site->modernDeploymentSharedResources())->toBe(['.env', 'storage', 'public/uploads']);
 });

@@ -6,7 +6,9 @@ use App\DTOs\DynamicField;
 use App\DTOs\DynamicForm;
 use App\Exceptions\SSHError;
 use App\Helpers\SSH;
+use App\Models\Site;
 use App\SiteFeatures\Action;
+use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 
@@ -62,7 +64,7 @@ class Enable extends Action
 
         $this->ssh = $this->site->server->ssh($this->site->user);
 
-        $sharedResources = explode(',', trim($request->input('shared_resources')));
+        $sharedResources = Site::parseSharedResources($request->input('shared_resources'));
 
         $this->ssh->exec(view('ssh.modern-deployment.enable', [
             'site' => $this->site,
@@ -87,9 +89,27 @@ class Enable extends Action
 
     private function validate(Request $request): void
     {
-        Validator::make($request->all(), [
-            'shared_resources' => ['string', 'nullable'],
+        Validator::make($request->all(), self::rules())->validate();
+    }
+
+    /**
+     * @return array<string, array<int, mixed>>
+     */
+    public static function rules(): array
+    {
+        return [
+            'shared_resources' => [
+                'string',
+                'nullable',
+                function (string $attribute, mixed $value, Closure $fail): void {
+                    foreach (Site::parseSharedResources(is_string($value) ? $value : null) as $resource) {
+                        if (! Site::isValidSharedResource($resource)) {
+                            $fail("The shared resource \"{$resource}\" must be a relative path inside the site.");
+                        }
+                    }
+                },
+            ],
             'history' => ['required', 'integer', 'min:1'],
-        ])->validate();
+        ];
     }
 }

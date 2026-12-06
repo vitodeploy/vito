@@ -402,6 +402,38 @@ class Site extends AbstractModel
         return (bool) ($this->type_data['modern_deployment'] ?? false);
     }
 
+    /**
+     * @return list<string>
+     */
+    public function modernDeploymentSharedResources(): array
+    {
+        return array_values(array_filter(
+            self::parseSharedResources(implode(',', (array) ($this->type_data['modern_deployment_shared_resources'] ?? []))),
+            self::isValidSharedResource(...),
+        ));
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function parseSharedResources(?string $input): array
+    {
+        return array_values(array_filter(
+            array_map(
+                fn (string $resource): string => (string) preg_replace('#\A(\./)+|/+\z#', '', trim($resource)),
+                explode(',', (string) $input),
+            ),
+            fn (string $resource): bool => $resource !== '',
+        ));
+    }
+
+    public static function isValidSharedResource(string $resource): bool
+    {
+        return preg_match('#\A[a-zA-Z0-9._\-/]+\z#', $resource) === 1
+            && ! str_starts_with($resource, '/')
+            && preg_match('#(\A|/)\.{1,2}(/|\z)#', $resource) !== 1;
+    }
+
     public function deploymentScriptFor(bool $modern): ?DeploymentScript
     {
         return $modern ? $this->preFlightScript : $this->deploymentScript;
