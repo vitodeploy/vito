@@ -1668,3 +1668,167 @@ function vitoPestFeatureApplicationTestMakeUserReadOnly(): void
         'role' => UserRole::USER,
     ]);
 }
+
+function vitoPestFeatureApplicationTestEnableModernDeployment(Site $site, array $typeData = []): void
+{
+    Http::fake([
+        'github.com/*' => Http::response([
+            'sha' => '123',
+            'commit' => [
+                'message' => 'test commit message',
+                'name' => 'test commit name',
+                'email' => 'test@example.com',
+                'url' => 'https://github.com/commit-url',
+            ],
+        ]),
+    ]);
+    Notification::fake();
+
+    $site->update([
+        'type_data' => [
+            'modern_deployment' => true,
+            'modern_deployment_history' => 10,
+            'modern_deployment_shared_resources' => ['.env'],
+            ...$typeData,
+        ],
+    ]);
+    $site->ensureDeploymentScriptsExist();
+    $site->refresh();
+}
+
+test('deploy modern reloads php fpm after the release by default', function () {
+    SSH::fake('fake output');
+    vitoPestFeatureApplicationTestEnableModernDeployment($this->site);
+
+    expect($this->site->preFlightScript->shouldReloadPhpFpm())->toBeTrue();
+
+    $this->actingAs($this->user)
+        ->post(route('application.deploy', ['server' => $this->server, 'site' => $this->site]))
+        ->assertSessionDoesntHaveErrors();
+
+    $this->assertDatabaseHas('deployments', [
+        'site_id' => $this->site->id,
+        'status' => DeploymentStatus::FINISHED,
+    ]);
+    SSH::assertExecutedContains("sudo systemctl reload 'php8.2-fpm'");
+    SSH::assertExecutedContains("sudo sed -i '/^\\[global\\]/a process_control_timeout = 10s' '/etc/php/8.2/fpm/php-fpm.conf'");
+});
+
+test('deploy modern does not reload php fpm when the option is off', function () {
+    SSH::fake('fake output');
+    vitoPestFeatureApplicationTestEnableModernDeployment($this->site);
+    $this->site->preFlightScript->update(['configs' => ['reload_php_fpm' => false]]);
+
+    $this->actingAs($this->user)
+        ->post(route('application.deploy', ['server' => $this->server, 'site' => $this->site]))
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains('ln -sfn');
+    SSH::assertNotExecutedContains('systemctl reload');
+});
+
+test('deploy modern does not reload php fpm for octane sites', function () {
+    SSH::fake('fake output');
+    vitoPestFeatureApplicationTestEnableModernDeployment($this->site, ['octane' => true]);
+
+    $this->actingAs($this->user)
+        ->post(route('application.deploy', ['server' => $this->server, 'site' => $this->site]))
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains('ln -sfn');
+    SSH::assertNotExecutedContains('systemctl reload');
+});
+
+test('deploy modern finishes and logs when the php fpm reload fails', function () {
+    SSH::fake('fake output')->execWillFail('systemctl reload');
+    vitoPestFeatureApplicationTestEnableModernDeployment($this->site);
+
+    $this->actingAs($this->user)
+        ->post(route('application.deploy', ['server' => $this->server, 'site' => $this->site]))
+        ->assertSessionDoesntHaveErrors();
+
+    /** @var Deployment $deployment */
+    $deployment = $this->site->deployments()->latest()->first();
+    expect($deployment->status)->toBe(DeploymentStatus::FINISHED)
+        ->and($deployment->active)->toBeTrue()
+        ->and($deployment->log->getContent())->toContain('Failed to reload PHP 8.2 FPM');
+});
+
+test('deploy classic does not reload php fpm', function () {
+    SSH::fake('fake output');
+    Notification::fake();
+    $this->site->deploymentScript->update(['content' => 'git pull']);
+
+    $this->actingAs($this->user)
+        ->post(route('application.deploy', ['server' => $this->server, 'site' => $this->site]))
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertNotExecutedContains('systemctl reload');
+});
+
+test('rollback reloads php fpm after switching the release', function (bool $reload) {
+    SSH::fake('fake output');
+    vitoPestFeatureApplicationTestEnableModernDeployment($this->site);
+    $this->site->preFlightScript->update(['configs' => ['reload_php_fpm' => $reload]]);
+
+    Deployment::factory()->create([
+        'site_id' => $this->site->id,
+        'status' => DeploymentStatus::FINISHED,
+        'active' => true,
+        'release' => '20250901000000',
+    ]);
+    /** @var Deployment $oldRelease */
+    $oldRelease = Deployment::factory()->create([
+        'site_id' => $this->site->id,
+        'status' => DeploymentStatus::FINISHED,
+        'active' => false,
+        'release' => '20240901000000',
+    ]);
+
+    $this->actingAs($this->user)
+        ->post(route('application.rollback', [
+            'server' => $this->server,
+            'site' => $this->site,
+            'deployment' => $oldRelease->id,
+        ]))
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains('ln -sfn');
+    if ($reload) {
+        SSH::assertExecutedContains("sudo systemctl reload 'php8.2-fpm'");
+    } else {
+        SSH::assertNotExecutedContains('systemctl reload');
+    }
+})->with(['enabled' => true, 'disabled' => false]);
+
+test('update deployment script toggles php fpm reload and keeps it when omitted', function () {
+    vitoPestFeatureApplicationTestEnableModernDeployment($this->site);
+    $script = $this->site->preFlightScript;
+
+    $this->actingAs($this->user);
+
+    $this->put(route('application.update-deployment-script', [
+        'server' => $this->server,
+        'site' => $this->site,
+        'deploymentScript' => $script,
+    ]), ['script' => 'php artisan migrate --force', 'reload_php_fpm' => false])
+        ->assertSessionDoesntHaveErrors();
+
+    expect($script->refresh()->shouldReloadPhpFpm())->toBeFalse();
+
+    $this->put(route('application.update-deployment-script', [
+        'server' => $this->server,
+        'site' => $this->site,
+        'deploymentScript' => $script,
+    ]), ['script' => 'php artisan migrate'])
+        ->assertSessionDoesntHaveErrors();
+
+    expect($script->refresh()->shouldReloadPhpFpm())->toBeFalse();
+
+    $this->put(route('application.update-deployment-script', [
+        'server' => $this->server,
+        'site' => $this->site,
+        'deploymentScript' => $script,
+    ]), ['script' => 'php artisan migrate', 'reload_php_fpm' => 'nope'])
+        ->assertSessionHasErrors('reload_php_fpm');
+});
