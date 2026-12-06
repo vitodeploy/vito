@@ -67,6 +67,9 @@ test('modern deployment rejects unsafe shared resources', function (string $acti
     'absolute path' => ['/etc'],
     'nested' => ['storage/logs,storage'],
     'root' => ['.env,/'],
+    'current directory' => ['.env,.'],
+    'current directory segment' => ['./storage,storage/logs'],
+    'trailing current directory' => ['storage/.'],
     'array' => [['storage']],
 ]);
 
@@ -120,8 +123,8 @@ test('disable modern deployment skips resources under a release symlink and rest
     expect($script)->toContain('SOURCE_PATH='.escapeshellarg($this->site->basePath().'/source'))
         ->toContain('find '.escapeshellarg($this->site->basePath().'-tmp').' -type l');
     expect($script)->toContain('[ ! -L '.escapeshellarg($this->site->basePath().'-tmp/storage').' ]; then');
-    expect(strpos($script, '[ -L "$LAST_RELEASE_PATH"/'.escapeshellarg('storage').' ]'))->toBeLessThan(strpos($script, 'mv $LAST_RELEASE_PATH'));
-    expect(strpos($script, 'rm -rf '.escapeshellarg($this->site->basePath().'-tmp/storage/logs')))->toBeLessThan(strpos($script, 'mv "$TARGET" "$LINK"'));
+    expect(strpos($script, '[ -L "$LAST_RELEASE_PATH"/'.escapeshellarg('storage').' ]'))->not->toBeFalse()->toBeLessThan(strpos($script, 'mv $LAST_RELEASE_PATH'));
+    expect(strpos($script, 'rm -rf '.escapeshellarg($this->site->basePath().'-tmp/storage/logs')))->not->toBeFalse()->toBeLessThan(strpos($script, 'mv "$TARGET" "$LINK"'));
 });
 
 test('modern deployment strips trailing slashes from shared resources', function () {
@@ -191,7 +194,7 @@ test('disable modern deployment', function () {
     SSH::assertExecutedContains('mv '.escapeshellarg($this->site->basePath()."/source/storage/it's here"));
     SSH::assertNotExecutedContains("-tmp/' ]");
     $script = collect(SSH::getExecutedCommands())->first(fn (string $command): bool => str_contains($command, 'LAST_RELEASE_PATH'));
-    expect(strpos($script, 'rm -rf '.escapeshellarg($this->site->basePath().'-tmp/storage')."\n"))->toBeLessThan(strpos($script, 'rm -rf '.escapeshellarg($this->site->basePath().'-tmp/storage/logs')));
+    expect(strpos($script, 'rm -rf '.escapeshellarg($this->site->basePath().'-tmp/storage')."\n"))->not->toBeFalse()->toBeLessThan(strpos($script, 'rm -rf '.escapeshellarg($this->site->basePath().'-tmp/storage/logs')));
 
     $this->site->refresh();
 

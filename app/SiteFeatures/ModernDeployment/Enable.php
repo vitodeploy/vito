@@ -139,7 +139,7 @@ class Enable extends Action
 
     private static function isUnsafeSharedResource(string $resource): bool
     {
-        return str_starts_with($resource, '/') || in_array('..', explode('/', $resource), true);
+        return str_starts_with($resource, '/') || array_intersect(['.', '..'], explode('/', $resource)) !== [];
     }
 
     private function validate(Request $request): void
