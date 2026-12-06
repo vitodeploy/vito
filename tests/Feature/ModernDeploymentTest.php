@@ -95,6 +95,33 @@ test('disable modern deployment refuses unsafe stored shared resources', functio
     expect($this->site->fresh()->type_data['modern_deployment'])->toBeTrue();
 });
 
+test('disable modern deployment restores every shared symlink before configured resources', function () {
+    SSH::fake();
+
+    $this->site->update([
+        'type' => Laravel::id(),
+        'type_data' => [
+            'modern_deployment' => true,
+            'modern_deployment_history' => 10,
+            'modern_deployment_shared_resources' => ['storage/logs'],
+        ],
+    ]);
+
+    $this->actingAs($this->user)
+        ->post(route('site-features.action', [
+            'server' => $this->server,
+            'site' => $this->site,
+            'feature' => 'modern-deployment',
+            'action' => 'disable',
+        ]))
+        ->assertRedirect();
+
+    $script = collect(SSH::getExecutedCommands())->first(fn (string $command): bool => str_contains($command, 'LAST_RELEASE_PATH'));
+    expect($script)->toContain('SOURCE_PATH='.escapeshellarg($this->site->basePath().'/source'))
+        ->toContain('find '.escapeshellarg($this->site->basePath().'-tmp').' -type l');
+    expect(strpos($script, 'mv "$TARGET" "$LINK"'))->toBeLessThan(strpos($script, 'rm -rf '.escapeshellarg($this->site->basePath().'-tmp/storage/logs')));
+});
+
 test('modern deployment strips trailing slashes from shared resources', function () {
     expect(Enable::sharedResources([' storage/ ', '.env', '', '../x', '/etc']))->toBe(['storage', '.env']);
 });
