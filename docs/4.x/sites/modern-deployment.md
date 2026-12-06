@@ -8,6 +8,11 @@ Modern Deployment is in Beta. Please use it with caution and report any issues y
 
 Modern deployment is a site feature that basically enables you to deploy your sites with Zero Downtime and also lets you to rollback to any previous releases. Modern deployment changes your site's high level structure to enable zero downtime deployments and rollbacks.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/sites/site-application.dark.webp" />
+  <img src="../images/sites/site-application.light.webp" alt="The site application page with recent deployments" width="1024" height="380" loading="lazy" />
+</picture>
+
 ## How Modern Deployment Works
 
 Enabling Modern Deployment changes your site's structure to the following:

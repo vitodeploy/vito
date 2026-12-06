@@ -4,6 +4,16 @@
 
 Scripts allows you to create bash scripts and execute them on your servers any time you want.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/scripts/scripts.dark.webp" />
+  <img src="images/scripts/scripts.light.webp" alt="Scripts" width="1024" height="323" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/scripts/scripts-create.dark.webp" />
+  <img src="images/scripts/scripts-create.light.webp" alt="The create script form" width="1024" height="1100" loading="lazy" />
+</picture>
+
 :::info
 Scripts are project-scoped. A script you create is only visible to members of the project it belongs
 to.

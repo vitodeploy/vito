@@ -4,6 +4,16 @@
 
 Click **Create** on the Networks page to create a network. You can create **WireGuard** and **Custom** networks by hand.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/networks/networks.dark.webp" />
+  <img src="../images/networks/networks.light.webp" alt="Networks" width="1024" height="318" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/networks/networks-create.dark.webp" />
+  <img src="../images/networks/networks-create.light.webp" alt="The create network form" width="512" height="662" loading="lazy" />
+</picture>
+
 **Provider** networks cannot be created here — they appear automatically when Vito discovers them at your cloud provider. See [Provider Networks](provider-networks.md).
 
 ## Creating a WireGuard Network

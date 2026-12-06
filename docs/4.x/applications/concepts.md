@@ -8,6 +8,16 @@ Applications deploy one repository to multiple servers, alongside the existing S
 - An **environment** selects a branch and runtime version, and owns variables, deployment settings, domains and attached resources. Production and staging can use different settings.
 - A **component** places part of an environment on a server. App components run code and can combine web, worker and scheduler capabilities. Load balancer components route traffic without checking out code.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/applications/applications.dark.webp" />
+  <img src="../images/applications/applications.light.webp" alt="Applications" width="1024" height="277" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/applications/applications-create.dark.webp" />
+  <img src="../images/applications/applications-create.light.webp" alt="The new application form" width="512" height="668" loading="lazy" />
+</picture>
+
 Servers, source controls and attached resources must be available to the application's project. A global source control can also be used. Moving a source control to another project makes it unavailable for new deployments, queued commit resolution, clones and new deploy-key registration; select an available source before continuing.
 
 ## Presets and web modes

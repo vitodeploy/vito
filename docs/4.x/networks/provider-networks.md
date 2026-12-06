@@ -4,6 +4,11 @@
 
 If your servers already sit inside a private network at your cloud provider — a VPC — Vito can discover it and mirror it as a **provider network**. You get the same [firewall management](firewall.md) and visibility as any other network, without describing the topology by hand.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/networks/networks.dark.webp" />
+  <img src="../images/networks/networks.light.webp" alt="Networks" width="1024" height="318" loading="lazy" />
+</picture>
+
 Provider networks are created, updated, and removed entirely by syncing. They are read-only in the dashboard.
 
 ## Supported Providers

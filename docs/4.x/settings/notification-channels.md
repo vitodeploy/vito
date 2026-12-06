@@ -5,6 +5,16 @@
 Vito provides integration with some most used platforms to send notifications to you. You can add multiple channels to
 your account or project.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/settings/settings-notification-channels.dark.webp" />
+  <img src="../images/settings/settings-notification-channels.light.webp" alt="Notification channels" width="1024" height="437" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/settings/settings-notification-channels-create.dark.webp" />
+  <img src="../images/settings/settings-notification-channels-create.light.webp" alt="The connect notification channel form" width="512" height="416" loading="lazy" />
+</picture>
+
 ## Supported Channels
 
 - Slack

@@ -5,6 +5,16 @@
 Vito manages SSH Keys in Profile and Server level. Every user can have multiple SSH Keys attached to their account and
 can deploy them to the servers. Also, users can deploy a new SSH Key to the server directly.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-ssh-keys.dark.webp" />
+  <img src="../images/servers/server-ssh-keys.light.webp" alt="SSH keys deployed to a server" width="1024" height="266" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-ssh-keys-create.dark.webp" />
+  <img src="../images/servers/server-ssh-keys-create.light.webp" alt="The deploy SSH key form" width="512" height="294" loading="lazy" />
+</picture>
+
 ## Personal SSH Keys
 
 You can manage your SSH Keys in the `SSH Keys` section in the `Settings` menu.

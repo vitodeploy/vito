@@ -6,6 +6,26 @@ Vito provides a simple interface to manage your databases disregards to their ty
 and
 link users to databases.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-databases.dark.webp" />
+  <img src="../images/servers/server-databases.light.webp" alt="Databases of a server" width="1024" height="266" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-databases-create.dark.webp" />
+  <img src="../images/servers/server-databases-create.light.webp" alt="The create database form" width="512" height="416" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-database-users.dark.webp" />
+  <img src="../images/servers/server-database-users.light.webp" alt="Database users of a server" width="1024" height="266" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-database-users-create.dark.webp" />
+  <img src="../images/servers/server-database-users-create.light.webp" alt="The create database user form" width="512" height="416" loading="lazy" />
+</picture>
+
 ## Supported databases
 
 - MySQL 8.4

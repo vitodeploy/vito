@@ -1,0 +1,12 @@
+{
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "setup": "npm install && playwright install chromium",
+        "capture": "playwright test"
+    },
+    "devDependencies": {
+        "@playwright/test": "^1.48.0",
+        "sharp": "^0.35.6"
+    }
+}

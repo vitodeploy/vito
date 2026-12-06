@@ -6,6 +6,11 @@ Vito can export everything it has stored into a single backup file, and import i
 instance. This is useful for migrating to a new Vito instance, or for keeping a backup of your
 current one.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/settings/admin-vito-settings.dark.webp" />
+  <img src="../images/settings/admin-vito-settings.light.webp" alt="Vito settings" width="1024" height="273" loading="lazy" />
+</picture>
+
 ## Export
 
 From **Admin > Export & Import**, click **Export** to download a backup. The file is a zip named

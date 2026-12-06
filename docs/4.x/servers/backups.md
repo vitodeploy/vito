@@ -4,6 +4,16 @@
 
 Vito provides a simple interface so you can backup your server's files, directories or even databases.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-backups.dark.webp" />
+  <img src="../images/servers/server-backups.light.webp" alt="Database backups of a server" width="1024" height="266" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-backups-create.dark.webp" />
+  <img src="../images/servers/server-backups-create.light.webp" alt="The create backup form" width="768" height="600" loading="lazy" />
+</picture>
+
 ## Storage Provider
 
 In order to start backing up, you need to first configure a storage provider where the backups will be stored.

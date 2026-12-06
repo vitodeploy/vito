@@ -6,6 +6,16 @@ Vito supports URL redirections for your sites. A redirect maps a path on your si
 returning an HTTP redirect response (301/302/307/308) or by transparently reverse-proxying the request to another
 service (Proxy mode).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/sites/site-redirects.dark.webp" />
+  <img src="../images/sites/site-redirects.light.webp" alt="Redirects of a site" width="1024" height="323" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/sites/site-redirects-create.dark.webp" />
+  <img src="../images/sites/site-redirects-create.light.webp" alt="The create redirect form" width="512" height="376" loading="lazy" />
+</picture>
+
 This is useful when you want to move a path to a new URL, point part of your site at another application, or expose a
 background service (such as a WebSocket server) through your site's domain.
 

@@ -6,6 +6,11 @@ Deploy an environment from its overview or Deployments page. Select a ready app 
 
 A full run pins one complete commit SHA when it starts and gives every participating app component the same release name. Moving the branch head during a run does not change that commit.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/applications/application-deployments.dark.webp" />
+  <img src="../images/applications/application-deployments.light.webp" alt="Deployments of an environment" width="768" height="900" loading="lazy" />
+</picture>
+
 | Stage | Participants | Work |
 | --- | --- | --- |
 | Clone | Ready app components | Check out the pinned commit, stage variables and link shared paths |

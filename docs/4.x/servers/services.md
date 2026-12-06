@@ -5,6 +5,16 @@
 Vito gives you the ability to manage some of the installed services on your server. All the managed services are
 `Systemd` services. Here you can run some of the `Systemd` commands on the supported services.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-services.dark.webp" />
+  <img src="../images/servers/server-services.light.webp" alt="Services installed on a server" width="1024" height="660" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-services-create.dark.webp" />
+  <img src="../images/servers/server-services-create.light.webp" alt="The install service form" width="512" height="294" loading="lazy" />
+</picture>
+
 ## Supported Services
 
 - Nginx

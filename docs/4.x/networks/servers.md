@@ -4,6 +4,16 @@
 
 The **Servers** tab lists the servers that belong to a network, the address each one uses inside it, and whether the server has a firewall installed.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/networks/network-servers.dark.webp" />
+  <img src="../images/networks/network-servers.light.webp" alt="Servers in a network" width="1024" height="380" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/networks/network-servers-create.dark.webp" />
+  <img src="../images/networks/network-servers-create.light.webp" alt="The add server to network form" width="512" height="212" loading="lazy" />
+</picture>
+
 ## Adding a Server
 
 Click **Add server** and choose a server from the project.

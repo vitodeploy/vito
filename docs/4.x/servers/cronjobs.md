@@ -4,6 +4,16 @@
 
 Vito makes managing CronJobs painless! It interacts directly with your server's `crontab` and deploys your CronJobs there.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-cronjobs.dark.webp" />
+  <img src="../images/servers/server-cronjobs.light.webp" alt="Cron jobs of a server" width="1024" height="266" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-cronjobs-create.dark.webp" />
+  <img src="../images/servers/server-cronjobs-create.light.webp" alt="The create cron job form" width="512" height="540" loading="lazy" />
+</picture>
+
 You can Create, Delete, Enable and Disable CronJobs.
 
 ## Create a new Cronjob

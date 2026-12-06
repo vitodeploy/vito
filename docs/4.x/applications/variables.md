@@ -6,6 +6,11 @@ Environment variables are shared by the app components of one environment. Save 
 
 Keys use uppercase letters, digits and underscores, cannot start with a digit, and are at most 255 characters. Bash control/special variables and startup hooks are reserved. Values can contain spaces, quotes, dollar signs and multiple lines. Line endings are normalized to LF; NUL bytes are rejected.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/applications/application-variables.dark.webp" />
+  <img src="../images/applications/application-variables.light.webp" alt="Variables of an environment" width="768" height="900" loading="lazy" />
+</picture>
+
 Mark sensitive values as secret. Stored values are encrypted, and secret values are not returned to the page. Editing a secret lets you keep the existing value or explicitly replace it, including with an empty string. Making a secret public requires a replacement value; it does not reveal the old one.
 
 Import previews keys and suggested secret flags, not values. Names containing `PASSWORD`, `SECRET`, `TOKEN`, `KEY` or `PRIVATE`, and names ending in `_URL`, are suggested as secret. These guesses are conservative: confirm the flags before importing. Import overwrites matching keys and keeps others; duplicate keys or invalid input reject the entire import. Values are literal, not interpolated from other variables.

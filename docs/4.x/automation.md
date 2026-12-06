@@ -4,6 +4,11 @@
 
 Beyond the [Workflows](./workflows.md) you build yourself, Vito runs a number of background tasks on a schedule to keep your servers and instance healthy. These run automatically — you don't need to configure them — but it helps to know what's happening behind the scenes.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/servers/server-security.dark.webp" />
+  <img src="images/servers/server-security.light.webp" alt="Server security settings" width="1024" height="1118" loading="lazy" />
+</picture>
+
 These tasks are driven by Vito's own scheduler, which runs on your Vito instance (not on your managed servers).
 
 ## What Vito Runs Automatically

@@ -4,6 +4,16 @@
 
 Vito provides integration with multiple server providers to deploy your servers with ease.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/settings/settings-server-providers.dark.webp" />
+  <img src="../images/settings/settings-server-providers.light.webp" alt="Server providers" width="1024" height="494" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/settings/settings-server-providers-create.dark.webp" />
+  <img src="../images/settings/settings-server-providers-create.light.webp" alt="The connect server provider form" width="672" height="416" loading="lazy" />
+</picture>
+
 When creating new servers, You can select the provider you've connected and deploy your servers with a few clicks.
 
 A connected provider is also used to discover the private networks your servers already belong to — see [Provider Networks](../networks/provider-networks.md).

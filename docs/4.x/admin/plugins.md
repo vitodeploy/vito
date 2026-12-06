@@ -5,6 +5,16 @@
 The Plugins page in the admin area is where you install and manage plugins for your Vito instance.
 Plugins extend Vito with new providers, services, site types, features, and more.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/admin/admin-plugins.dark.webp" />
+  <img src="../images/admin/admin-plugins.light.webp" alt="Plugins" width="1024" height="311" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/admin/admin-plugins-create.dark.webp" />
+  <img src="../images/admin/admin-plugins-create.light.webp" alt="The install plugin form" width="512" height="314" loading="lazy" />
+</picture>
+
 :::info
 This page covers managing plugins from the admin area. To build your own plugin, see the
 [Plugin development guide](/docs/4.x/plugins).

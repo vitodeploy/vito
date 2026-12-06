@@ -4,6 +4,16 @@
 
 Vito enables you to handle your different projects.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/settings/settings-projects.dark.webp" />
+  <img src="../images/settings/settings-projects.light.webp" alt="Projects" width="1024" height="266" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/settings/settings-projects-create.dark.webp" />
+  <img src="../images/settings/settings-projects-create.light.webp" alt="The create project form" width="448" height="212" loading="lazy" />
+</picture>
+
 Every user in Vito can have multiple projects and the servers belong to projects. The relationship between servers and
 projects is one-to-many
 

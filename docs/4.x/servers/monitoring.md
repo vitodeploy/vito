@@ -4,6 +4,11 @@
 
 VitoDeploy enables you to monitor your servers' resource usages like CPU Load, Memory, and Disk usage.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-monitoring.dark.webp" />
+  <img src="../images/servers/server-monitoring.light.webp" alt="Monitoring charts of a server" width="1024" height="661" loading="lazy" />
+</picture>
+
 Vito offers 2 ways of monitoring servers, which differ in how the metrics are collected:
 
 - **Remote Monitor** - your Vito instance **polls** each server over SSH every minute.

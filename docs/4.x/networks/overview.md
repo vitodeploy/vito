@@ -4,6 +4,16 @@
 
 **Networks** let your servers talk to each other over private addresses instead of the public internet. A network belongs to a project, and every server in it can reach the others on an address that is never exposed publicly.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/networks/networks.dark.webp" />
+  <img src="../images/networks/networks.light.webp" alt="Networks" width="1024" height="318" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/networks/networks-create.dark.webp" />
+  <img src="../images/networks/networks-create.light.webp" alt="The create network form" width="512" height="662" loading="lazy" />
+</picture>
+
 This is useful when you want a web server to reach a database server, or a group of application servers to share a cache, without opening those services to the world.
 
 Networks live at the top of the sidebar, above **Servers**.

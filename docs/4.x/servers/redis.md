@@ -15,6 +15,11 @@ as a separate service that you can install from the [Services](./services) page 
 alternative to Redis. A server can run Redis or Valkey, and they behave the same from the application's
 point of view.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-services.dark.webp" />
+  <img src="../images/servers/server-services.light.webp" alt="Services installed on a server" width="1024" height="660" loading="lazy" />
+</picture>
+
 :::info
 Valkey is not available on Debian 12.
 :::

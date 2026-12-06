@@ -4,6 +4,16 @@
 
 The **Network** section of a server lets you view and manage the server's IP addresses. Vito detects the addresses configured on the server and lets you add or remove additional ones.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-network.dark.webp" />
+  <img src="../images/servers/server-network.light.webp" alt="IP addresses of a server" width="1024" height="323" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-network-create.dark.webp" />
+  <img src="../images/servers/server-network-create.light.webp" alt="The add IP address form" width="512" height="438" loading="lazy" />
+</picture>
+
 :::info
 This page is about the addresses on a single server. To connect several servers together privately, see [Networks](../networks/overview.md). A [custom network](../networks/create.md) is built from the private addresses listed here.
 :::

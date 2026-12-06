@@ -5,6 +5,11 @@
 In the Settings page you can manage your site's details, its PHP version and PHP settings, web
 directory, vhost template, basic auth, and more.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/sites/site-settings.dark.webp" />
+  <img src="../images/sites/site-settings.light.webp" alt="Site settings" width="1024" height="1183" loading="lazy" />
+</picture>
+
 ## Site details
 
 The Settings page shows read-only details for the site, including its ID, domain, type, repository,

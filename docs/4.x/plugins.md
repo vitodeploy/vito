@@ -4,6 +4,16 @@
 
 Vito supports plugins to extend its functionality and integrate with various services.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/admin/admin-plugins.dark.webp" />
+  <img src="images/admin/admin-plugins.light.webp" alt="Plugins" width="1024" height="311" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/admin/admin-plugins-create.dark.webp" />
+  <img src="images/admin/admin-plugins-create.light.webp" alt="The install plugin form" width="512" height="314" loading="lazy" />
+</picture>
+
 Plugins can be used to add new features or change the behavior of existing ones.
 
 ## What can Plugins Do?

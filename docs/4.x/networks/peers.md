@@ -4,6 +4,16 @@
 
 **Peers** are devices that join a network without being a server Vito manages — a laptop, a CI runner, or an office router. A peer gets an address inside the network and can reach its servers privately.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/networks/network-peers.dark.webp" />
+  <img src="../images/networks/network-peers.light.webp" alt="Peers of a network" width="1024" height="323" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/networks/network-peers-create.dark.webp" />
+  <img src="../images/networks/network-peers-create.light.webp" alt="The add peer form" width="512" height="252" loading="lazy" />
+</picture>
+
 Peers are only available on **WireGuard** networks. On custom and provider networks the tab is disabled, since Vito doesn't control the tunnel.
 
 ## Adding a Peer

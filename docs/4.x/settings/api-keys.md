@@ -4,6 +4,16 @@
 
 Vito exposes a REST API that lets you interact with your Vito instance programmatically. To use the API, you need to generate an API key.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/settings/settings-api-keys.dark.webp" />
+  <img src="../images/settings/settings-api-keys.light.webp" alt="API keys" width="1024" height="323" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/settings/settings-api-keys-create.dark.webp" />
+  <img src="../images/settings/settings-api-keys-create.light.webp" alt="The create API key form" width="512" height="404" loading="lazy" />
+</picture>
+
 For a full overview of the API, authentication, and the interactive reference, see the [API documentation](../api.md).
 
 ## How to Generate an API Key

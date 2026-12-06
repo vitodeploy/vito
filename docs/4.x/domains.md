@@ -9,6 +9,16 @@ domains to a specific site and manage their SSL, see [Site Domains](./sites/doma
 
 One of the most frequent actions you need to do when deploying a new website on a new server is to point your domain to that server. For that you need to login to your domain registrar or DNS provider and change the DNS records of that domain to point to your server's IP address.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/domains/domains.dark.webp" />
+  <img src="images/domains/domains.light.webp" alt="Domains" width="1024" height="318" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/domains/domains-create.dark.webp" />
+  <img src="images/domains/domains-create.light.webp" alt="The add domain form" width="576" height="294" loading="lazy" />
+</picture>
+
 Vito now supports managing your domains' DNS records directly from VitoDeploy. You can add your [DNS provider](./settings/dns-providers.md) to VitoDeploy and then add your domain from the selected DNS provider. Vito will fetch all existing DNS records and you can manage them directly from VitoDeploy.
 
 Supported record types include `A`, `AAAA`, `CNAME`, `TXT`, `MX`, `SRV`, `NS`, `CAA`, `PTR`, and `SOA`.

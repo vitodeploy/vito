@@ -4,6 +4,16 @@
 
 Vito provides integration with DNS providers to manage your domains' DNS records.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/settings/settings-dns-providers.dark.webp" />
+  <img src="../images/settings/settings-dns-providers.light.webp" alt="DNS providers" width="1024" height="266" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/settings/settings-dns-providers-create.dark.webp" />
+  <img src="../images/settings/settings-dns-providers-create.light.webp" alt="The connect DNS provider form" width="576" height="440" loading="lazy" />
+</picture>
+
 When [adding a new domain](../domains), You need to select the DNS provider you've connected so Vito can list your domains and manage their DNS records.
 
 ## Supported Providers

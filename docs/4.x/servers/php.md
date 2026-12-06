@@ -5,6 +5,16 @@
 Vito supports multiple PHP versions, and you can install and uninstall them during the server creation or after the
 server creation in the `PHP` menu in the server page or in the [Services](./services.md) page.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-php.dark.webp" />
+  <img src="../images/servers/server-php.light.webp" alt="Installed PHP versions" width="1024" height="266" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-php-create.dark.webp" />
+  <img src="../images/servers/server-php-create.light.webp" alt="The install PHP form" width="512" height="212" loading="lazy" />
+</picture>
+
 ## Supported PHP Versions
 
 - PHP 5.6

@@ -4,6 +4,11 @@
 
 Every action on your servers via Vito are being logged.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-logs.dark.webp" />
+  <img src="../images/servers/server-logs.light.webp" alt="Logs of a server" width="1024" height="546" loading="lazy" />
+</picture>
+
 You can navigate to the `Logs` page of each server and view its logs.
 
 ## Vito Logs

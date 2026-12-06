@@ -4,6 +4,16 @@
 
 Workflows are a powerful way to automate repetitive tasks and streamline your processes. With Vito's workflow system, you can create custom workflows that trigger actions for the designed workflow.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/workflows/workflows.dark.webp" />
+  <img src="images/workflows/workflows.light.webp" alt="Workflows" width="1024" height="323" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/workflows/workflows-create.dark.webp" />
+  <img src="images/workflows/workflows-create.light.webp" alt="The create workflow form" width="512" height="212" loading="lazy" />
+</picture>
+
 You can automate almost anything with Workflows. For example, You can Create a server on a cloud provider, and then install services, configure it for your website deployment, and then deploy your website.
 
 ## Actions
