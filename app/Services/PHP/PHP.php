@@ -157,7 +157,13 @@ class PHP extends AbstractService implements HasLogs
             'root'
         );
 
-        $this->service->server->systemd()->restart($this->unit());
+        try {
+            $this->service->server->systemd()->restart('php'.$version.'-fpm');
+        } catch (SSHError $e) {
+            $this->removeFpmPool($user, $version, null);
+
+            throw $e;
+        }
     }
 
     /**

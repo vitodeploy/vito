@@ -22,6 +22,8 @@ class SSHFake extends SSH
 
     protected bool $execWillFail = false;
 
+    protected ?string $execWillFailContaining = null;
+
     protected string $uploadedLocalPath;
 
     protected string $uploadedRemotePath;
@@ -49,9 +51,10 @@ class SSHFake extends SSH
         $this->connectionWillFail = true;
     }
 
-    public function execWillFail(): void
+    public function execWillFail(?string $containing = null): void
     {
         $this->execWillFail = true;
+        $this->execWillFailContaining = $containing;
     }
 
     public function connect(bool $sftp = false): void
@@ -74,7 +77,7 @@ class SSHFake extends SSH
 
         $this->commands[] = $command;
 
-        if ($this->execWillFail) {
+        if ($this->execWillFail && ($this->execWillFailContaining === null || str($command)->contains($this->execWillFailContaining))) {
             throw new SSHCommandError(message: 'SSH command failed with an error', log: $this->log);
         }
 

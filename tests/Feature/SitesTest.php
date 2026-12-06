@@ -520,6 +520,39 @@ test('php version switch preserves shared old pool', function () {
     SSH::assertNotExecutedContains('rm -f /etc/php/8.2/fpm/pool.d/shared.conf');
 });
 
+test('php version switch restarts the new version fpm service', function () {
+    SSH::fake();
+
+    $this->actingAs($this->user);
+
+    Service::factory()->create([
+        'server_id' => $this->server->id,
+        'type' => 'php',
+        'name' => 'php',
+        'version' => '8.4',
+        'is_default' => false,
+    ]);
+
+    $site = Site::factory()->create([
+        'server_id' => $this->server->id,
+        'user' => 'isolated',
+        'domain' => 'a.test',
+        'path' => '/home/isolated/a.test',
+        'php_version' => '8.2',
+    ]);
+
+    $this->patch(route('site-settings.update-php-version', [
+        'server' => $this->server->id,
+        'site' => $site->id,
+    ]), [
+        'version' => '8.4',
+    ])->assertSessionDoesntHaveErrors();
+
+    expect($site->refresh()->php_version)->toBe('8.4');
+
+    SSH::assertExecutedContains('systemctl restart php8.4-fpm');
+});
+
 test('create site failed due to source control', function (int $status) {
     $inputs = [
         'type' => Laravel::id(),
