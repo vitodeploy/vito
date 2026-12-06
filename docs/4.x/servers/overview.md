@@ -8,7 +8,7 @@ actions.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-overview.dark.webp" />
-  <img src="../images/servers/server-overview.light.webp" alt="The server overview with monitoring stats and recent logs" width="1024" height="782" loading="lazy" />
+  <img src="../images/servers/server-overview.light.webp" alt="The server overview with monitoring stats and recent logs" width="1024" height="1010" loading="lazy" />
 </picture>
 
 ## Monitoring stats

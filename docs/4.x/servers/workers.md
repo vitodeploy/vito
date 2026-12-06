@@ -38,9 +38,19 @@ You can do manual actions on the workers such as Starting, Stopping or Restartin
 
 Each worker can have its own environment variables. Open a worker's **Environment** action to add or edit the variables that are passed to the worker process. This is handy for setting things like `APP_ENV` or queue connection details for a specific worker without touching the site's `.env` file.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-workers-env.dark.webp" />
+  <img src="../images/servers/server-workers-env.light.webp" alt="Environment variables of a worker" width="896" height="800" loading="lazy" />
+</picture>
+
 ## Worker Logs
 
 You can view a worker's output directly from the dashboard. Open the worker's **Logs** action to see the latest output captured by Supervisor, which is useful for debugging a crashed or misbehaving worker.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-workers-logs.dark.webp" />
+  <img src="../images/servers/server-workers-logs.light.webp" alt="The logs of a worker" width="1024" height="622" loading="lazy" />
+</picture>
 
 ## Restart All & Resync
 

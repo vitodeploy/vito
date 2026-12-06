@@ -10,7 +10,7 @@ Vito allows you to quickly set up and configure servers with the necessary softw
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-overview.dark.webp" />
-  <img src="../images/servers/server-overview.light.webp" alt="The server overview with monitoring stats and recent logs" width="1024" height="782" loading="lazy" />
+  <img src="../images/servers/server-overview.light.webp" alt="The server overview with monitoring stats and recent logs" width="1024" height="1010" loading="lazy" />
 </picture>
 
 You can create servers on the top cloud providers like AWS, DigitalOcean, and Linode, etc. with just a few clicks. Vito supports various server configurations, including different operating systems and software stacks.

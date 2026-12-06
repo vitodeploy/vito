@@ -37,7 +37,17 @@ When you add a new user to VitoDeploy and assign them to a project, they will be
 
 Once you've added a domain, you can manage its DNS records directly from VitoDeploy. You can add, edit, and delete DNS records as needed.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/domains/domain-records.dark.webp" />
+  <img src="images/domains/domain-records.light.webp" alt="The DNS records of a domain" width="1024" height="366" loading="lazy" />
+</picture>
+
 When you add or edit a record, Vito will automatically update the record on your DNS provider.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/domains/domain-records-create.dark.webp" />
+  <img src="images/domains/domain-records-create.light.webp" alt="Adding a DNS record" width="576" height="570" loading="lazy" />
+</picture>
 
 When you delete a record, Vito will also delete the record from your DNS provider.
 

@@ -79,4 +79,14 @@ Once you open a network you'll find these tabs:
 | **Logs** | Activity recorded against the network and the servers it runs on |
 | **Settings** | Rename the network, review its details, and delete it |
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/networks/network-overview.dark.webp" />
+  <img src="../images/networks/network-overview.light.webp" alt="The overview of a network" width="1024" height="641" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/networks/network-settings.dark.webp" />
+  <img src="../images/networks/network-settings.light.webp" alt="The settings of a network" width="1024" height="809" loading="lazy" />
+</picture>
+
 The **Peers** tab is only available on WireGuard networks. On custom and provider networks the peer count on the Overview shows `N/A`.

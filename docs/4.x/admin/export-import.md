@@ -32,6 +32,11 @@ and treat it as sensitive.
 
 Click **Import** and upload a previously exported zip file to restore it.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/admin/admin-import.dark.webp" />
+  <img src="../images/admin/admin-import.light.webp" alt="Importing a Vito backup" width="512" height="212" loading="lazy" />
+</picture>
+
 :::danger
 Importing **replaces** the current database, environment file, SSH keys, key pairs, and server logs
 with the contents of the backup. It is a full restore, not a merge. Only import into a fresh instance,

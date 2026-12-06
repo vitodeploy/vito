@@ -7,8 +7,8 @@ Environment domains route hosts to an explicit ready web component or [load bala
 If the domain is [managed in Vito](../domains.md), select it and enter a subdomain. Vito creates the `A` or `AAAA` record through your DNS provider, then verifies the domain automatically. Vito never overwrites an existing record: if the host already points somewhere else, change that record on the Domains page or add the host as another domain. Removing the application domain leaves the DNS record in place.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/applications/application-environment.dark.webp" />
-  <img src="../images/applications/application-environment.light.webp" alt="An application environment" width="1392" height="624" loading="lazy" />
+  <source media="(prefers-color-scheme: dark)" srcset="../images/applications/application-component-domain.dark.webp" />
+  <img src="../images/applications/application-component-domain.light.webp" alt="Adding a domain to a component" width="512" height="500" loading="lazy" />
 </picture>
 
 For any other domain:

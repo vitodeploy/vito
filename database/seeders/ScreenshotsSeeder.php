@@ -10,11 +10,15 @@ use App\Enums\HostedDomainType;
 use App\Enums\IpAddressType;
 use App\Enums\NetworkType;
 use App\Enums\OperatingSystem;
+use App\Enums\ScriptExecutionStatus;
+use App\Enums\ServiceStatus;
 use App\Enums\SslType;
 use App\Facades\SSH;
 use App\Models\Application;
+use App\Models\BackupFile;
 use App\Models\Command;
 use App\Models\Component;
+use App\Models\ComponentCapability;
 use App\Models\CronJob;
 use App\Models\DatabaseUser;
 use App\Models\Deployment;
@@ -35,10 +39,12 @@ use App\Models\NotificationChannel;
 use App\Models\Project;
 use App\Models\Redirect;
 use App\Models\Script;
+use App\Models\ScriptExecution;
 use App\Models\Server;
 use App\Models\ServerIpAddress;
 use App\Models\ServerLog;
 use App\Models\ServerProvider;
+use App\Models\Service;
 use App\Models\Site;
 use App\Models\SourceControl;
 use App\Models\Ssl;
@@ -46,6 +52,8 @@ use App\Models\StorageProvider;
 use App\Models\User;
 use App\Models\Worker;
 use App\Models\Workflow;
+use App\WorkflowActions\General\Notify;
+use App\WorkflowActions\General\RunCommand;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
@@ -242,6 +250,9 @@ class ScreenshotsSeeder extends Seeder
             'type' => IpAddressType::PRIVATE,
         ]);
 
+        BackupFile::query()->update(['database_engine' => 'mysql', 'database_version' => $server->services()->where('type', 'database')->value('version')]);
+        Service::factory()->create(['server_id' => $server->id, 'type' => 'log_analysis', 'name' => 'goaccess', 'version' => 'latest', 'status' => ServiceStatus::READY]);
+
         Ssl::factory()->create([
             'site_id' => null,
             'server_id' => $server->id,
@@ -311,11 +322,52 @@ class ScreenshotsSeeder extends Seeder
             DNSRecord::factory()->create(['domain_id' => $domain->id, 'type' => $type, 'name' => $name, 'content' => $content, 'ttl' => 1, 'proxied' => false]);
         }
 
-        Script::factory()->create(['user_id' => $user->id, 'project_id' => $project->id, 'name' => 'Clear application cache', 'content' => "cd /home/acme/acme.example.com\nphp artisan optimize:clear"]);
+        $script = Script::factory()->create(['user_id' => $user->id, 'project_id' => $project->id, 'name' => 'Clear application cache', 'content' => "cd /home/acme/acme.example.com\nphp artisan optimize:clear"]);
+        foreach ([[ScriptExecutionStatus::COMPLETED, 2], [ScriptExecutionStatus::FAILED, 26], [ScriptExecutionStatus::COMPLETED, 50]] as $i => [$status, $hours]) {
+            $log = ServerLog::factory()->create(['server_id' => $server->id, 'name' => "{$script->id}-clear-application-cache-{$i}.log", 'type' => 'script', 'created_at' => now()->subHours($hours)]);
+            ScriptExecution::factory()->create(['script_id' => $script->id, 'server_id' => $server->id, 'server_log_id' => $log->id, 'user' => 'vito', 'variables' => [], 'status' => $status, 'created_at' => now()->subHours($hours)]);
+        }
         Script::factory()->create(['user_id' => $user->id, 'project_id' => $project->id, 'name' => 'Disk usage report', 'content' => 'df -h && du -sh /home/*']);
 
-        Workflow::factory()->create(['user_id' => $user->id, 'project_id' => $project->id, 'name' => 'Nightly maintenance']);
+        Workflow::factory()->create(['user_id' => $user->id, 'project_id' => $project->id, 'name' => 'Nightly maintenance', 'payload' => $this->workflowPayload($server)]);
         Workflow::factory()->create(['user_id' => $user->id, 'project_id' => $project->id, 'name' => 'Provision staging']);
+    }
+
+    /**
+     * @return array{nodes: array<int, array<string, mixed>>, edges: array<int, array<string, mixed>>}
+     */
+    private function workflowPayload(Server $server): array
+    {
+        $channel = NotificationChannel::query()->value('id');
+        $node = fn (string $id, string $label, string $handler, int $x, int $y, array $inputs, bool $starting = false): array => [
+            'id' => $id,
+            'type' => 'custom',
+            'position' => ['x' => $x, 'y' => $y],
+            'sourcePosition' => 'right',
+            'targetPosition' => 'left',
+            'data' => ['label' => $label, 'action' => ['id' => $id, 'label' => $label, 'handler' => $handler, 'starting' => $starting, 'inputs' => $inputs, 'outputs' => []]],
+        ];
+        $edge = fn (string $source, string $target, string $status): array => [
+            'id' => "{$source}-{$target}-{$status}",
+            'source' => $source,
+            'target' => $target,
+            'data' => ['status' => $status],
+            'style' => ['stroke' => $status === 'success' ? 'oklch(51.1% 0.262 276.966)' : '', 'strokeWidth' => 2],
+        ];
+
+        return [
+            'nodes' => [
+                $node('backup', 'Back up database', RunCommand::class, 0, 120, ['server_id' => $server->id, 'command' => 'mysqldump acme > /home/vito/backups/acme.sql', 'user' => ''], true),
+                $node('cache', 'Clear cache', RunCommand::class, 320, 40, ['server_id' => $server->id, 'command' => 'cd /home/vito/acme.example.com && php artisan optimize:clear', 'user' => '']),
+                $node('notify', 'Notify team', Notify::class, 640, 40, ['notification_channel_id' => $channel, 'message' => 'Nightly maintenance finished']),
+                $node('alert', 'Alert on failure', Notify::class, 320, 220, ['notification_channel_id' => $channel, 'message' => 'Nightly maintenance failed']),
+            ],
+            'edges' => [
+                $edge('backup', 'cache', 'success'),
+                $edge('cache', 'notify', 'success'),
+                $edge('backup', 'alert', 'failure'),
+            ],
+        ];
     }
 
     private function network(Project $project): void
@@ -337,6 +389,16 @@ class ScreenshotsSeeder extends Seeder
 
         NetworkPeer::factory()->create(['network_id' => $network->id, 'name' => 'jane-laptop', 'ip' => '10.100.0.10', 'public_key' => 'lWm0hUq8Jx3fVwYkT2p9cR6sNbA1eD5gHiKoLzQuXv0=', 'last_handshake_at' => now()->subMinutes(3)]);
         NetworkPeer::factory()->create(['network_id' => $network->id, 'name' => 'office-router', 'ip' => '10.100.0.11', 'public_key' => 'Pq4rS7tU0vW3xY6zA9bC2dE5fG8hI1jK4lM7nO0pQrs=', 'last_handshake_at' => now()->subHour()]);
+
+        foreach (['app-1' => 3, 'db-1' => 3, 'worker-1' => 2] as $name => $hours) {
+            ServerLog::factory()->create([
+                'server_id' => $project->servers()->where('name', $name)->value('id'),
+                'network_id' => $network->id,
+                'name' => 'wireguard-sync.log',
+                'type' => 'network',
+                'created_at' => now()->subHours($hours),
+            ]);
+        }
 
         NetworkFirewallRule::factory()->create(['network_id' => $network->id, 'name' => 'MySQL', 'protocol' => 'tcp', 'port' => '3306']);
         NetworkFirewallRule::factory()->create(['network_id' => $network->id, 'name' => 'Redis', 'protocol' => 'tcp', 'port' => '6379']);
@@ -380,6 +442,7 @@ class ScreenshotsSeeder extends Seeder
             'status' => ComponentStatus::READY,
         ]);
         $environment->update(['primary_component_id' => $component->id]);
+        ComponentCapability::factory()->for($component)->create(['capability' => 'web', 'config' => ['port' => 3000], 'status' => ComponentStatus::READY]);
         Component::factory()->create([
             'environment_id' => $environment->id,
             'server_id' => Server::query()->where('project_id', $project->id)->where('name', 'worker-1')->value('id'),

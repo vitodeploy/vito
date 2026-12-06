@@ -7,7 +7,7 @@ directory, vhost template, basic auth, and more.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/sites/site-settings.dark.webp" />
-  <img src="../images/sites/site-settings.light.webp" alt="Site settings" width="1024" height="1183" loading="lazy" />
+  <img src="../images/sites/site-settings.light.webp" alt="Site settings" width="1024" height="1240" loading="lazy" />
 </picture>
 
 ## Site details
@@ -32,6 +32,11 @@ For PHP sites you can tune common per-site PHP runtime limits without editing an
 - **Max execution time** — how long a request may run (seconds).
 - **Memory limit** — the maximum memory a request may use (MB).
 - **Max input vars** — the maximum number of input variables, e.g. form fields.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/sites/site-php-settings.dark.webp" />
+  <img src="../images/sites/site-php-settings.light.webp" alt="Configuring the PHP settings of a site" width="512" height="582" loading="lazy" />
+</picture>
 
 Leave a field empty to use the server's default. Vito applies these to the site's vhost (via FastCGI
 `PHP_VALUE`, together with `client_max_body_size`/`fastcgi_read_timeout` on nginx and `request_body`
@@ -82,6 +87,11 @@ custom-block model used in earlier versions. The Settings page gives you two rel
 **View VHost** opens a read-only view of the vhost that is currently deployed to the server, so you
 can see exactly what Vito generated.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/sites/site-vhost.dark.webp" />
+  <img src="../images/sites/site-vhost.light.webp" alt="The generated vhost of a site" width="1024" height="1100" loading="lazy" />
+</picture>
+
 ### VHost Template
 
 **Edit Template** opens the Mustache template used to generate the vhost. From here you can:
@@ -90,6 +100,11 @@ can see exactly what Vito generated.
 - **Preview** the generated output from your edits before saving, without touching the live config.
 - **Reset** the template back to the default, which regenerates the vhost and discards your
   customizations.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/sites/site-vhost-template.dark.webp" />
+  <img src="../images/sites/site-vhost-template.light.webp" alt="Editing the webserver template of a site" width="1024" height="1100" loading="lazy" />
+</picture>
 
 Changes to the template persist across SSL, domain, and redirect updates. When a site uses a
 customized template, the Settings page flags it so you know it differs from the default.
@@ -131,6 +146,11 @@ On servers that have the log analysis (GoAccess) service installed, you can enab
 a site to collect and visualize its web traffic. Enabling it configures log collection for the site;
 disabling it stops collection. See [Monitoring](/docs/4.x/servers/monitoring) for the server-side
 service.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/sites/site-stats.dark.webp" />
+  <img src="../images/sites/site-stats.light.webp" alt="Site statistics from GoAccess" width="1024" height="2121" loading="lazy" />
+</picture>
 
 ## Delete
 

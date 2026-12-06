@@ -45,3 +45,8 @@ Be careful when executing scripts with root user, as it can cause damage to your
 
 After the script execution, you can see the logs of the script execution you can go to the Executions list of the script
 and see the output of your script execution.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/scripts/script-executions.dark.webp" />
+  <img src="images/scripts/script-executions.light.webp" alt="The execution history of a script" width="1024" height="423" loading="lazy" />
+</picture>

@@ -64,9 +64,19 @@ Installing `pigz` (see above) and the streamed compression also help large dumps
 
 To restore a database backup, navigate to the `Backups` section and find the backup you want to restore and then navigate to its files by selecting the actions dropdown and then `Files`.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-backup-files.dark.webp" />
+  <img src="../images/servers/server-backup-files.light.webp" alt="The files of a backup" width="1024" height="778" loading="lazy" />
+</picture>
+
 In the files section, select the backup file you want to restore and then click on the `Restore` button.
 
 Select the target database and then click on the `Restore` button.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-backups-restore.dark.webp" />
+  <img src="../images/servers/server-backups-restore.light.webp" alt="Restoring a backup file" width="448" height="338" loading="lazy" />
+</picture>
 
 :::tip
 You can restore a database backup to another database.

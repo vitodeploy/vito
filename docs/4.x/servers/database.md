@@ -120,6 +120,11 @@ Creating a database and a user is not enough to use the database, You need to li
 Vito provides a simple interface to link users to databases. You can simply link a user to multiple databases in the
 `Database Users` section.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-database-users-link.dark.webp" />
+  <img src="../images/servers/server-database-users-link.light.webp" alt="Linking a database user to databases" width="512" height="216" loading="lazy" />
+</picture>
+
 ## Sync database users
 
 Sometimes you might need to create a database user manually on the server, or you might have created a user using the

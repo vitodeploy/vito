@@ -12,12 +12,196 @@ export type Shot = {
   steps?: Step[];
   themes?: Theme[];
   settle?: boolean;
-  status: 'draft' | 'approved';
+  mocks?: { url: string; json: unknown }[];
+  status: 'approved' | 'approved';
 };
 
 export type ShotPage = {
   doc: string;
   shots: Shot[];
+};
+
+const ENV = [
+  ['APP_NAME', 'Acme', false],
+  ['APP_ENV', 'production', false],
+  ['APP_KEY', 'base64:c2NyZWVuc2hvdHMtb25seS1rZXktbm90LXJlYWw=', true],
+  ['APP_URL', 'https://acme.example.com', false],
+  ['DB_CONNECTION', 'mysql', false],
+  ['DB_DATABASE', 'acme', false],
+  ['DB_USERNAME', 'acme', false],
+  ['DB_PASSWORD', 'example-password', true],
+  ['QUEUE_CONNECTION', 'redis', false],
+] as const;
+
+const ENV_FIXTURE = {
+  env: ENV.map(([key, value]) => `${key}=${value}`).join('\n'),
+  variables: ENV.map(([key, value, is_secret]) => ({ key, value, is_secret })),
+  can_edit: true,
+};
+
+const PHP_INI = `[PHP]
+engine = On
+short_open_tag = Off
+precision = 14
+output_buffering = 4096
+zlib.output_compression = Off
+implicit_flush = Off
+serialize_precision = -1
+disable_functions =
+expose_php = Off
+max_execution_time = 30
+max_input_time = 60
+memory_limit = 256M
+error_reporting = E_ALL & ~E_DEPRECATED & ~E_STRICT
+display_errors = Off
+log_errors = On
+post_max_size = 64M
+upload_max_filesize = 64M
+max_file_uploads = 20
+
+[Date]
+date.timezone = UTC
+
+[opcache]
+opcache.enable = 1
+opcache.memory_consumption = 128
+opcache.max_accelerated_files = 10000
+`;
+
+const NGINX_CONF = `user vito;
+worker_processes auto;
+pid /run/nginx.pid;
+include /etc/nginx/modules-enabled/*.conf;
+
+events {
+    worker_connections 768;
+}
+
+http {
+    sendfile on;
+    tcp_nopush on;
+    types_hash_max_size 2048;
+    server_tokens off;
+    client_max_body_size 64M;
+
+    include /etc/nginx/mime.types;
+    default_type application/octet-stream;
+
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers on;
+
+    access_log /var/log/nginx/access.log;
+    error_log /var/log/nginx/error.log;
+
+    gzip on;
+
+    include /etc/nginx/conf.d/*.conf;
+    include /etc/nginx/sites-enabled/*;
+}
+`;
+
+const VHOST = `server {
+    listen 80;
+    listen [::]:80;
+    server_name acme.example.com www.acme.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name acme.example.com www.acme.example.com;
+    root /home/vito/acme.example.com/public;
+
+    ssl_certificate /etc/letsencrypt/live/acme.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/acme.example.com/privkey.pem;
+
+    index index.php index.html;
+    charset utf-8;
+
+    location / {
+        try_files $uri $uri/ /index.php?$query_string;
+    }
+
+    location ~ \\.php$ {
+        fastcgi_pass unix:/var/run/php/php8.2-fpm.sock;
+        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
+        include fastcgi_params;
+    }
+
+    location ~ /\\.(?!well-known).* {
+        deny all;
+    }
+}
+`;
+
+const WORKER_LOGS = [
+  '2026-01-15 09:58:02 App\\Jobs\\SendInvoice ........................ RUNNING',
+  '2026-01-15 09:58:02 App\\Jobs\\SendInvoice ........................ 182.40ms DONE',
+  '2026-01-15 09:58:41 App\\Jobs\\SyncInventory ...................... RUNNING',
+  '2026-01-15 09:58:43 App\\Jobs\\SyncInventory ...................... 1.92s DONE',
+  '2026-01-15 09:59:10 App\\Jobs\\GenerateReport ..................... RUNNING',
+  '2026-01-15 09:59:12 App\\Jobs\\GenerateReport ..................... 2.31s DONE',
+  '2026-01-15 09:59:55 App\\Notifications\\OrderShipped ............... RUNNING',
+  '2026-01-15 09:59:55 App\\Notifications\\OrderShipped ............... 96.12ms DONE',
+].join('\n');
+
+const PEER_CONFIG = {
+  config: `[Interface]
+Address = 10.100.0.10/32
+PrivateKey = kHn2pQ7vS4xW9zB1cE6fJ3mL8rT0uY5aD2gI7oK4wM0=
+
+[Peer]
+PublicKey = Zr7fK2mQ9xW4vB1nT6yH3cJ8sL0pD5gA2uE7iO4kR1M=
+AllowedIPs = 10.100.0.0/24
+Endpoint = 203.0.113.10:51820
+PersistentKeepalive = 25
+
+[Peer]
+PublicKey = Qa3wE8rT1yU6iO9pA4sD7fG2hJ5kL0zX3cV8bN1mQ4w=
+AllowedIPs = 10.100.0.2/32
+Endpoint = 203.0.113.11:51820
+PersistentKeepalive = 25
+`,
+  private_key: 'kHn2pQ7vS4xW9zB1cE6fJ3mL8rT0uY5aD2gI7oK4wM0=',
+};
+
+const STATS_DAYS = Array.from({ length: 15 }, (_, i) => {
+  const visitors = 820 + ((i * 137) % 310) + (i % 7 === 5 || i % 7 === 6 ? -240 : 0);
+  return { date: `2026-01-${String(i + 1).padStart(2, '0')}`, visitors, hits: visitors * 7 + ((i * 53) % 400), bandwidth: visitors * 2_400_000 };
+});
+const STATS_TOTALS = STATS_DAYS.reduce((t, d) => ({ visitors: t.visitors + d.visitors, hits: t.hits + d.hits, bandwidth: t.bandwidth + d.bandwidth }), { visitors: 0, hits: 0, bandwidth: 0 });
+const STATS_ROWS = (names: string[], top: number) =>
+  names.map((name, i) => {
+    const hits = Math.round(top / (i + 1.3));
+    return { name, hits, visitors: Math.round(hits / 3.2), bandwidth: hits * 48_000 };
+  });
+
+const STATS_FIXTURE = {
+  months: ['2025-11', '2025-12', '2026-01'],
+  month: '2026-01',
+  summary: [
+    { month: '2025-11', visitors: 24_310, hits: 171_920, bandwidth: 58_400_000_000 },
+    { month: '2025-12', visitors: 27_845, hits: 196_430, bandwidth: 66_900_000_000 },
+    { month: '2026-01', ...STATS_TOTALS },
+  ],
+  detail: {
+    generated_at: '2026-01-15T09:30:00Z',
+    totals: STATS_TOTALS,
+    daily: STATS_DAYS,
+    top_pages: STATS_ROWS(['/', '/pricing', '/docs', '/blog', '/login', '/products/widgets', '/contact', '/about'], 31_000),
+    referrers: STATS_ROWS(['https://www.google.com/', 'https://news.example.org/', 'https://github.com/', 'https://www.bing.com/', 'https://duckduckgo.com/'], 9_400),
+    status_codes: [
+      { name: '200 OK', hits: 98_420 },
+      { name: '304 Not Modified', hits: 8_310 },
+      { name: '301 Moved Permanently', hits: 2_140 },
+      { name: '404 Not Found', hits: 612 },
+      { name: '500 Internal Server Error', hits: 18 },
+    ],
+    not_found: STATS_ROWS(['/wp-login.php', '/.env', '/old-page', '/favicon.png'], 260),
+  },
+  status: { last_success_at: '2026-01-15T09:30:00Z', last_run_finished_at: '2026-01-15T09:30:00Z', exit_code: 0, error: null },
 };
 
 export const pages: ShotPage[] = [
@@ -65,6 +249,25 @@ export const pages: ShotPage[] = [
         crop: { selector: 'main .container' },
         status: 'approved',
       },
+      {
+        id: 'site-deployment-script',
+        route: '/servers/1/sites/1',
+        alt: 'Editing the deployment script of a site',
+        crop: { selector: '[role="dialog"]' },
+        viewport: { width: 1440, height: 1100 },
+        steps: [{ click: 'main button:right-of(:text("Deploy")) >> nth=0' }, { click: 'role=menuitem[name="Deployment Script"]' }, { waitFor: '[role="dialog"]' }, { waitFor: '.monaco-editor .view-lines' }],
+        status: 'approved',
+      },
+      {
+        id: 'site-env',
+        route: '/servers/1/sites/1',
+        alt: 'Editing the environment variables of a site',
+        crop: { selector: '[role="dialog"]' },
+        viewport: { width: 1440, height: 1100 },
+        steps: [{ click: 'main button:right-of(:text("Deploy")) >> nth=0' }, { click: 'role=menuitem[name="Update .env"]' }, { waitFor: '[role="dialog"]' }, { click: '[role="dialog"] h2' }],
+        mocks: [{ url: '**/sites/1/env?*', json: ENV_FIXTURE }],
+        status: 'approved',
+      },
     ],
   },
   {
@@ -84,6 +287,22 @@ export const pages: ShotPage[] = [
         crop: { selector: '[role="dialog"]' },
         viewport: { width: 1440, height: 600 },
         steps: [{ click: 'main >> role=button[name="Create"s]' }, { waitFor: '[role="dialog"]' }],
+        status: 'approved',
+      },
+      {
+        id: 'server-backup-files',
+        route: '/servers/1/backups/1/files',
+        alt: 'The files of a backup',
+        crop: { selector: 'main .container' },
+        status: 'approved',
+      },
+      {
+        id: 'server-backups-restore',
+        route: '/servers/1/backups/1/files',
+        alt: 'Restoring a backup file',
+        crop: { selector: '[role="dialog"]' },
+        viewport: { width: 1440, height: 800 },
+        steps: [{ click: 'main tbody tr:first-child td:last-child button' }, { click: 'role=menuitem[name="Restore"]' }, { waitFor: '[role="dialog"]' }],
         status: 'approved',
       },
     ],
@@ -144,6 +363,15 @@ export const pages: ShotPage[] = [
         steps: [{ click: 'main >> role=button[name="Create"s]' }, { waitFor: '[role="dialog"]' }],
         status: 'approved',
       },
+      {
+        id: 'server-database-users-link',
+        route: '/servers/1/database/users',
+        alt: 'Linking a database user to databases',
+        crop: { selector: '[role="dialog"]' },
+        viewport: { width: 1440, height: 800 },
+        steps: [{ click: 'main tbody tr:first-child td:last-child button' }, { click: 'role=menuitem[name="Link"]' }, { waitFor: '[role="dialog"]' }],
+        status: 'approved',
+      },
     ],
   },
   {
@@ -190,6 +418,15 @@ export const pages: ShotPage[] = [
         settle: true,
         status: 'approved',
       },
+      {
+        id: 'server-monitoring-retention',
+        route: '/servers/1/monitoring',
+        alt: 'Setting how long monitoring data is kept',
+        crop: { selector: '[role="dialog"]' },
+        viewport: { width: 1440, height: 700 },
+        steps: [{ click: 'main button:has-text("Open menu") >> nth=-1' }, { click: 'role=menuitem[name="Data retention"]' }, { waitFor: '[role="dialog"]' }],
+        status: 'approved',
+      },
     ],
   },
   {
@@ -232,6 +469,25 @@ export const pages: ShotPage[] = [
         steps: [{ click: 'main >> role=button[name="Install"s]' }, { waitFor: '[role="dialog"]' }],
         status: 'approved',
       },
+      {
+        id: 'server-php-extensions',
+        route: '/servers/1/php',
+        alt: 'Installing a PHP extension',
+        crop: { selector: '[role="dialog"]' },
+        viewport: { width: 1440, height: 700 },
+        steps: [{ click: 'main tbody tr:first-child td:last-child button' }, { click: 'role=menuitem[name="Extensions"]' }, { waitFor: '[role="dialog"]' }],
+        status: 'approved',
+      },
+      {
+        id: 'server-php-ini',
+        route: '/servers/1/php',
+        alt: 'Editing the php.ini of a PHP version',
+        crop: { selector: '[role="dialog"]' },
+        viewport: { width: 1440, height: 1000 },
+        steps: [{ click: 'main tbody tr:first-child td:last-child button' }, { click: 'role=menuitem[name="Edit fpm ini"]' }, { waitFor: '[role="dialog"]' }, { waitFor: '.monaco-editor .view-lines' }],
+        mocks: [{ url: '**/php/*/ini*', json: { ini: PHP_INI } }],
+        status: 'approved',
+      },
     ],
   },
   {
@@ -263,6 +519,16 @@ export const pages: ShotPage[] = [
         crop: { selector: '[role="dialog"]' },
         viewport: { width: 1440, height: 1100 },
         steps: [{ click: 'main >> role=button[name="Install"s]' }, { waitFor: '[role="dialog"]' }],
+        status: 'approved',
+      },
+      {
+        id: 'server-services-config',
+        route: '/servers/1/services',
+        alt: 'Editing the nginx configuration',
+        crop: { selector: '[role="dialog"]' },
+        viewport: { width: 1440, height: 1000 },
+        steps: [{ click: 'main tbody tr:has-text("nginx") td:last-child button' }, { click: 'role=menuitem[name="Edit nginx.conf"]' }, { waitFor: '[role="dialog"]' }, { waitFor: '.monaco-editor .view-lines' }],
+        mocks: [{ url: '**/services/*/config*', json: { content: NGINX_CONF } }],
         status: 'approved',
       },
     ],
@@ -338,6 +604,26 @@ export const pages: ShotPage[] = [
         crop: { selector: '[role="dialog"]' },
         viewport: { width: 1440, height: 1100 },
         steps: [{ click: 'main >> role=button[name="Create"s]' }, { waitFor: '[role="dialog"]' }],
+        status: 'approved',
+      },
+      {
+        id: 'server-workers-env',
+        route: '/servers/1/workers',
+        alt: 'Environment variables of a worker',
+        crop: { selector: '[role="dialog"]' },
+        viewport: { width: 1440, height: 800 },
+        steps: [{ click: 'main tbody tr:first-child td:last-child button' }, { click: 'role=menuitem[name="Environment"]' }, { waitFor: '[role="dialog"]' }],
+        mocks: [{ url: '**/workers/*/env', json: { variables: ENV_FIXTURE.variables.slice(0, 4) } }],
+        status: 'approved',
+      },
+      {
+        id: 'server-workers-logs',
+        route: '/servers/1/workers',
+        alt: 'The logs of a worker',
+        crop: { selector: '[role="dialog"]' },
+        viewport: { width: 1440, height: 900 },
+        steps: [{ click: 'main tbody tr:first-child td:last-child button' }, { click: 'role=menuitem[name="Logs"]' }, { waitFor: '[role="dialog"]' }],
+        mocks: [{ url: '**/workers/*/logs', json: { logs: WORKER_LOGS } }],
         status: 'approved',
       },
     ],
@@ -434,6 +720,43 @@ export const pages: ShotPage[] = [
         route: '/servers/1/sites/1/settings',
         alt: 'Site settings',
         crop: { selector: 'main .container' },
+        status: 'approved',
+      },
+      {
+        id: 'site-php-settings',
+        route: '/servers/1/sites/1/settings',
+        alt: 'Configuring the PHP settings of a site',
+        crop: { selector: '[role="dialog"]' },
+        viewport: { width: 1440, height: 1100 },
+        steps: [{ click: 'role=button[name="Configure PHP settings"]' }, { waitFor: '[role="dialog"]' }],
+        status: 'approved',
+      },
+      {
+        id: 'site-vhost',
+        route: '/servers/1/sites/1/settings',
+        alt: 'The generated vhost of a site',
+        crop: { selector: '[role="dialog"]' },
+        viewport: { width: 1440, height: 1100 },
+        steps: [{ click: 'role=button[name="View VHost"]' }, { waitFor: '[role="dialog"]' }, { waitFor: '.monaco-editor .view-lines' }],
+        mocks: [{ url: '**/settings/vhost', json: { vhost: VHOST } }],
+        status: 'approved',
+      },
+      {
+        id: 'site-vhost-template',
+        route: '/servers/1/sites/1/settings',
+        alt: 'Editing the webserver template of a site',
+        crop: { selector: '[role="dialog"]' },
+        viewport: { width: 1440, height: 1100 },
+        steps: [{ click: 'role=button[name="Edit Template"]' }, { waitFor: '[role="dialog"]' }, { waitFor: '.monaco-editor .view-lines' }],
+        mocks: [{ url: '**/settings/vhost-template', json: { template: VHOST } }],
+        status: 'approved',
+      },
+      {
+        id: 'site-stats',
+        route: '/servers/1/sites/1/stats',
+        alt: 'Site statistics from GoAccess',
+        crop: { selector: 'main .container' },
+        mocks: [{ url: '**/stats/json*', json: STATS_FIXTURE }],
         status: 'approved',
       },
     ],
@@ -694,6 +1017,22 @@ export const pages: ShotPage[] = [
         steps: [{ click: 'main >> role=button[name="Add Domain"s]' }, { waitFor: '[role="dialog"]' }],
         status: 'approved',
       },
+      {
+        id: 'domain-records',
+        route: '/domains/1',
+        alt: 'The DNS records of a domain',
+        crop: { selector: 'main .container' },
+        status: 'approved',
+      },
+      {
+        id: 'domain-records-create',
+        route: '/domains/1',
+        alt: 'Adding a DNS record',
+        crop: { selector: '[role="dialog"]' },
+        viewport: { width: 1440, height: 900 },
+        steps: [{ click: 'role=button[name="Add Record"]' }, { waitFor: '[role="dialog"]' }],
+        status: 'approved',
+      },
     ],
   },
   {
@@ -713,6 +1052,13 @@ export const pages: ShotPage[] = [
         crop: { selector: '[role="dialog"]' },
         viewport: { width: 1440, height: 810 },
         steps: [{ click: 'main >> role=button[name="Create"s]' }, { waitFor: '[role="dialog"]' }, { waitFor: '.monaco-editor .view-lines' }],
+        status: 'approved',
+      },
+      {
+        id: 'script-executions',
+        route: '/scripts/1',
+        alt: 'The execution history of a script',
+        crop: { selector: 'main .container' },
         status: 'approved',
       },
     ],
@@ -736,6 +1082,33 @@ export const pages: ShotPage[] = [
         steps: [{ click: 'main >> role=button[name="Create"s]' }, { waitFor: '[role="dialog"]' }],
         status: 'approved',
       },
+      {
+        id: 'workflow-builder',
+        route: '/workflows/1',
+        alt: 'The workflow builder',
+        crop: { selector: '.react-flow' },
+        viewport: { width: 1440, height: 760 },
+        steps: [{ click: 'role=button[name="Zoom Out"]' }, { click: 'role=button[name="Zoom Out"]' }],
+        status: 'approved',
+      },
+      {
+        id: 'workflow-action-edit',
+        route: '/workflows/1',
+        alt: 'Editing an action in a workflow',
+        crop: { selector: '[role="dialog"]' },
+        viewport: { width: 1440, height: 640 },
+        steps: [{ click: '.react-flow__node:has-text("Clear cache")' }, { click: 'role=button[name="Edit"]' }, { waitFor: '[role="dialog"]' }, { click: '[role="dialog"] h2' }],
+        status: 'approved',
+      },
+      {
+        id: 'workflow-run',
+        route: '/workflows/1',
+        alt: 'Running a workflow',
+        crop: { selector: '[role="dialog"]' },
+        viewport: { width: 1440, height: 1000 },
+        steps: [{ click: 'role=button[name="Run"]' }, { waitFor: '[role="dialog"]' }],
+        status: 'approved',
+      },
     ],
   },
   {
@@ -755,6 +1128,20 @@ export const pages: ShotPage[] = [
         crop: { selector: '[role="dialog"]' },
         viewport: { width: 1440, height: 1100 },
         steps: [{ click: 'main >> role=button[name="Create"s]' }, { waitFor: '[role="dialog"]' }],
+        status: 'approved',
+      },
+      {
+        id: 'network-overview',
+        route: '/networks/1',
+        alt: 'The overview of a network',
+        crop: { selector: 'main .container' },
+        status: 'approved',
+      },
+      {
+        id: 'network-settings',
+        route: '/networks/1/settings',
+        alt: 'The settings of a network',
+        crop: { selector: 'main .container' },
         status: 'approved',
       },
     ],
@@ -833,6 +1220,16 @@ export const pages: ShotPage[] = [
         steps: [{ click: 'main >> role=button[name="Add peer"s]' }, { waitFor: '[role="dialog"]' }],
         status: 'approved',
       },
+      {
+        id: 'network-peer-config',
+        route: '/networks/1/peers',
+        alt: 'The WireGuard configuration of a peer',
+        crop: { selector: '[role="dialog"]' },
+        viewport: { width: 1440, height: 1100 },
+        steps: [{ click: 'main tbody tr:first-child td:last-child button' }, { click: 'role=menuitem[name="Show config"]' }, { waitFor: '[role="dialog"]' }],
+        mocks: [{ url: '**/peers/*/config', json: PEER_CONFIG }],
+        status: 'approved',
+      },
     ],
   },
   {
@@ -867,6 +1264,15 @@ export const pages: ShotPage[] = [
         viewport: { width: 1440, height: 560 },
         status: 'approved',
       },
+      {
+        id: 'application-add-component',
+        route: '/applications/1/environments/1',
+        alt: 'Adding an app component',
+        crop: { selector: '[role="dialog"]' },
+        viewport: { width: 1440, height: 1100 },
+        steps: [{ click: 'main button:has-text("Create")' }, { click: 'role=menuitem[name="App"]' }, { waitFor: '[role="dialog"]' }],
+        status: 'approved',
+      },
     ],
   },
   {
@@ -893,6 +1299,48 @@ export const pages: ShotPage[] = [
         crop: { selector: '[data-slot="sheet-content"]' },
         viewport: { width: 1440, height: 495 },
         steps: [{ waitFor: '[data-slot="sheet-content"]' }],
+        status: 'approved',
+      },
+    ],
+  },
+  {
+    doc: 'applications/resources',
+    shots: [
+      {
+        id: 'application-attach-database',
+        route: '/applications/1/environments/1',
+        alt: 'Adding a database to an environment',
+        crop: { selector: '[role="dialog"]' },
+        viewport: { width: 1440, height: 1100 },
+        steps: [{ click: 'main button:has-text("Create")' }, { click: 'role=menuitem[name="Database"]' }, { waitFor: '[role="dialog"]' }],
+        status: 'approved',
+      },
+    ],
+  },
+  {
+    doc: 'applications/domains',
+    shots: [
+      {
+        id: 'application-component-domain',
+        route: '/applications/1/environments/1',
+        alt: 'Adding a domain to a component',
+        crop: { selector: '[role="dialog"]' },
+        viewport: { width: 1440, height: 1100 },
+        steps: [{ click: 'role=button[name=/^web, /]' }, { click: 'role=tab[name="Domains"]' }, { click: 'role=button[name="Add domain"]' }, { waitFor: '[role="dialog"]' }],
+        status: 'approved',
+      },
+    ],
+  },
+  {
+    doc: 'admin/export-import',
+    shots: [
+      {
+        id: 'admin-import',
+        route: '/admin/vito',
+        alt: 'Importing a Vito backup',
+        crop: { selector: '[role="dialog"]' },
+        viewport: { width: 1440, height: 700 },
+        steps: [{ click: 'role=button[name="Import"]' }, { waitFor: '[role="dialog"]' }],
         status: 'approved',
       },
     ],

@@ -77,6 +77,10 @@ for (const docPage of pages) {
           [theme, NO_MOTION],
         );
 
+        for (const mock of shot.mocks ?? []) {
+          await page.route(mock.url, (route) => route.fulfill({ json: mock.json }));
+        }
+
         await page.goto('/login');
         await page.locator('#email').fill('demo@vitodeploy.com');
         await page.locator('#password').fill('password');

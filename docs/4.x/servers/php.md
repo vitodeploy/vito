@@ -51,6 +51,11 @@ Vito supports some of the PHP extensions and enables you to install them.
 To install a new PHP extension you can go to the `PHP` page and for each PHP version you can click on the `Actions`
 dropdown and Install a new extension.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-php-extensions.dark.webp" />
+  <img src="../images/servers/server-php-extensions.light.webp" alt="Installing a PHP extension" width="512" height="212" loading="lazy" />
+</picture>
+
 Available extensions to install:
 
 - imagick
@@ -74,6 +79,11 @@ the default cli version in the `PHP` page.
 
 Vito enables you to edit the `php.ini` file of each PHP version. You can edit both the `php.ini` file of the CLI and the
 FPM.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-php-ini.dark.webp" />
+  <img src="../images/servers/server-php-ini.light.webp" alt="Editing the php.ini of a PHP version" width="1024" height="1000" loading="lazy" />
+</picture>
 
 ## FPM service
 

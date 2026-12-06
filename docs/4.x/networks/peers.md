@@ -29,6 +29,11 @@ You have two options for keys:
 
 Use **Show config** to display the WireGuard configuration for a peer. Drop it into the WireGuard client on the device.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/networks/network-peer-config.dark.webp" />
+  <img src="../images/networks/network-peer-config.light.webp" alt="The WireGuard configuration of a peer" width="576" height="584" loading="lazy" />
+</picture>
+
 For peers where you supplied your own public key, Vito cannot know the private key, so the configuration contains `REPLACE_WITH_YOUR_PRIVATE_KEY` on the `PrivateKey` line. Substitute the key that stays on the device.
 
 :::warning

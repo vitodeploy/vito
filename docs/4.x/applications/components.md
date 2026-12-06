@@ -7,6 +7,11 @@ A component places an [environment](concepts.md) on a server in the same project
 Choose a ready server, Linux user and capabilities. Required server services must already be installed. Installation prepares component directories, per-component runtime tooling where supported, and repository access. GitHub App sources use installation tokens; SSH-key sources use a component-owned deploy key.
 
 <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/applications/application-add-component.dark.webp" />
+  <img src="../images/applications/application-add-component.light.webp" alt="Adding an app component" width="576" height="284" loading="lazy" />
+</picture>
+
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/applications/application-environment.dark.webp" />
   <img src="../images/applications/application-environment.light.webp" alt="An application environment" width="1392" height="624" loading="lazy" />
 </picture>

@@ -81,6 +81,11 @@ You can change the branch of your cloned repository
 
 This is a script which will be executed on your application server and in the site's path each time you press the `Deploy` button.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/sites/site-deployment-script.dark.webp" />
+  <img src="../images/sites/site-deployment-script.light.webp" alt="Editing the deployment script of a site" width="1024" height="1100" loading="lazy" />
+</picture>
+
 :::info
 Your website's path is `/home/vito/YOUR-DOMAIN`
 :::
@@ -134,6 +139,11 @@ echo "✅ Deployment completed successfully!"
 You can update `.env` file of your application using `Update .env` button.
 
 By default, Vito will read the `.env` file from your site's root directory. However, you can change the path to the `.env` file when updating it via Vito.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/sites/site-env.dark.webp" />
+  <img src="../images/sites/site-env.light.webp" alt="Editing the environment variables of a site" width="896" height="1100" loading="lazy" />
+</picture>
 
 ## Deploy
 

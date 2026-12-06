@@ -1,6 +1,9 @@
 <?php
 
 use App\Providers\AppServiceProvider;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+
+uses(RefreshDatabase::class);
 
 test('freezes time in the screenshots environment', function () {
     app()['env'] = 'screenshots';

@@ -70,3 +70,9 @@ VitoAgent sends information to Vito instance once per minute.
 In the `Metrics` page you can modify the data retention time (in days) so Vito will delete older data
 to keep your Vito's database faster. The default is **7 days**. Vito prunes metrics older than the
 retention window automatically once a day.
+
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-monitoring-retention.dark.webp" />
+  <img src="../images/servers/server-monitoring-retention.light.webp" alt="Setting how long monitoring data is kept" width="448" height="212" loading="lazy" />
+</picture>
