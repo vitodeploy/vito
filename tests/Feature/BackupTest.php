@@ -750,6 +750,39 @@ test('backup run captures database engine and version', function () {
     ]);
 });
 
+test('file backup to local storage quotes paths with special characters', function () {
+    Http::fake();
+    SSH::fake();
+
+    $path = '/home/vito/it\'s & $(x)';
+
+    $storage = StorageProvider::factory()->create([
+        'user_id' => $this->user->id,
+        'provider' => Local::id(),
+        'credentials' => ['path' => '/home/vito/backups'],
+    ]);
+
+    $backup = Backup::factory()->create([
+        'type' => BackupType::FILE,
+        'server_id' => $this->server->id,
+        'storage_id' => $storage->id,
+        'path' => $path,
+    ]);
+
+    $backupFile = app(RunBackup::class)->run($backup);
+    $remotePath = $backupFile->path();
+
+    SSH::assertExecutedContains('test -e '.escapeshellarg($path));
+    SSH::assertExecutedContains('basename '.escapeshellarg($path));
+    SSH::assertExecutedContains('mkdir -p '.escapeshellarg(dirname($remotePath)));
+    SSH::assertExecutedContains('cp '.escapeshellarg($backupFile->tempPath()).' '.escapeshellarg($remotePath));
+
+    $backupFile->deleteFile();
+
+    SSH::assertExecutedContains('rm -rf '.escapeshellarg($remotePath));
+    SSH::assertNotExecutedContains('&amp;');
+});
+
 test('backup run succeeds with null version when version query yields nothing', function () {
     Http::fake();
     SSH::fake();

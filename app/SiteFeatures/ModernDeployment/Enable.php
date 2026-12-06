@@ -7,7 +7,9 @@ use App\DTOs\DynamicForm;
 use App\Exceptions\SSHError;
 use App\Helpers\SSH;
 use App\SiteFeatures\Action;
+use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Validator;
 
 class Enable extends Action
@@ -62,7 +64,7 @@ class Enable extends Action
 
         $this->ssh = $this->site->server->ssh($this->site->user);
 
-        $sharedResources = explode(',', trim($request->input('shared_resources')));
+        $sharedResources = self::sharedResources(explode(',', (string) $request->input('shared_resources')));
 
         $this->ssh->exec(view('ssh.modern-deployment.enable', [
             'site' => $this->site,
@@ -85,10 +87,67 @@ class Enable extends Action
         $request->session()->flash('success', 'Modern deployment enabled!');
     }
 
+    /**
+     * @param  array<int, mixed>  $resources
+     * @return array<int, string>
+     */
+    public static function sharedResources(array $resources): array
+    {
+        return self::normalizeSharedResources($resources)
+            ->reject(fn (string $resource): bool => self::isUnsafeSharedResource($resource))
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  array<int, mixed>  $resources
+     */
+    public static function hasUnsafeSharedResources(array $resources): bool
+    {
+        return self::normalizeSharedResources($resources)
+            ->contains(fn (string $resource): bool => self::isUnsafeSharedResource($resource));
+    }
+
+    public static function validateSharedResources(string $attribute, mixed $value, Closure $fail): void
+    {
+        $values = explode(',', (string) $value);
+
+        $rootEntries = collect($values)->contains(fn (string $value): bool => trim($value) !== '' && self::normalizeSharedResources([$value])->isEmpty());
+
+        if ($rootEntries || self::hasUnsafeSharedResources($values)) {
+            $fail(__('Shared resources must be relative paths inside the site.'));
+
+            return;
+        }
+
+        $resources = collect(self::sharedResources($values));
+
+        if ($resources->contains(fn (string $resource): bool => $resources->contains(fn (string $other): bool => str_starts_with($resource, $other.'/')))) {
+            $fail(__('Shared resources cannot be nested inside each other.'));
+        }
+    }
+
+    /**
+     * @param  array<int, mixed>  $resources
+     * @return Collection<int, non-empty-string>
+     */
+    private static function normalizeSharedResources(array $resources): Collection
+    {
+        return collect($resources)
+            ->map(fn (mixed $resource): string => trim((string) $resource))
+            ->map(fn (string $resource): string => (str_starts_with($resource, '/') ? '/' : '').implode('/', array_diff(array_map(trim(...), explode('/', $resource)), ['', '.'])))
+            ->reject(fn (string $resource): bool => $resource === '');
+    }
+
+    private static function isUnsafeSharedResource(string $resource): bool
+    {
+        return str_starts_with($resource, '/') || in_array('..', explode('/', $resource), true);
+    }
+
     private function validate(Request $request): void
     {
         Validator::make($request->all(), [
-            'shared_resources' => ['string', 'nullable'],
+            'shared_resources' => ['bail', 'string', 'nullable', self::validateSharedResources(...)],
             'history' => ['required', 'integer', 'min:1'],
         ])->validate();
     }

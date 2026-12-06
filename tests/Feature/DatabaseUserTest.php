@@ -132,13 +132,16 @@ test('update database user password', function () {
     expect($databaseUser->password)->toEqual('new_password');
 });
 
-test('mysql database user passwords with special characters reach the server unchanged', function () {
+test('mysql family database user passwords with special characters reach the server unchanged', function (string $engine) {
     $this->actingAs($this->user);
+
+    $this->server->services()->where('type', Mysql::type())->update(['name' => $engine]);
+    $this->server->refresh();
 
     SSH::fake();
 
     $password = <<<'TXT'
-    pä&b<c>"d'e$f`g\h
+    pä&b<c>"d'e$f`g\h!i@j#k%l m
     TXT;
 
     $this->post(route('database-users.store', ['server' => $this->server]), [
@@ -147,9 +150,9 @@ test('mysql database user passwords with special characters reach the server unc
     ])->assertSessionDoesntHaveErrors();
 
     $sql = <<<'SQL'
-    CREATE USER IF NOT EXISTS 'user'@'localhost' IDENTIFIED BY 'pä&b<c>\"d\'e$f`g\\h';
+    CREATE USER IF NOT EXISTS 'user'@'localhost' IDENTIFIED BY 'pä&b<c>\"d\'e$f`g\\h!i@j#k%l m';
     SQL;
-    SSH::assertExecutedContains('echo '.base64_encode($sql).' | base64 -d | sudo mysql;');
+    SSH::assertExecutedContains('echo '.base64_encode($sql).' | base64 -d | sudo '.$engine.';');
 
     $this->put(route('database-users.update', [
         'server' => $this->server,
@@ -160,10 +163,10 @@ test('mysql database user passwords with special characters reach the server unc
     ])->assertSessionDoesntHaveErrors();
 
     $sql = <<<'SQL'
-    ALTER USER 'user'@'localhost' IDENTIFIED BY 'pä&b<c>\"d\'e$f`g\\h2';
+    ALTER USER 'user'@'localhost' IDENTIFIED BY 'pä&b<c>\"d\'e$f`g\\h!i@j#k%l m2';
     SQL;
-    SSH::assertExecutedContains('echo '.base64_encode($sql).' | base64 -d | sudo mysql;');
-});
+    SSH::assertExecutedContains('echo '.base64_encode($sql).' | base64 -d | sudo '.$engine.';');
+})->with(['mysql', 'mariadb']);
 
 test('database user passwords with control characters are rejected', function (string $password) {
     $this->actingAs($this->user);
@@ -199,7 +202,7 @@ test('postgresql database user passwords with special characters reach the serve
     SSH::fake();
 
     $password = <<<'TXT'
-    pä&b<c>"d'e$f`g\h
+    pä&b<c>"d'e$f`g\h!i@j#k%l m
     TXT;
 
     $this->post(route('database-users.store', ['server' => $this->server]), [
@@ -208,7 +211,7 @@ test('postgresql database user passwords with special characters reach the serve
     ])->assertSessionDoesntHaveErrors();
 
     $sql = <<<'SQL'
-    CREATE ROLE "user" WITH LOGIN PASSWORD E'pä&b<c>"d''e$f`g\\h';
+    CREATE ROLE "user" WITH LOGIN PASSWORD E'pä&b<c>"d''e$f`g\\h!i@j#k%l m';
 
     SQL;
     SSH::assertExecutedContains('echo '.base64_encode($sql).' | base64 -d | sudo -u postgres psql');
@@ -222,7 +225,7 @@ test('postgresql database user passwords with special characters reach the serve
     ])->assertSessionDoesntHaveErrors();
 
     $sql = <<<'SQL'
-    ALTER ROLE "user" WITH PASSWORD E'pä&b<c>"d''e$f`g\\h2';
+    ALTER ROLE "user" WITH PASSWORD E'pä&b<c>"d''e$f`g\\h!i@j#k%l m2';
 
     SQL;
     SSH::assertExecutedContains('echo '.base64_encode($sql).' | base64 -d | sudo -u postgres psql');
