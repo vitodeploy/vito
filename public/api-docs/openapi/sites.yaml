@@ -649,6 +649,10 @@ paths:
                   type: boolean
                   description: Whether to restart workers after deployment
                   example: false
+                reload_php_fpm:
+                  type: boolean
+                  description: Modern deployment only. Whether to gracefully reload the site's PHP-FPM after the release is activated or rolled back. Defaults to true; omit it to keep the current value.
+                  example: true
             example:
               script: "#!/bin/bash\necho 'Deploying...'"
       responses:

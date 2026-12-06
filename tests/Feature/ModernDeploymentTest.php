@@ -38,7 +38,7 @@ test('enable modern deployment', function () {
     expect($this->site->type_data['modern_deployment_shared_resources'])->toEqual(['.env']);
 });
 
-test('enabling modern deployment inherits restart workers flag into pre flight', function () {
+test('enabling modern deployment inherits restart workers and php fpm reload flags into pre flight', function () {
     SSH::fake();
 
     Http::fake([
@@ -49,7 +49,7 @@ test('enabling modern deployment inherits restart workers flag into pre flight',
         'type' => Laravel::id(),
     ]);
     $this->site->ensureDeploymentScriptsExist();
-    $this->site->deploymentScript->update(['configs' => ['restart_workers' => true]]);
+    $this->site->deploymentScript->update(['configs' => ['restart_workers' => true, 'reload_php_fpm' => false]]);
 
     $this->actingAs($this->user)
         ->post(route('site-features.action', [
@@ -69,6 +69,7 @@ test('enabling modern deployment inherits restart workers flag into pre flight',
     expect($this->site->preFlightScript->shouldRestartWorkers())->toBeTrue();
     expect($this->site->deploymentScriptFor(true)->shouldRestartWorkers())->toBeTrue();
     expect($this->site->deploymentScriptFor(false)->shouldRestartWorkers())->toBeTrue();
+    expect($this->site->preFlightScript->shouldReloadPhpFpm())->toBeFalse();
 });
 
 test('disable modern deployment', function () {
