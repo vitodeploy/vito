@@ -95,19 +95,31 @@ class Enable extends Action
     {
         return self::normalizeSharedResources($resources)
             ->reject(fn (string $resource): bool => self::isUnsafeSharedResource($resource))
+            ->map(fn (string $resource): string => rtrim($resource, '/'))
             ->values()
             ->all();
     }
 
+    /**
+     * @param  array<int, mixed>  $resources
+     */
+    public static function hasUnsafeSharedResources(array $resources): bool
+    {
+        return self::normalizeSharedResources($resources)
+            ->contains(fn (string $resource): bool => self::isUnsafeSharedResource($resource));
+    }
+
     public static function validateSharedResources(string $attribute, mixed $value, Closure $fail): void
     {
-        $resources = self::normalizeSharedResources(explode(',', (string) $value));
+        $values = explode(',', (string) $value);
 
-        if ($resources->contains(fn (string $resource): bool => self::isUnsafeSharedResource($resource))) {
+        if (self::hasUnsafeSharedResources($values)) {
             $fail(__('Shared resources must be relative paths inside the site.'));
 
             return;
         }
+
+        $resources = collect(self::sharedResources($values));
 
         if ($resources->contains(fn (string $resource): bool => $resources->contains(fn (string $other): bool => str_starts_with($resource, $other.'/')))) {
             $fail(__('Shared resources cannot be nested inside each other.'));
@@ -121,7 +133,7 @@ class Enable extends Action
     private static function normalizeSharedResources(array $resources): Collection
     {
         return collect($resources)
-            ->map(fn (mixed $resource): string => rtrim(trim((string) $resource), '/'))
+            ->map(fn (mixed $resource): string => trim((string) $resource))
             ->reject(fn (string $resource): bool => $resource === '');
     }
 
@@ -133,7 +145,7 @@ class Enable extends Action
     private function validate(Request $request): void
     {
         Validator::make($request->all(), [
-            'shared_resources' => ['string', 'nullable', self::validateSharedResources(...)],
+            'shared_resources' => ['bail', 'string', 'nullable', self::validateSharedResources(...)],
             'history' => ['required', 'integer', 'min:1'],
         ])->validate();
     }

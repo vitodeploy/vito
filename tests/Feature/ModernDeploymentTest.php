@@ -41,7 +41,7 @@ test('enable modern deployment', function () {
     SSH::assertNotExecutedContains('&#039;');
 });
 
-test('modern deployment rejects unsafe shared resources', function (string $action, string $resources) {
+test('modern deployment rejects unsafe shared resources', function (string $action, string|array $resources) {
     SSH::fake();
 
     $this->site->update([
@@ -66,7 +66,34 @@ test('modern deployment rejects unsafe shared resources', function (string $acti
     'parent directory' => ['.env,../other-site'],
     'absolute path' => ['/etc'],
     'nested' => ['storage/logs,storage'],
+    'root' => ['.env,/'],
+    'array' => [['storage']],
 ]);
+
+test('disable modern deployment refuses unsafe stored shared resources', function () {
+    SSH::fake();
+
+    $this->site->update([
+        'type' => Laravel::id(),
+        'type_data' => [
+            'modern_deployment' => true,
+            'modern_deployment_history' => 10,
+            'modern_deployment_shared_resources' => ['.env', 'storage/../storage'],
+        ],
+    ]);
+
+    $this->actingAs($this->user)
+        ->post(route('site-features.action', [
+            'server' => $this->server,
+            'site' => $this->site,
+            'feature' => 'modern-deployment',
+            'action' => 'disable',
+        ]))
+        ->assertSessionHasErrors('shared_resources');
+
+    SSH::assertNotExecutedContains('LAST_RELEASE_PATH');
+    expect($this->site->fresh()->type_data['modern_deployment'])->toBeTrue();
+});
 
 test('modern deployment strips trailing slashes from shared resources', function () {
     expect(Enable::sharedResources([' storage/ ', '.env', '', '../x', '/etc']))->toBe(['storage', '.env']);

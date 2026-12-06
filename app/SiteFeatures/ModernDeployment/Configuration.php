@@ -58,7 +58,7 @@ class Configuration extends Action
     private function validate(Request $request): void
     {
         Validator::make($request->all(), [
-            'shared_resources' => ['string', 'nullable', Enable::validateSharedResources(...)],
+            'shared_resources' => ['bail', 'string', 'nullable', Enable::validateSharedResources(...)],
             'history' => ['required', 'integer', 'min:1'],
         ])->validate();
     }
