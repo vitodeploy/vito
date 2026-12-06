@@ -32,7 +32,15 @@ const columns: ColumnDef<ProjectUser>[] = [
     enableColumnFilter: false,
     enableSorting: false,
     cell: ({ row }) => {
-      return <Badge variant="outline">{row.original.type === 'user' ? 'registered' : 'invited'}</Badge>;
+      if (row.original.type === 'user') {
+        return <Badge variant="outline">registered</Badge>;
+      }
+
+      if (row.original.has_account === false) {
+        return <Badge variant="warning">invited · no account</Badge>;
+      }
+
+      return <Badge variant="outline">invited</Badge>;
     },
   },
   {
