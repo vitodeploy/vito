@@ -15,6 +15,8 @@ if ! sudo sed -i 's/www-data/{{ $user }}/g' /etc/php/{{ $version }}/fpm/pool.d/w
     echo 'VITO_SSH_ERROR' && exit 1
 fi
 
+@include('ssh.services.php.graceful-fpm', ['version' => $version])
+
 sudo systemctl enable php{{ $version }}-fpm
 
 sudo systemctl restart php{{ $version }}-fpm
