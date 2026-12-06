@@ -1,13 +1,13 @@
 echo "Starting compression..."
-echo 'Source path: {{ $sourcePath }}'
-echo 'Archive path: {{ $zipPath }}'
+echo {!! escapeshellarg('Source path: '.$sourcePath) !!}
+echo {!! escapeshellarg('Archive path: '.$zipPath) !!}
 
-if ! test -e '{{ $sourcePath }}'; then
+if ! test -e {!! escapeshellarg($sourcePath) !!}; then
     echo 'VITO_SSH_ERROR: Source path does not exist' && exit 1
 fi
 
-ITEM_NAME=$(basename '{{ $sourcePath }}')
-PARENT_DIR=$(dirname '{{ $sourcePath }}')
+ITEM_NAME=$(basename {!! escapeshellarg($sourcePath) !!})
+PARENT_DIR=$(dirname {!! escapeshellarg($sourcePath) !!})
 
 echo "Item name: $ITEM_NAME"
 echo "Parent directory: $PARENT_DIR"
@@ -20,7 +20,7 @@ else
 fi
 
 START=$SECONDS
-if ! tar -I "$GZIP" -cf '{{ $zipPath }}' -C "$PARENT_DIR" "$ITEM_NAME"; then
+if ! tar -I "$GZIP" -cf {!! escapeshellarg($zipPath) !!} -C "$PARENT_DIR" "$ITEM_NAME"; then
     echo 'VITO_SSH_ERROR: Failed to compress with tar' && exit 1
 fi
 
@@ -28,13 +28,13 @@ echo "Compression completed in $((SECONDS - START))s"
 
 echo "Checking if archive was created..."
 
-if ! test -f '{{ $zipPath }}'; then
+if ! test -f {!! escapeshellarg($zipPath) !!}; then
     echo 'VITO_SSH_ERROR: Archive was not created' && exit 1
 fi
 
 echo "Checking if archive is not empty..."
 
-if ! test -s '{{ $zipPath }}'; then
+if ! test -s {!! escapeshellarg($zipPath) !!}; then
     echo 'VITO_SSH_ERROR: Archive is empty' && exit 1
 fi
 

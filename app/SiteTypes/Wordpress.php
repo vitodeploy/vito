@@ -43,9 +43,9 @@ class Wordpress extends PHPSite
                 'required',
                 Rule::in($this->site->server->installedPHPVersions()),
             ],
-            'title' => 'required',
-            'username' => 'required',
-            'password' => 'required',
+            'title' => ['required', 'string', 'not_regex:/\x00/'],
+            'username' => ['required', 'string', 'not_regex:/\x00/'],
+            'password' => ['required', 'string', 'not_regex:/\x00/'],
             'email' => [
                 'required',
                 'email',

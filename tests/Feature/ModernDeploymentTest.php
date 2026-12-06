@@ -26,7 +26,7 @@ test('enable modern deployment', function () {
             'feature' => 'modern-deployment',
             'action' => 'enable',
         ]), [
-            'shared_resources' => '.env',
+            'shared_resources' => ".env, storage/it's here ,,",
             'history' => 10,
         ])
         ->assertRedirect();
@@ -35,7 +35,9 @@ test('enable modern deployment', function () {
 
     expect($this->site->type_data['modern_deployment'])->toBeTrue();
     expect($this->site->type_data['modern_deployment_history'])->toEqual('10');
-    expect($this->site->type_data['modern_deployment_shared_resources'])->toEqual(['.env']);
+    expect($this->site->type_data['modern_deployment_shared_resources'])->toEqual(['.env', "storage/it's here"]);
+    SSH::assertExecutedContains('ln -sfn '.escapeshellarg($this->site->basePath()."/source/storage/it's here"));
+    SSH::assertNotExecutedContains('&#039;');
 });
 
 test('enabling modern deployment inherits restart workers flag into pre flight', function () {
@@ -84,7 +86,7 @@ test('disable modern deployment', function () {
         'type_data' => [
             'modern_deployment' => true,
             'modern_deployment_history' => 10,
-            'modern_deployment_shared_resources' => ['.env'],
+            'modern_deployment_shared_resources' => ['.env', "storage/it's here", ''],
         ],
     ]);
 
@@ -96,6 +98,10 @@ test('disable modern deployment', function () {
             'action' => 'disable',
         ]))
         ->assertRedirect();
+
+    SSH::assertExecutedContains('if [ -L '.escapeshellarg($this->site->basePath()."-tmp/storage/it's here").' ]; then');
+    SSH::assertExecutedContains('mv '.escapeshellarg($this->site->basePath()."/source/storage/it's here"));
+    SSH::assertNotExecutedContains("-tmp/' ]");
 
     $this->site->refresh();
 

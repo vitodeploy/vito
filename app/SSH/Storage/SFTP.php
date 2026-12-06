@@ -12,14 +12,7 @@ class SFTP extends AbstractStorage
     public function upload(string $src, string $dest): array
     {
         $this->server->ssh()->exec(
-            view('ssh.storage.sftp.upload', [
-                'src' => $src,
-                'dest' => $dest,
-                'host' => $this->storageProvider->credentials['host'],
-                'port' => $this->storageProvider->credentials['port'],
-                'username' => $this->storageProvider->credentials['username'],
-                'password' => $this->storageProvider->credentials['password'],
-            ]),
+            view('ssh.storage.sftp.upload', $this->data($dest, ['src' => $src])),
             'upload-to-sftp'
         );
 
@@ -34,14 +27,7 @@ class SFTP extends AbstractStorage
     public function download(string $src, string $dest): void
     {
         $this->server->ssh()->exec(
-            view('ssh.storage.sftp.download', [
-                'src' => $src,
-                'dest' => $dest,
-                'host' => $this->storageProvider->credentials['host'],
-                'port' => $this->storageProvider->credentials['port'],
-                'username' => $this->storageProvider->credentials['username'],
-                'password' => $this->storageProvider->credentials['password'],
-            ]),
+            view('ssh.storage.sftp.download', $this->data($src, ['dest' => $dest])),
             'download-from-sftp'
         );
     }
@@ -52,14 +38,23 @@ class SFTP extends AbstractStorage
     public function delete(string $src): void
     {
         $this->server->ssh()->exec(
-            view('ssh.storage.sftp.delete-file', [
-                'src' => $src,
-                'host' => $this->storageProvider->credentials['host'],
-                'port' => $this->storageProvider->credentials['port'],
-                'username' => $this->storageProvider->credentials['username'],
-                'password' => $this->storageProvider->credentials['password'],
-            ]),
+            view('ssh.storage.sftp.delete-file', $this->data('', ['src' => $src])),
             'delete-from-sftp'
         );
+    }
+
+    /**
+     * @param  array<string, string>  $data
+     * @return array<string, string>
+     */
+    private function data(string $remotePath, array $data): array
+    {
+        $credentials = $this->storageProvider->credentials;
+
+        return [
+            ...$data,
+            'url' => $this->url('sftp', $remotePath),
+            'auth' => $credentials['username'].':'.$credentials['password'],
+        ];
     }
 }

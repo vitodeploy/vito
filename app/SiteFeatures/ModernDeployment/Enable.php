@@ -62,7 +62,7 @@ class Enable extends Action
 
         $this->ssh = $this->site->server->ssh($this->site->user);
 
-        $sharedResources = explode(',', trim($request->input('shared_resources')));
+        $sharedResources = self::sharedResources(explode(',', (string) $request->input('shared_resources')));
 
         $this->ssh->exec(view('ssh.modern-deployment.enable', [
             'site' => $this->site,
@@ -83,6 +83,19 @@ class Enable extends Action
         $this->site->webserver()->updateVHost($this->site);
 
         $request->session()->flash('success', 'Modern deployment enabled!');
+    }
+
+    /**
+     * @param  array<int, mixed>  $resources
+     * @return array<int, string>
+     */
+    public static function sharedResources(array $resources): array
+    {
+        return collect($resources)
+            ->map(fn (mixed $resource): string => trim((string) $resource))
+            ->reject(fn (string $resource): bool => $resource === '')
+            ->values()
+            ->all();
     }
 
     private function validate(Request $request): void

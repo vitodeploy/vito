@@ -189,6 +189,7 @@ test('verification failure leaves hosts pending and never provisions ssl', funct
 test('verified hosts activate without ssl or with target server lets encrypt', function (string $method, string $webserver) {
     $this->server->services()->where('type', 'webserver')->update(['name' => $webserver]);
     $this->domain->forceFill(['ssl_method' => $method, 'force_ssl' => true])->save();
+    $this->server->creator->update(['email' => "a'b\$c@example.com"]);
     SSH::fake(vitoEnvironmentDomainTestCertificate()."\nSuccessfully received certificate");
     ($this->verify)();
     (new CheckEnvironmentDomainJob($this->domain->id, $this->server->id))->handle();
@@ -198,6 +199,7 @@ test('verified hosts activate without ssl or with target server lets encrypt', f
         $ssl = $this->domain->fresh()->ssl;
         expect($ssl->environment_id)->toBe($this->environment->id)->and($ssl->server_id)->toBe($this->server->id)->and($ssl->expires_at->isAfter(now()->addDays(80)))->toBeTrue();
         SSH::assertExecutedContains('certbot certonly');
+        SSH::assertExecutedContains('-m '.escapeshellarg("a'b\$c@example.com"));
     } else {
         $this->assertDatabaseCount('ssls', 0);
         SSH::assertNotExecutedContains('certbot');

@@ -92,6 +92,55 @@ test('create worker', function () {
     ]);
 });
 
+test('create worker writes the command into the supervisor config without html encoding', function () {
+    SSH::fake();
+
+    $this->actingAs($this->user);
+
+    $this->post(route('workers.store', ['server' => $this->server]), [
+        'name' => 'Test Worker',
+        'command' => 'php artisan schedule:work --format=%Y && echo "done" > /tmp/x',
+        'user' => 'vito',
+        'auto_start' => 1,
+        'auto_restart' => 1,
+        'numprocs' => 1,
+    ])->assertSessionDoesntHaveErrors();
+
+    expect(SSH::getUploadedContent())
+        ->toContain('command=php artisan schedule:work --format=%%Y && echo "done" > /tmp/x')
+        ->not->toContain('&amp;');
+});
+
+test('worker commands cannot contain line breaks', function (string $command) {
+    SSH::fake();
+
+    $this->actingAs($this->user);
+
+    $this->post(route('workers.store', ['server' => $this->server]), [
+        'name' => 'Test Worker',
+        'command' => $command,
+        'user' => 'vito',
+        'auto_start' => 1,
+        'auto_restart' => 1,
+        'numprocs' => 1,
+    ])->assertSessionHasErrors('command');
+
+    $worker = Worker::factory()->create(['server_id' => $this->server->id]);
+
+    $this->put(route('workers.update', ['server' => $this->server, 'worker' => $worker]), [
+        'name' => $worker->name,
+        'command' => $command,
+        'user' => 'vito',
+        'auto_start' => 1,
+        'auto_restart' => 1,
+        'numprocs' => 1,
+    ])->assertSessionHasErrors('command');
+})->with([
+    'newline' => ["php artisan queue:work\nuser=root"],
+    'carriage return' => ["php artisan queue:work\ruser=root"],
+    'inline comment' => ['php artisan queue:work ; echo done'],
+]);
+
 test('create worker as isolated user', function () {
     SSH::fake();
 
