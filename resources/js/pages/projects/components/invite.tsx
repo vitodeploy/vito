@@ -43,7 +43,10 @@ export default function Invite({ project, onInviteSent, children }: { project: P
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Invite users to project</DialogTitle>
-          <DialogDescription className="sr-only">Invite a new user to project</DialogDescription>
+          <DialogDescription>
+            An invitation gives access to this project only. It does not create a Vito account: the invitee must sign in with this email to accept it.
+            If they don't have an account yet, an admin must create one in Admin &gt; Users.
+          </DialogDescription>
         </DialogHeader>
         <Form id="invite-form" onSubmit={submit} className="p-4">
           <FormFields>

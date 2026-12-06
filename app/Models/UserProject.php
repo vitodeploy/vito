@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property ?string $invitation_token
  * @property UserRole $role
  * @property ?User $user
+ * @property ?User $invitedUser
  * @property Project $project
  */
 class UserProject extends Model
@@ -39,6 +40,14 @@ class UserProject extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id');
+    }
+
+    /**
+     * The existing Vito account of a pending invitation's email, if any.
+     */
+    public function invitedUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'email', 'email');
     }
 
     public function project(): BelongsTo
