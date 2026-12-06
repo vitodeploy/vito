@@ -41,6 +41,12 @@ abstract class AbstractSiteType implements SiteType
         return [];
     }
 
+    /** @return array<string, list<string>> */
+    public static function toolingVersionConstraints(): array
+    {
+        return [];
+    }
+
     public static function supportsTooling(): bool
     {
         return false;
@@ -155,7 +161,12 @@ abstract class AbstractSiteType implements SiteType
 
             return;
         }
-        app(Git::class)->clone($this->site);
+        app(Git::class)->clone($this->site, $this->repositoryPath());
+    }
+
+    protected function repositoryPath(): string
+    {
+        return $this->site->path;
     }
 
     /**
@@ -165,7 +176,7 @@ abstract class AbstractSiteType implements SiteType
     {
         try {
             $this->site->server->ssh($this->site->user)->exec(view('ssh.site.check-repository-cloned', [
-                'path' => $this->site->path,
+                'path' => $this->repositoryPath(),
             ]));
 
             return true;

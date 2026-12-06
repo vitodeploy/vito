@@ -561,3 +561,29 @@ test('laravel components get node on their path and keep it from being uninstall
     $this->site->update(['user' => $component->user]);
     expect(fn () => app(AssertToolingNotUsedByComponents::class)->assert($this->site, 'node'))->toThrow(ValidationException::class);
 });
+
+test('laravel rust detection wins over cargo and frontend metadata while composer keeps precedence', function () {
+    $this->files = ['Cargo.toml' => file_get_contents(base_path('tests/Fixtures/laravel-rust/Cargo.toml')), 'package.json' => '{}'];
+    ($this->detect)()->assertSuccessful()->assertJsonPath('runtime', 'laravel-rust')->assertJsonPath('versions', ['1.99']);
+    $this->files['composer.json'] = '{"require":{"laravel/framework":"^13.0"}}';
+    ($this->detect)()->assertSuccessful()->assertJsonPath('runtime', 'laravel');
+});
+
+test('laravel rust applications reject old toolchains and provision native defaults without php', function () {
+    $this->server->services()->where('type', 'php')->delete();
+    $input = [...$this->input, 'runtime' => 'laravel-rust', 'environment' => [
+        'name' => 'Production', 'branch' => 'main', 'runtime_version' => '1.98', 'app_key' => $this->appKey,
+    ]];
+    $this->postJson(route('applications.store'), $input)->assertUnprocessable()->assertJsonValidationErrors('environment.runtime_version');
+    $input['environment']['runtime_version'] = '1.99';
+    $this->post(route('applications.store'), $input)->assertRedirect()->assertSessionDoesntHaveErrors();
+    $component = Component::query()->sole();
+    $environment = $component->environment;
+    expect($environment->variables()->where('key', 'APP_KEY')->sole()->value)->toBe($this->appKey)
+        ->and($environment->shared_paths)->toBe(['storage']);
+    (new InstallComponentJob($component->id, $this->server->id))->withFakeQueueInteractions()->handle();
+    $this->assertDatabaseHas('components', ['id' => $component->id, 'status' => 'ready']);
+    SSH::assertExecutedContains("'rust@1.99'");
+    SSH::assertExecutedContains("'node@24'");
+    SSH::assertNotExecutedContains('composer install');
+});

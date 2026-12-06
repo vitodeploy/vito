@@ -3,6 +3,7 @@
 namespace App\Actions\Site\Tooling;
 
 use App\Models\Site;
+use App\SiteTypes\AbstractSiteType;
 use App\Tooling\SiteToolingState;
 use App\Tooling\ToolingRegistry;
 
@@ -15,6 +16,7 @@ class GetSiteTooling
      *     installed_versions: array<string, string|null>,
      *     tool_statuses: array<string, string|null>,
      *     required_tooling: array<string, string>,
+     *     supported_versions: array<string, list<string>>,
      *     watch_site_ids: array<int, int>,
      * }
      */
@@ -45,7 +47,27 @@ class GetSiteTooling
             'installed_versions' => $installed,
             'tool_statuses' => $statuses,
             'required_tooling' => $site->requiredToolingMap(),
+            'supported_versions' => $this->versions($site),
             'watch_site_ids' => array_merge([$site->id], array_column($siblings, 'id')),
         ];
+    }
+
+    /** @return array<string, list<string>> */
+    public function versions(Site $site): array
+    {
+        $versions = [];
+        foreach (ToolingRegistry::all() as $id => $tool) {
+            $versions[$id] = $tool::supportedVersions();
+        }
+        foreach ($site->siblingsSharingUser(includeSelf: true)->get() as $sibling) {
+            $type = $sibling->type();
+            if ($type instanceof AbstractSiteType) {
+                foreach ($type::toolingVersionConstraints() as $id => $allowed) {
+                    $versions[$id] = array_values(array_intersect($versions[$id] ?? [], $allowed));
+                }
+            }
+        }
+
+        return $versions;
     }
 }
