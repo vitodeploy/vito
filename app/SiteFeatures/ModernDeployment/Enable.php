@@ -112,7 +112,9 @@ class Enable extends Action
     {
         $values = explode(',', (string) $value);
 
-        if (self::hasUnsafeSharedResources($values)) {
+        $rootEntries = collect($values)->contains(fn (string $value): bool => trim($value) !== '' && self::normalizeSharedResources([$value])->isEmpty());
+
+        if ($rootEntries || self::hasUnsafeSharedResources($values)) {
             $fail(__('Shared resources must be relative paths inside the site.'));
 
             return;
@@ -133,7 +135,7 @@ class Enable extends Action
     {
         return collect($resources)
             ->map(fn (mixed $resource): string => trim((string) $resource))
-            ->map(fn (string $resource): string => (str_starts_with($resource, '/') ? '/' : '').implode('/', array_diff(explode('/', $resource), ['', '.'])))
+            ->map(fn (string $resource): string => (str_starts_with($resource, '/') ? '/' : '').implode('/', array_diff(array_map(trim(...), explode('/', $resource)), ['', '.'])))
             ->reject(fn (string $resource): bool => $resource === '');
     }
 

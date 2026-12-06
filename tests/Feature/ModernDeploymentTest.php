@@ -67,6 +67,7 @@ test('modern deployment rejects unsafe shared resources', function (string $acti
     'absolute path' => ['/etc'],
     'nested' => ['storage/logs,storage'],
     'root' => ['.env,/'],
+    'current directory' => ['.env,.'],
     'current directory segment' => ['./storage,storage/logs'],
     'array' => [['storage']],
 ]);
