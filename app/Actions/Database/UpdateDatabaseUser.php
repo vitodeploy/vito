@@ -2,6 +2,7 @@
 
 namespace App\Actions\Database;
 
+use App\Actions\EnvironmentAttachment\ValidateEnvironmentResource;
 use App\Enums\DatabaseUserPermission;
 use App\Models\DatabaseUser;
 use App\Models\Service;
@@ -19,21 +20,17 @@ class UpdateDatabaseUser
      */
     public function update(DatabaseUser $databaseUser, array $input): DatabaseUser
     {
+        app(ValidateEnvironmentResource::class)->databaseUser($databaseUser);
         $this->validate($databaseUser, $input);
 
         $oldHost = $databaseUser->host;
         $oldPermission = $databaseUser->permission;
         $newPassword = $input['password'] ?? null;
-        $newHost = null;
+        $newHost = $this->changedHost($databaseUser, $input);
         $permissionChanged = false;
 
-        if (isset($input['remote'])) {
-            $newHost = $input['remote'] ? ($input['host'] ?? '%') : 'localhost';
-            if ($newHost !== $oldHost) {
-                $databaseUser->host = $newHost;
-            } else {
-                $newHost = null;
-            }
+        if ($newHost !== null) {
+            $databaseUser->host = $newHost;
         }
 
         if ($newPassword) {
@@ -76,11 +73,18 @@ class UpdateDatabaseUser
             $rules['password'] = [
                 'required',
                 'min:6',
+                'not_regex:/[\x00-\x1F\x7F]/',
             ];
         }
 
-        if (isset($input['remote']) && $input['remote']) {
-            $rules['host'] = 'required';
+        /** @var Database $handler */
+        $handler = $databaseUser->server->database()->handler();
+
+        if ($handler->usesHost()) {
+            $rules['host'] = [
+                isset($input['remote']) && $input['remote'] ? 'required' : 'nullable',
+                'regex:/^[A-Za-z0-9%._:\-]*$/',
+            ];
         }
 
         $rules['permission'] = [
@@ -89,25 +93,53 @@ class UpdateDatabaseUser
         ];
 
         Validator::make($input, $rules)->validate();
+
+        $newHost = $this->changedHost($databaseUser, $input);
+        if ($newHost !== null && $handler->databaseUserExists($databaseUser->server, $databaseUser->username, $newHost, $databaseUser)) {
+            throw ValidationException::withMessages([
+                'host' => __('A database user with this username and host already exists.'),
+            ]);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     */
+    private function changedHost(DatabaseUser $databaseUser, array $input): ?string
+    {
+        if (! isset($input['remote'])) {
+            return null;
+        }
+
+        $handler = $databaseUser->server->database()?->handler();
+        if (! $handler instanceof Database || ! $handler->usesHost()) {
+            return null;
+        }
+
+        $resolved = $input['remote'] ? (! empty($input['host']) ? $input['host'] : '%') : 'localhost';
+
+        return $resolved !== $databaseUser->host ? $resolved : null;
     }
 
     private function updatePermissions(DatabaseUser $databaseUser, string $oldHost, ?string $newHost): void
     {
-        if (count($databaseUser->databases) > 0) {
-            /** @var Service $service */
-            $service = $databaseUser->server->database();
-
-            /** @var Database $databaseHandler */
-            $databaseHandler = $service->handler();
-
-            $databaseHandler->unlink($databaseUser->username, $oldHost);
-
-            $databaseHandler->link(
-                $databaseUser->username,
-                $newHost ?? $databaseUser->host,
-                $databaseUser->databases,
-                $databaseUser->permission->value
-            );
+        if (count($databaseUser->databases) === 0) {
+            return;
         }
+
+        /** @var Service $service */
+        $service = $databaseUser->server->database();
+
+        /** @var Database $databaseHandler */
+        $databaseHandler = $service->handler();
+
+        $databaseHandler->unlink($databaseUser->username, $oldHost);
+
+        $databaseHandler->link(
+            $databaseUser->username,
+            $newHost ?? $databaseUser->host,
+            $databaseUser->databases,
+            $databaseUser->permission->value
+        );
     }
 }

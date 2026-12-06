@@ -9,7 +9,7 @@ import Container from '@/components/container';
 import { Button } from '@/components/ui/button';
 import Layout from '@/layouts/app/layout';
 import { BookOpenIcon, EyeIcon, PlusIcon, TriangleAlertIcon } from 'lucide-react';
-import type { InertiaTableData, Row } from 'inertia-table-react';
+import type { InertiaTableData, Row } from '@forjedio/inertia-table-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
 type Page = {
@@ -64,7 +64,7 @@ export default function Servers() {
                     </Tooltip>
                   </TooltipProvider>
                 )}
-                <Link href={route('servers.show', { server: row.id })} prefetch>
+                <Link href={`/servers/${encodeURIComponent(row.id)}`} prefetch>
                   <Button variant="outline" size="sm">
                     <EyeIcon />
                   </Button>

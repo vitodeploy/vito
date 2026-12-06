@@ -1,9 +1,6 @@
 <?php
 
-namespace Tests\Feature\Jobs;
-
 use App\Enums\BackupFileStatus;
-use App\Enums\BackupStatus;
 use App\Enums\BackupType;
 use App\Facades\SSH;
 use App\Jobs\Backup\DeleteFileJob;
@@ -15,131 +12,184 @@ use App\Models\Backup;
 use App\Models\BackupFile;
 use App\Models\Database;
 use App\Models\StorageProvider;
+use App\Notifications\RestoreFailed;
 use App\StorageProviders\Dropbox;
-use Exception;
+use App\StorageProviders\S3;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Tests\TestCase;
+use Illuminate\Support\Facades\Notification;
 
-class BackupJobsTest extends TestCase
-{
-    use RefreshDatabase;
+uses(RefreshDatabase::class);
 
-    protected StorageProvider $storageProvider;
+beforeEach(function () {
+    $this->storageProvider = StorageProvider::factory()->create([
+        'user_id' => $this->user->id,
+        'provider' => Dropbox::id(),
+    ]);
 
-    protected Backup $backup;
+    $this->backup = Backup::factory()->create([
+        'type' => BackupType::DATABASE,
+        'server_id' => $this->server->id,
+        'storage_id' => $this->storageProvider->id,
+        'database_id' => Database::factory()->create(['server_id' => $this->server->id])->id,
+        'status' => null,
+    ]);
 
-    protected BackupFile $backupFile;
+    $this->backupFile = BackupFile::factory()->create([
+        'backup_id' => $this->backup->id,
+        'status' => BackupFileStatus::CREATING,
+    ]);
+});
 
-    protected function setUp(): void
-    {
-        parent::setUp();
+test('run job failed sets file to failed and logs', function () {
+    SSH::fake();
 
-        $this->storageProvider = StorageProvider::factory()->create([
-            'user_id' => $this->user->id,
-            'provider' => Dropbox::id(),
-        ]);
+    $job = new RunJob($this->backupFile, $this->backup);
+    $job->failed(new Exception('Backup failed'));
 
-        $this->backup = Backup::factory()->create([
-            'type' => BackupType::DATABASE,
-            'server_id' => $this->server->id,
-            'storage_id' => $this->storageProvider->id,
-            'database_id' => Database::factory()->create(['server_id' => $this->server->id])->id,
-            'status' => BackupStatus::RUNNING,
-        ]);
+    $this->backup->refresh();
+    $this->backupFile->refresh();
 
-        $this->backupFile = BackupFile::factory()->create([
-            'backup_id' => $this->backup->id,
-            'status' => BackupFileStatus::CREATING,
-        ]);
-    }
+    expect($this->backup->status)->toBeNull();
+    expect($this->backupFile->status)->toEqual(BackupFileStatus::FAILED);
+    expect($this->backupFile->message)->toBe('Backup failed');
 
-    public function test_run_job_failed_sets_backup_and_file_to_failed_and_logs(): void
-    {
-        $job = new RunJob($this->backupFile, $this->backup);
-        $job->failed(new Exception('Backup failed'));
+    $this->assertDatabaseHas('server_logs', [
+        'server_id' => $this->server->id,
+        'type' => 'run-backup-failed',
+    ]);
+});
 
-        $this->backup->refresh();
-        $this->backupFile->refresh();
+test('restore database job failed sends notification', function () {
+    SSH::fake();
+    Notification::fake();
 
-        $this->assertEquals(BackupStatus::FAILED, $this->backup->status);
-        $this->assertEquals(BackupFileStatus::FAILED, $this->backupFile->status);
+    $database = Database::factory()->create(['server_id' => $this->server->id]);
+    $this->backupFile->update(['status' => BackupFileStatus::RESTORING]);
 
-        $this->assertDatabaseHas('server_logs', [
-            'server_id' => $this->server->id,
-            'type' => 'run-backup-failed',
-        ]);
-    }
+    $job = new RestoreDatabaseJob($this->backupFile, $database);
+    $job->failed(new Exception('Restore failed'));
 
-    public function test_restore_database_job_failed_sets_restore_failed_and_logs(): void
-    {
-        $database = Database::factory()->create([
-            'server_id' => $this->server->id,
-        ]);
+    Notification::assertSentTo($this->notificationChannel, RestoreFailed::class);
+});
 
-        $this->backupFile->update(['status' => BackupFileStatus::RESTORING]);
+test('delete file keeps row when remote delete fails', function () {
+    SSH::fake();
 
-        $job = new RestoreDatabaseJob($this->backupFile, $database);
-        $job->failed(new Exception('Restore failed'));
+    $storage = StorageProvider::factory()->create([
+        'user_id' => $this->user->id,
+        'provider' => S3::id(),
+        'credentials' => [
+            'key' => 'k',
+            'secret' => 's',
+            'region' => 'us-east-1',
+            'bucket' => 'b',
+            'path' => 'backups',
+        ],
+    ]);
 
-        $this->backupFile->refresh();
+    $backup = Backup::factory()->create([
+        'type' => BackupType::DATABASE,
+        'server_id' => $this->server->id,
+        'storage_id' => $storage->id,
+        'database_id' => Database::factory()->create(['server_id' => $this->server->id])->id,
+    ]);
 
-        $this->assertEquals(BackupFileStatus::RESTORE_FAILED, $this->backupFile->status);
+    $file = BackupFile::factory()->create([
+        'backup_id' => $backup->id,
+        'status' => BackupFileStatus::DELETING,
+    ]);
 
-        $this->assertDatabaseHas('server_logs', [
-            'server_id' => $this->server->id,
-            'type' => 'restore-database-failed',
-        ]);
-    }
+    $file->deleteFile();
 
-    public function test_restore_file_job_failed_sets_restore_failed_and_logs(): void
-    {
-        SSH::fake();
+    $this->assertDatabaseHas('backup_files', [
+        'id' => $file->id,
+        'status' => BackupFileStatus::DELETE_FAILED->value,
+    ]);
+});
 
-        $fileBackup = Backup::factory()->create([
-            'type' => BackupType::FILE,
-            'server_id' => $this->server->id,
-            'storage_id' => $this->storageProvider->id,
-            'path' => '/home/vito/app',
-            'status' => BackupStatus::RUNNING,
-        ]);
+test('reconcile marks stuck creating files as failed', function () {
+    Notification::fake();
 
-        $file = BackupFile::factory()->create([
-            'backup_id' => $fileBackup->id,
-            'status' => BackupFileStatus::RESTORING,
-        ]);
+    $this->backupFile->update(['status' => BackupFileStatus::CREATING]);
+    BackupFile::query()
+        ->whereKey($this->backupFile->id)
+        ->update(['updated_at' => now()->subSeconds(2 * (int) config('core.backup_run_timeout') + 60)]);
 
-        $job = new RestoreFileJob($file, '/home/vito/restored', 'vito:vito', '755');
-        $job->failed(new Exception('Restore failed'));
+    $this->artisan('backups:reconcile')->assertSuccessful();
 
-        $file->refresh();
+    $this->assertDatabaseHas('backup_files', [
+        'id' => $this->backupFile->id,
+        'status' => BackupFileStatus::FAILED->value,
+    ]);
+});
 
-        $this->assertEquals(BackupFileStatus::RESTORE_FAILED, $file->status);
+test('restore database job failed sets restore failed and logs', function () {
+    SSH::fake();
 
-        $this->assertDatabaseHas('server_logs', [
-            'server_id' => $this->server->id,
-            'type' => 'restore-file-failed',
-        ]);
-    }
+    $database = Database::factory()->create([
+        'server_id' => $this->server->id,
+    ]);
 
-    public function test_delete_job_failed_logs(): void
-    {
-        $job = new DeleteJob($this->backup);
-        $job->failed(new Exception('Delete failed'));
+    $this->backupFile->update(['status' => BackupFileStatus::RESTORING]);
 
-        $this->assertDatabaseHas('server_logs', [
-            'server_id' => $this->server->id,
-            'type' => 'delete-backup-failed',
-        ]);
-    }
+    $job = new RestoreDatabaseJob($this->backupFile, $database);
+    $job->failed(new Exception('Restore failed'));
 
-    public function test_delete_file_job_failed_logs(): void
-    {
-        $job = new DeleteFileJob($this->backupFile);
-        $job->failed(new Exception('Delete file failed'));
+    $this->backupFile->refresh();
 
-        $this->assertDatabaseHas('server_logs', [
-            'server_id' => $this->server->id,
-            'type' => 'delete-backup-file-failed',
-        ]);
-    }
-}
+    expect($this->backupFile->status)->toEqual(BackupFileStatus::RESTORE_FAILED);
+
+    $this->assertDatabaseHas('server_logs', [
+        'server_id' => $this->server->id,
+        'type' => 'restore-database-failed',
+    ]);
+});
+
+test('restore file job failed sets restore failed and logs', function () {
+    SSH::fake();
+
+    $fileBackup = Backup::factory()->create([
+        'type' => BackupType::FILE,
+        'server_id' => $this->server->id,
+        'storage_id' => $this->storageProvider->id,
+        'path' => '/home/vito/app',
+        'status' => null,
+    ]);
+
+    $file = BackupFile::factory()->create([
+        'backup_id' => $fileBackup->id,
+        'status' => BackupFileStatus::RESTORING,
+    ]);
+
+    $job = new RestoreFileJob($file, '/home/vito/restored', 'vito:vito', '755');
+    $job->failed(new Exception('Restore failed'));
+
+    $file->refresh();
+
+    expect($file->status)->toEqual(BackupFileStatus::RESTORE_FAILED);
+
+    $this->assertDatabaseHas('server_logs', [
+        'server_id' => $this->server->id,
+        'type' => 'restore-file-failed',
+    ]);
+});
+
+test('delete job failed logs', function () {
+    $job = new DeleteJob($this->backup);
+    $job->failed(new Exception('Delete failed'));
+
+    $this->assertDatabaseHas('server_logs', [
+        'server_id' => $this->server->id,
+        'type' => 'delete-backup-failed',
+    ]);
+});
+
+test('delete file job failed logs', function () {
+    $job = new DeleteFileJob($this->backupFile);
+    $job->failed(new Exception('Delete file failed'));
+
+    $this->assertDatabaseHas('server_logs', [
+        'server_id' => $this->server->id,
+        'type' => 'delete-backup-file-failed',
+    ]);
+});

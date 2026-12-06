@@ -5,7 +5,19 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-// convert kb to gb
+export function rowId(): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2);
+}
+
+export function loadBalancerMethodLabel(method: string | null): string {
+  const labels: Record<string, string> = { 'round-robin': 'Round robin', 'least-connections': 'Least connections', 'ip-hash': 'IP hash' };
+  return labels[method ?? 'round-robin'] ?? method ?? 'Round robin';
+}
+
+export function currentPath(): string {
+  return window.location.pathname;
+}
+
 export function kbToGb(kb: number | string): number {
   if (typeof kb === 'string') {
     kb = parseFloat(kb);
@@ -13,12 +25,24 @@ export function kbToGb(kb: number | string): number {
   return Math.round((kb / 1024 / 1024) * 100) / 100;
 }
 
-// convert mb to gb
 export function mbToGb(mb: number | string): number {
   if (typeof mb === 'string') {
     mb = parseFloat(mb);
   }
   return Math.round((mb / 1024) * 100) / 100;
+}
+
+export function formatBytes(bytes: number, decimals = 1): string {
+  if (!bytes) {
+    return '0 B';
+  }
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+  return `${(bytes / Math.pow(1024, i)).toFixed(i ? decimals : 0)} ${units[i]}`;
+}
+
+export function truncate(value: string, limit: number): string {
+  return value.length > limit ? `${value.slice(0, limit)}...` : value;
 }
 
 export function formatDateString(dateString: string | Date): string {
@@ -28,7 +52,6 @@ export function formatDateString(dateString: string | Date): string {
   const month = date.toLocaleString('default', { month: '2-digit' });
   const day = date.toLocaleString('default', { day: '2-digit' });
 
-  // Generate yyyy-mm-dd date string
   return year + '-' + month + '-' + day;
 }
 

@@ -37,6 +37,7 @@ class GenerateCaddyConfig extends AbstractGenerateConfig
         $data = [
             'lb_servers' => [],
             'lb_policy' => 'round_robin',
+            'render_lb_proxy' => true,
         ];
 
         if ($site->type === 'load-balancer') {
@@ -80,6 +81,9 @@ class GenerateCaddyConfig extends AbstractGenerateConfig
     {
         $block['lb_servers'] = $data['lb_servers'];
         $block['lb_policy'] = $data['lb_policy'];
+        $block['request_body_max_size'] = $data['php_max_upload_size'] !== null
+            ? $data['php_max_upload_size'].'MB'
+            : false;
 
         return $block;
     }

@@ -20,12 +20,15 @@ use Illuminate\Database\Eloquent\Relations\HasManyThrough;
  * @property User $user
  * @property Collection<int, Server> $servers
  * @property Collection<int, Site> $sites
+ * @property Collection<int, Application> $applications
+ * @property Collection<int, Backup> $backups
  * @property Collection<int, UserProject> $users
  * @property Collection<int, NotificationChannel> $notificationChannels
  * @property Collection<int, SourceControl> $sourceControls
  * @property Collection<int, User> $registeredUsers
  * @property Collection<int, Workflow> $workflows
  * @property Collection<int, Domain> $domains
+ * @property Collection<int, Network> $networks
  */
 class Project extends Model
 {
@@ -51,6 +54,14 @@ class Project extends Model
     }
 
     /**
+     * @return HasMany<Application, covariant $this>
+     */
+    public function applications(): HasMany
+    {
+        return $this->hasMany(Application::class);
+    }
+
+    /**
      * @return HasMany<Server, covariant $this>
      */
     public function servers(): HasMany
@@ -64,6 +75,14 @@ class Project extends Model
     public function sites(): HasManyThrough
     {
         return $this->hasManyThrough(Site::class, Server::class);
+    }
+
+    /**
+     * @return HasManyThrough<Backup, Server, covariant $this>
+     */
+    public function backups(): HasManyThrough
+    {
+        return $this->hasManyThrough(Backup::class, Server::class);
     }
 
     /**
@@ -116,5 +135,13 @@ class Project extends Model
     public function domains(): HasMany
     {
         return $this->hasMany(Domain::class);
+    }
+
+    /**
+     * @return HasMany<Network, covariant $this>
+     */
+    public function networks(): HasMany
+    {
+        return $this->hasMany(Network::class);
     }
 }

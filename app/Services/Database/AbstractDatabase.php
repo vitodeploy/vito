@@ -6,8 +6,14 @@ use App\Actions\Database\SyncDatabases;
 use App\Exceptions\ServiceInstallationFailed;
 use App\Exceptions\SSHError;
 use App\Models\BackupFile;
+use App\Models\DatabaseUser;
+use App\Models\EnvironmentAttachment;
+use App\Models\Server;
+use App\Models\ServerLog;
 use App\Services\AbstractService;
 use Closure;
+use Illuminate\Contracts\View\View;
+use Throwable;
 
 abstract class AbstractDatabase extends AbstractService implements Database
 {
@@ -34,6 +40,26 @@ abstract class AbstractDatabase extends AbstractService implements Database
         return 'ssh.services.database.'.$this->service->name.'.'.$script;
     }
 
+    public function usesHost(): bool
+    {
+        return true;
+    }
+
+    public function databaseUserExists(Server $server, string $username, string $host, ?DatabaseUser $ignore = null): bool
+    {
+        return $server->databaseUsers()
+            ->where('username', $username)
+            ->where('host', $host)
+            ->when($ignore, fn ($query) => $query->whereKeyNot($ignore->id))
+            ->exists();
+    }
+
+    protected function isEnvironmentManagedUser(string $username, string $host): bool
+    {
+        return $this->service->server->databaseUsers()->where('username', $username)->where('host', $host)
+            ->whereNotNull('environment_attachment_id')->exists();
+    }
+
     public function creationRules(array $input): array
     {
         return [
@@ -56,7 +82,7 @@ abstract class AbstractDatabase extends AbstractService implements Database
     public function install(): void
     {
         $version = str_replace('.', '', $this->service->version);
-        $command = view($this->getScriptView('install-'.$version));
+        $command = $this->installScript();
         $this->service->server->ssh()
             ->setLog($this->service->log)
             ->exec($command, 'install-'.$this->service->name.'-'.$version);
@@ -67,11 +93,21 @@ abstract class AbstractDatabase extends AbstractService implements Database
         app(SyncDatabases::class)->sync($this->service->server);
     }
 
+    protected function installScript(): View
+    {
+        $version = str_replace('.', '', $this->service->version);
+
+        return view($this->getScriptView('install-'.$version));
+    }
+
     public function deletionRules(): array
     {
         return [
             'service' => [
                 function (string $attribute, mixed $value, Closure $fail): void {
+                    if (EnvironmentAttachment::forService($this->service)->exists()) {
+                        $fail('Detach environment resources and finish cleanup before removing this service.');
+                    }
                     $hasDatabase = $this->service->server->databases()->exists();
                     if ($hasDatabase) {
                         $fail('You have database(s) on the server.');
@@ -107,6 +143,8 @@ abstract class AbstractDatabase extends AbstractService implements Database
                 'name' => $name,
                 'charset' => $charset,
                 'collation' => $collation,
+                'managed' => EnvironmentAttachment::query()->where('server_id', $this->service->server_id)
+                    ->whereHasMorph('attachable', [\App\Models\Database::class], fn ($query) => $query->where('name', $name))->exists(),
             ]),
             'create-database'
         );
@@ -135,6 +173,8 @@ abstract class AbstractDatabase extends AbstractService implements Database
                 'username' => $username,
                 'password' => $password,
                 'host' => $host,
+                'managed' => $this->isEnvironmentManagedUser($username, $host),
+                'owner' => $this->service->server->databaseUsers()->where('username', $username)->where('host', $host)->first()?->environmentAttachment?->credentials['username'] === $username,
             ]),
             'create-user'
         );
@@ -165,6 +205,7 @@ abstract class AbstractDatabase extends AbstractService implements Database
             view($this->getScriptView('delete-user'), [
                 'username' => $username,
                 'host' => $host,
+                'managed' => $this->isEnvironmentManagedUser($username, $host),
             ]),
             'delete-user'
         );
@@ -214,25 +255,36 @@ abstract class AbstractDatabase extends AbstractService implements Database
      */
     public function runBackup(BackupFile $backupFile): void
     {
-        // backup
+        $backupFile->database_engine = $this->service->name;
+
+        try {
+            $backupFile->database_version = BackupFile::normalizeVersion($this->version());
+        } catch (Throwable $e) {
+            ServerLog::log($this->service->server, 'backup-database-version-capture-failed', $e->getMessage());
+            $backupFile->database_version = null;
+        }
+
         $this->service->server->ssh()->exec(
             view($this->getScriptView('backup'), [
-                'file' => $backupFile->name,
+                'path' => $backupFile->tempPath(),
                 'database' => $backupFile->backup->database->name,
             ]),
             'backup-database'
         );
 
-        // upload to storage
-        $upload = $backupFile->backup->storage->provider()->ssh($this->service->server)->upload(
+        $size = trim($this->service->server->ssh()->exec(
+            'stat -c%s '.escapeshellarg($backupFile->tempPath()).' || true',
+            'backup-size'
+        ));
+
+        $backupFile->backup->storage->provider()->ssh($this->service->server)->upload(
             $backupFile->tempPath(),
             $backupFile->path(),
         );
 
-        // cleanup
-        $this->service->server->ssh()->exec('rm '.$backupFile->tempPath(), 'cleanup-backup');
+        $this->service->server->os()->deleteFile($backupFile->tempPath());
 
-        $backupFile->size = $upload['size'];
+        $backupFile->size = is_numeric($size) ? (int) $size : null;
         $backupFile->save();
     }
 
@@ -241,16 +293,17 @@ abstract class AbstractDatabase extends AbstractService implements Database
      */
     public function restoreBackup(BackupFile $backupFile, string $database): void
     {
-        // download
+        $tempPath = $backupFile->tempPath($this->service->server);
+
         $backupFile->backup->storage->provider()->ssh($this->service->server)->download(
             $backupFile->path(),
-            $backupFile->tempPath(),
+            $tempPath,
         );
 
         $this->service->server->ssh()->exec(
             view($this->getScriptView('restore'), [
                 'database' => $database,
-                'file' => rtrim($backupFile->tempPath(), '.zip'),
+                'path' => $tempPath,
             ]),
             'restore-database'
         );
@@ -269,34 +322,27 @@ abstract class AbstractDatabase extends AbstractService implements Database
         $charsets = $this->tableToArray($data);
 
         $results = [];
-        $charsetCollations = [];
 
-        foreach ($charsets as $key => $charset) {
-            if (empty($charsetCollations[$charset[1]])) {
-                $charsetCollations[$charset[1]] = [];
-            }
+        foreach ($charsets as $charset) {
+            $collation = $charset[0];
+            $charsetName = $charset[1];
 
-            $charsetCollations[$charset[1]][] = $charset[0];
-
-            if ($charset[3] === 'Yes') {
-                $results[$charset[1]] = [
-                    'default' => $charset[0],
-                    'list' => [],
-                ];
-
+            if (empty($charsetName) || $charsetName === 'NULL') {
                 continue;
             }
 
-            if ($key == count($charsets) - 1) {
-                $results[$charset[1]] = [
+            if (! isset($results[$charsetName])) {
+                $results[$charsetName] = [
                     'default' => null,
                     'list' => [],
                 ];
             }
-        }
 
-        foreach (array_keys($results) as $charset) {
-            $results[$charset]['list'] = $charsetCollations[$charset];
+            $results[$charsetName]['list'][] = $collation;
+
+            if (($charset[3] ?? null) === 'Yes') {
+                $results[$charsetName]['default'] = $collation;
+            }
         }
 
         ksort($results);

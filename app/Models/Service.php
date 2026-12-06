@@ -21,7 +21,8 @@ use InvalidArgumentException;
  * @property int $server_id
  * @property ?int $log_id
  * @property string $type
- * @property array<string, mixed> $type_data
+ * @property ?array<string, mixed> $type_data
+ * @property ?string $secret
  * @property string $name
  * @property string $version
  * @property string $installed_version
@@ -55,8 +56,13 @@ class Service extends AbstractModel
         'server_id' => 'integer',
         'log_id' => 'integer',
         'type_data' => 'json',
+        'secret' => 'encrypted',
         'is_default' => 'boolean',
         'status' => ServiceStatus::class,
+    ];
+
+    protected $hidden = [
+        'secret',
     ];
 
     /**
@@ -73,6 +79,11 @@ class Service extends AbstractModel
     public function log(): BelongsTo
     {
         return $this->belongsTo(ServerLog::class, 'log_id');
+    }
+
+    public function hasHandler(): bool
+    {
+        return (bool) config("service.services.{$this->name}.handler");
     }
 
     public function handler(): ServiceInterface|Webserver|PHP|Firewall|Database|ProcessManager

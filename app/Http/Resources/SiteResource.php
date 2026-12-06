@@ -35,6 +35,8 @@ class SiteResource extends JsonResource
             'webserver_creates_site_ssls' => $this->webserver()->createsSiteSSLs(),
             'path' => $this->path,
             'php_version' => $this->php_version,
+            'php_settings' => $this->phpSettings(),
+            'supports_php_settings' => $this->supportsPhpSettings(),
             'repository' => $this->repository,
             'branch' => $this->branch,
             'status' => $this->status->getText(),
@@ -56,6 +58,7 @@ class SiteResource extends JsonResource
             'vhost_generation_enabled' => $this->vhost_generation_enabled,
             'has_custom_vhost_template' => $this->vhost_template !== null,
             'modern_deployment' => $this->modernDeploymentEnabled(),
+            'stats_enabled' => $this->statsEnabled(),
             'is_proxied_site_type' => $this->type() instanceof AbstractProxiedSiteType,
             'available_tooling_commands' => $this->availableToolingCommands(),
             'start_command' => $this->type_data['start_command'] ?? null,
@@ -69,13 +72,13 @@ class SiteResource extends JsonResource
     }
 
     /**
-     * Strip basic-auth password hashes from type_data before sending to the client.
-     *
      * @return array<string, mixed>
      */
     private function sanitisedTypeData(): array
     {
         $typeData = $this->type_data ?? [];
+
+        unset($typeData['php'], $typeData['password'], $typeData['database_password']);
 
         if (isset($typeData['basic_auth']['users']) && is_array($typeData['basic_auth']['users'])) {
             $typeData['basic_auth']['users'] = array_map(

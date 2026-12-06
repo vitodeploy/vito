@@ -27,8 +27,7 @@ export function SiteSwitch() {
   }, [page.props.site?.id, page.props.server?.id]);
 
   useEffect(() => {
-    const currentStoredSite = siteHelper.getStoredSite();
-    if (currentStoredSite && page.props.site && currentStoredSite.id !== page.props.site.id) {
+    if (page.props.site) {
       siteHelper.storeSite(page.props.site);
     }
   }, [page.props.site]);
@@ -49,7 +48,7 @@ export function SiteSwitch() {
     setSelected(value);
     setOpen(false);
     siteHelper.storeSite(site);
-    form.post(route('sites.switch', { server: site.server_id, site: site.id }));
+    form.post(`/servers/${site.server_id}/sites/${site.id}/switch`);
   };
 
   const footer = (

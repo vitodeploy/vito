@@ -1,5 +1,7 @@
 import Container from '@/components/container';
+import HeaderContainer from '@/components/header-container';
 import Heading from '@/components/heading';
+import { BreadcrumbHeader } from '@/components/breadcrumb-header';
 import Layout from '@/layouts/app/layout';
 import { Head, usePage } from '@inertiajs/react';
 import Logs from './components/logs';
@@ -18,7 +20,6 @@ export default function Show() {
 
   const [workflowRun, setWorkflowRun] = useState<WorkflowRun>(page.props.workflowRun);
 
-  // Listen for realtime status updates
   useSocketListener(
     useCallback(
       (event) => {
@@ -34,26 +35,28 @@ export default function Show() {
   const breadcrumbs: BreadcrumbItem[] = [
     {
       title: 'Workflows',
-      href: route('workflows'),
+      href: '/workflows',
     },
     {
-      title: `History [${page.props.workflow.name}]`,
-      href: route('workflow-runs', { workflow: page.props.workflow.id }),
+      title: `History of ${page.props.workflow.name}`,
+      href: `/workflows/${page.props.workflow.id}/runs`,
     },
     {
       title: 'Logs',
-      href: route('workflow-runs', { workflow: page.props.workflow.id }),
+      href: `/workflows/${page.props.workflow.id}/runs`,
     },
   ];
 
   return (
-    <Layout breadcrumbs={breadcrumbs}>
+    <Layout>
       <Head title={`Workflow [${page.props.workflow.name}]`} />
       <Container className="max-w-5xl">
-        <div className="flex items-start justify-between">
-          <Heading title={`Workflow [${page.props.workflow.name}]`} description="Here you can see the result of your workflow's execution" />
+        <HeaderContainer>
+          <BreadcrumbHeader breadcrumbs={breadcrumbs}>
+            <Heading title={`Workflow [${page.props.workflow.name}]`} description="Here you can see the result of your workflow's execution" />
+          </BreadcrumbHeader>
           <Badge variant={workflowRun.status_color}>{workflowRun.status}</Badge>
-        </div>
+        </HeaderContainer>
 
         <Logs workflowRun={workflowRun} />
       </Container>

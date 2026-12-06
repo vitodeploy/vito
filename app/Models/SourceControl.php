@@ -2,9 +2,10 @@
 
 namespace App\Models;
 
+use App\SourceControlProviders\GithubApp;
 use App\SourceControlProviders\SourceControlProvider;
+use App\Traits\HasProjectScopedQueries;
 use Database\Factories\SourceControlFactory;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -30,6 +31,7 @@ class SourceControl extends AbstractModel
     /** @use HasFactory<SourceControlFactory> */
     use HasFactory;
 
+    use HasProjectScopedQueries;
     use SoftDeletes;
 
     protected $fillable = [
@@ -56,9 +58,32 @@ class SourceControl extends AbstractModel
     }
 
     /**
+     * @return array<string, string>
+     */
+    public function cloneVariables(): array
+    {
+        if (! $this->isGithubApp()) {
+            return [];
+        }
+
+        /** @var GithubApp $provider */
+        $provider = $this->provider();
+
+        return ['GIT_HTTP_TOKEN' => $provider->installationAccessToken()];
+    }
+
+    /**
      * @return array<int, mixed>
      */
     public static function siteValidationRules(Server $server): array
+    {
+        return self::repositoryValidationRules($server->project_id);
+    }
+
+    /**
+     * @return array<int, mixed>
+     */
+    public static function repositoryValidationRules(int $projectId): array
     {
         /** @var array<string, array<string, mixed>> $providers */
         $providers = config('source-control.providers', []);
@@ -72,11 +97,9 @@ class SourceControl extends AbstractModel
             'required',
             Rule::exists('source_controls', 'id')
                 ->whereIn('provider', $usableProviders)
-                ->where(function ($query) use ($server): void {
-                    $query->where('user_id', $server->user_id)
-                        ->where(function ($q) use ($server): void {
-                            $q->where('project_id', $server->project_id)->orWhereNull('project_id');
-                        });
+                ->withoutTrashed()
+                ->where(function ($query) use ($projectId): void {
+                    $query->where('project_id', $projectId)->orWhereNull('project_id');
                 }),
         ];
     }
@@ -94,6 +117,14 @@ class SourceControl extends AbstractModel
     public function getRepo(string $repo): mixed
     {
         return $this->provider()->getRepo($repo);
+    }
+
+    /**
+     * @return HasMany<Application, covariant $this>
+     */
+    public function applications(): HasMany
+    {
+        return $this->hasMany(Application::class);
     }
 
     /**
@@ -118,20 +149,5 @@ class SourceControl extends AbstractModel
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
-    }
-
-    /**
-     * @return Builder<SourceControl>
-     */
-    public static function getByProjectId(int $projectId, User $user): Builder
-    {
-        /** @var Builder<SourceControl> $query */
-        $query = static::query();
-
-        return $query
-            ->where('user_id', $user->id)
-            ->where(function (Builder $query) use ($projectId): void {
-                $query->where('project_id', $projectId)->orWhereNull('project_id');
-            });
     }
 }

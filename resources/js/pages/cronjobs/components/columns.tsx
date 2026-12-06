@@ -1,96 +1,86 @@
 import { ColumnDef } from '@tanstack/react-table';
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog';
+import { Link } from '@inertiajs/react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
-import { useForm } from '@inertiajs/react';
-import { LoaderCircleIcon, MoreVerticalIcon } from 'lucide-react';
-import FormSuccessful from '@/components/form-successful';
-import React, { useState } from 'react';
+import { LockKeyholeIcon, MoreVerticalIcon } from 'lucide-react';
 import { CronJob } from '@/types/cronjob';
 import { Badge } from '@/components/ui/badge';
 import DateTime from '@/components/date-time';
-import CronJobForm from '@/pages/cronjobs/components/form';
 import CopyableBadge from '@/components/copyable-badge';
 import { Site } from '@/types/site';
+import { useDialog } from '@/hooks/use-dialog';
 
 function Action({ type, cronJob, site }: { type: 'enable' | 'disable'; cronJob: CronJob; site?: Site }) {
-  const form = useForm();
-
-  const submit = () => {
-    const routeName = site
-      ? type === 'enable'
-        ? 'cronjobs.site.enable'
-        : 'cronjobs.site.disable'
-      : type === 'enable'
-        ? 'cronjobs.enable'
-        : 'cronjobs.disable';
-
-    const routeParams = site ? { server: cronJob.server_id, site: site.id, cronJob: cronJob.id } : { server: cronJob.server_id, cronJob: cronJob.id };
-
-    form.post(route(routeName, routeParams), {
-      onSuccess: () => {
-        // The page will refresh automatically
-      },
-    });
-  };
+  const dialog = useDialog();
 
   return (
-    <DropdownMenuItem onSelect={(e) => e.preventDefault()} onClick={submit} disabled={form.processing}>
-      {form.processing && <LoaderCircleIcon className="mr-2 h-4 w-4 animate-spin" />}
-      <FormSuccessful successful={form.recentlySuccessful} />
+    <DropdownMenuItem
+      onSelect={() =>
+        dialog.confirm.open({
+          title: `${type === 'enable' ? 'Enable' : 'Disable'} cron job`,
+          description: `Are you sure you want to ${type} this cron job?`,
+          method: 'post',
+          url: `${cronJob.component_url ?? `/servers/${cronJob.server_id}${site ? `/sites/${site.id}` : ''}`}/cronjobs/${cronJob.id}/${type}`,
+        })
+      }
+    >
       {type === 'enable' ? 'Enable' : 'Disable'}
     </DropdownMenuItem>
   );
 }
 
 function Delete({ cronJob, site }: { cronJob: CronJob; site?: Site }) {
-  const [open, setOpen] = useState(false);
-  const form = useForm();
+  const dialog = useDialog();
 
-  const submit = () => {
-    const routeName = site ? 'cronjobs.site.destroy' : 'cronjobs.destroy';
-    const routeParams = site ? { server: cronJob.server_id, site: site.id, cronJob: cronJob } : { server: cronJob.server_id, cronJob: cronJob };
-
-    form.delete(route(routeName, routeParams), {
-      onSuccess: () => {
-        setOpen(false);
-      },
-    });
-  };
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <DropdownMenuItem variant="destructive" onSelect={(e) => e.preventDefault()}>
-          Delete
-        </DropdownMenuItem>
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Delete cronJob</DialogTitle>
-          <DialogDescription className="sr-only">Delete cronJob</DialogDescription>
-        </DialogHeader>
-        <p className="p-4">Are you sure you want to delete this cron job? This action cannot be undone.</p>
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button variant="outline">Cancel</Button>
-          </DialogClose>
-          <Button variant="destructive" disabled={form.processing} onClick={submit}>
-            {form.processing && <LoaderCircleIcon className="animate-spin" />}
-            <FormSuccessful successful={form.recentlySuccessful} />
-            Delete
+    <DropdownMenuItem
+      variant="destructive"
+      onSelect={() =>
+        dialog.confirm.open({
+          title: 'Delete cron job',
+          description: 'Are you sure you want to delete this cron job? This action cannot be undone.',
+          variant: 'destructive',
+          confirmLabel: 'Delete',
+          method: 'delete',
+          url: `${cronJob.component_url ?? `/servers/${cronJob.server_id}${site ? `/sites/${site.id}` : ''}`}/cronjobs/${cronJob.id}`,
+        })
+      }
+    >
+      Delete
+    </DropdownMenuItem>
+  );
+}
+
+export function Actions({ cronJob, site, canManage = true }: { cronJob: CronJob; site?: Site; canManage?: boolean }) {
+  const dialog = useDialog();
+
+  if (cronJob.managed)
+    return (
+      <span className="text-muted-foreground flex items-center justify-end gap-2 text-sm">
+        <LockKeyholeIcon className="size-4" />
+        Capability managed
+      </span>
+    );
+  if (!canManage) return null;
+
+  return (
+    <div className="flex items-center justify-end">
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" className="h-8 w-8 p-0">
+            <span className="sr-only">Open menu</span>
+            <MoreVerticalIcon />
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={() => dialog.cronjobForm.open({ serverId: cronJob.server_id, site, cronJob })}>Edit</DropdownMenuItem>
+          {cronJob.status === 'disabled' && <Action type="enable" cronJob={cronJob} site={site} />}
+          {cronJob.status === 'ready' && <Action type="disable" cronJob={cronJob} site={site} />}
+          <DropdownMenuSeparator />
+          <Delete cronJob={cronJob} site={site} />
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
   );
 }
 
@@ -135,6 +125,20 @@ function getColumns(site?: Site, sites?: Array<{ id: number; domain: string }>):
       },
     },
     {
+      accessorKey: 'component_name',
+      header: 'Component',
+      enableColumnFilter: true,
+      enableSorting: true,
+      cell: ({ row }) =>
+        row.original.component_url ? (
+          <Link href={row.original.component_url} className="hover:underline">
+            {row.original.component_name ?? `Component #${row.original.component_id}`}
+          </Link>
+        ) : (
+          <span>-</span>
+        ),
+    },
+    {
       accessorKey: 'frequency',
       header: 'Frequency',
       enableColumnFilter: true,
@@ -163,27 +167,7 @@ function getColumns(site?: Site, sites?: Array<{ id: number; domain: string }>):
       enableColumnFilter: false,
       enableSorting: false,
       cell: ({ row }) => {
-        return (
-          <div className="flex items-center justify-end">
-            <DropdownMenu modal={false}>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" className="h-8 w-8 p-0">
-                  <span className="sr-only">Open menu</span>
-                  <MoreVerticalIcon />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <CronJobForm serverId={row.original.server_id} site={site} cronJob={row.original}>
-                  <DropdownMenuItem onSelect={(e) => e.preventDefault()}>Edit</DropdownMenuItem>
-                </CronJobForm>
-                {row.original.status === 'disabled' && <Action type="enable" cronJob={row.original} site={site} />}
-                {row.original.status === 'ready' && <Action type="disable" cronJob={row.original} site={site} />}
-                <DropdownMenuSeparator />
-                <Delete cronJob={row.original} site={site} />
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        );
+        return <Actions cronJob={row.original} site={site} />;
       },
     },
   ];

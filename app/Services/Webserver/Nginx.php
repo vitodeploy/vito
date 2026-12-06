@@ -6,6 +6,7 @@ use App\Actions\Site\EnsureSiteVerificationKey;
 use App\Actions\Webserver\AbstractGenerateConfig;
 use App\Actions\Webserver\GenerateNginxConfig;
 use App\DTOs\ServiceLog;
+use App\Enums\ComponentType;
 use App\Exceptions\SSHError;
 use App\Exceptions\SSLCreationException;
 use App\Models\Site;
@@ -92,8 +93,6 @@ class Nginx extends AbstractWebserver implements HasLogs
      */
     public function createVHost(Site $site): void
     {
-        // We need to get the isolated user first, if the site is isolated
-        // otherwise, use the default ssh user
         $ssh = $this->service->server->ssh($site->user);
 
         $ssh->exec(
@@ -272,13 +271,16 @@ class Nginx extends AbstractWebserver implements HasLogs
         );
     }
 
-    public function version(): string
+    public function versionCommand(): ?string
     {
-        $version = $this->service->server->ssh()->exec(
-            'nginx -v 2>&1 | awk -F/ \'{print $2}\';'
-        );
+        return 'nginx -v 2>&1 | awk -F/ \'{print $2}\';';
+    }
 
-        return str(trim($version))->before(' ');
+    public function parseVersionOutput(string $output): ?string
+    {
+        $version = str(trim($output))->before(' ')->toString();
+
+        return $version === '' ? null : $version;
     }
 
     public function logs(): array
@@ -312,6 +314,22 @@ class Nginx extends AbstractWebserver implements HasLogs
                 source: ServiceLog::SOURCE_FILE,
                 target: '/var/log/nginx/'.$site->domain.'-error.log',
             );
+        }
+
+        $this->service->server->loadMissing('components.capabilities');
+        foreach ($this->service->server->components->sortBy('id') as $component) {
+            if ($component->type !== ComponentType::LOAD_BALANCER && ! $component->capabilities->contains('capability', 'web')) {
+                continue;
+            }
+            foreach (['access', 'error'] as $type) {
+                $logs[] = new ServiceLog(
+                    key: 'nginx:component:'.$component->id.':'.$type,
+                    serviceLabel: 'NGINX',
+                    label: $component->name.' '.$type.' log (component #'.$component->id.')',
+                    source: ServiceLog::SOURCE_FILE,
+                    target: '/var/log/nginx/component-'.$component->id.'-'.$type.'.log',
+                );
+            }
         }
 
         return $logs;

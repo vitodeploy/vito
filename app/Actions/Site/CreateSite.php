@@ -2,6 +2,7 @@
 
 namespace App\Actions\Site;
 
+use App\Actions\HostedDomain\AssertHostAvailable;
 use App\Enums\HostedDomainStatus;
 use App\Enums\HostedDomainType;
 use App\Enums\SiteStatus;
@@ -13,11 +14,16 @@ use App\Models\IsolatedUser;
 use App\Models\Server;
 use App\Models\Service;
 use App\Models\Site;
+use App\Models\User;
 use App\Services\Webserver\Webserver;
 use App\Tooling\ToolingRegistry;
 use App\ValidationRules\DomainRule;
 use Exception;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -32,14 +38,28 @@ class CreateSite
      *
      * @throws Throwable
      */
-    public function create(Server $server, array $input): Site
+    public function create(Server $server, array $input, User $actor): Site
+    {
+        return app(AssertHostAvailable::class)->run($server->id, 'domain', fn (): Site => $this->createLocked($server, $input, $actor));
+    }
+
+    /** @param array<string, mixed> $input */
+    private function createLocked(Server $server, array $input, User $actor): Site
     {
         $input = $this->lockRuntimeVersionsToExistingUser($server, $input);
 
         $this->validate($server, $input);
 
-        DB::beginTransaction();
+        $lock = $server->isolatedUserLock($input['user']);
         try {
+            $lock->block(30);
+        } catch (LockTimeoutException) {
+            throw ValidationException::withMessages(['user' => 'Another operation on this Linux user is in progress. Please retry.']);
+        }
+
+        try {
+            DB::beginTransaction();
+            $input = $this->lockRuntimeVersionsToExistingUser($server, $input);
             $user = $input['user'];
 
             $isolatedUser = $user !== $server->getSshUser()
@@ -66,7 +86,6 @@ class CreateSite
                 }
             }
 
-            // fields based on the type
             $site->fill($site->type()->createFields($input));
 
             /** @var Service $webserver */
@@ -75,9 +94,10 @@ class CreateSite
             $webserverHandler = $webserver->handler();
             $site->fill($webserverHandler->siteDefaults());
 
-            // check has access to repository
             try {
                 if ($site->sourceControl) {
+                    Gate::forUser($actor)->authorize('view', $site->sourceControl);
+
                     $site->sourceControl->getRepo($site->repository);
                 }
             } catch (SourceControlIsNotConnected) {
@@ -94,10 +114,8 @@ class CreateSite
                 ]);
             }
 
-            // set type data
             $site->type_data = $site->type()->data($input);
 
-            // save
             $site->save();
 
             $defaultSslMethod = $webserverHandler->defaultSslMethod();
@@ -118,20 +136,25 @@ class CreateSite
                 ]);
             }
 
-            // create base commands if any
             $site->commands()->createMany($site->type()->baseCommands());
 
             DB::commit();
-
-            dispatch(new CreateJob($site));
-
-            return $site;
         } catch (Exception $e) {
             DB::rollBack();
+            if ($e instanceof AuthorizationException || $e instanceof RequestException) {
+                throw $e;
+            }
+
             throw ValidationException::withMessages([
                 'type' => $e->getMessage(),
             ]);
+        } finally {
+            $lock->release();
         }
+
+        dispatch(new CreateJob($site));
+
+        return $site;
     }
 
     private function validate(Server $server, array $input): void
@@ -144,9 +167,15 @@ class CreateSite
             'domain' => [
                 'required',
                 new DomainRule,
-                Rule::unique('sites', 'domain')->where(fn ($query) => $query->where('server_id', $server->id)),
+            ],
+            'aliases' => [
+                'nullable',
+                'array',
             ],
             'aliases.*' => [
+                'bail',
+                'required',
+                'string',
                 new DomainRule,
             ],
             'user' => [
@@ -154,14 +183,16 @@ class CreateSite
                 'regex:'.self::ISOLATED_USER_PATTERN,
                 'min:3',
                 'max:32',
-                Rule::notIn(array_unique(array_merge(
-                    config('core.reserved_user_names'),
-                    [$server->getSshUser()]
-                ))),
+                Rule::notIn($server->reservedUserNames()),
             ],
         ];
 
         Validator::make($input, array_merge($rules, $this->typeRules($server, $input)))->validate();
+
+        app(AssertHostAvailable::class)->assert($server, $input['domain'], 'domain');
+        foreach ($input['aliases'] ?? [] as $index => $alias) {
+            app(AssertHostAvailable::class)->assert($server, $alias, 'aliases.'.$index);
+        }
     }
 
     /**

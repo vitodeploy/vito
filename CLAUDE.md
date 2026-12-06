@@ -11,7 +11,7 @@
 
 ## Stack
 
-Laravel 12 (L10 structure), PHP 8.4, Inertia v2, React 19, Tailwind v4, PHPUnit 11
+Laravel 13 (L10 structure), PHP 8.4, Inertia v2, React 19, Tailwind v4, Pest 5 / PHPUnit 13
 
 ## Laravel Boost MCP Tools
 
@@ -25,7 +25,7 @@ Laravel 12 (L10 structure), PHP 8.4, Inertia v2, React 19, Tailwind v4, PHPUnit 
 ## PHP
 
 - Curly braces always. Constructor property promotion. Explicit return types on all methods.
-- PHPDoc blocks for documentation. **No inline `//` comments inside function or method bodies** (migrations excepted).
+- Avoid commenting unless it is necessary and only on Doc Blocks. no inline commenting.
 - Use array shapes in PHPDoc where appropriate.
 - Avoid `DB::`, prefer `Model::query()`. Eager load to prevent N+1.
 - Use `config()` not `env()` outside config files.
@@ -35,6 +35,7 @@ Laravel 12 (L10 structure), PHP 8.4, Inertia v2, React 19, Tailwind v4, PHPUnit 
 Vito has a specific architecture. Match these patterns exactly:
 
 - **Models** extend `app/Models/AbstractModel.php`, NOT `Illuminate\Database\Eloquent\Model`. `AbstractModel` includes `HasTimezoneTimestamps` and `jsonUpdate()`.
+- **Shared owners**: `Deployment`, `DeploymentScript`, `Worker`, `CronJob`, `GitHook`, `Ssl` must use `HasExclusiveOwner`; extend `ownerColumns()` for new owners and never bypass its saving guard.
 - **Enums** implement `app/Contracts/VitoEnum.php` — requires `getColor(): string` and `getText(): string`. Cast enum properties to their enum class on the model.
 - **Actions** in `app/Actions/` hold ALL business logic. Methods named `create()` / `update()` / `handle()` / `run()` / `install()` etc. Validate inside the Action with `Validator::make()`; extract to a private `validate()` when rules are complex. Compose Actions instead of building monoliths.
 - **Controllers** are thin: receive request → call Action → return response. Use `Spatie\RouteAttributes` (`#[Get]`, `#[Post]`, `#[Prefix]`, `#[Middleware]`) and ALWAYS name routes (`#[Get('/', name: 'servers.index')]`). Return `Inertia::render()` for web, `JsonResource` for API. Call `$this->authorize()` for policy checks.
@@ -67,6 +68,7 @@ Vito has a specific architecture. Match these patterns exactly:
 
 - Inertia pages in `resources/js/pages/`. React components in `resources/js/components/`. Functional components + hooks.
 - Forms: use the `useForm` helper, follow existing patterns. Navigation: `<Link>` or `router.visit()` — never raw `<a>` for internal routes.
+- **Dialogs**: all modals/sheets use the centralized registry (`resources/js/components/dialogs/registry.ts`) opened via `useDialog()` — `dialog.<key>.open(props)`, or `dialog.confirm.open({...})` for simple confirms. Never nest `<Dialog>`/`<DialogTrigger>` inside a `DropdownMenuItem`. **Read the "Dialogs" section of `.github/instructions/frontend.instructions.md` before adding or changing any dialog.**
 - Tailwind v4: `@import "tailwindcss"`, `@theme` for config, **`gap-*` over margins** for sibling spacing.
 - Use Shadcn components and semantic tokens (`text-foreground`, `bg-background`, `text-muted-foreground`). Avoid hard-coded colors and custom CSS.
 - **React hooks**: include ALL dependencies in `useEffect` / `useMemo` / `useCallback` arrays. Return cleanup for timers/subscriptions. Stale closures from missing deps are a recurring bug here.
@@ -77,7 +79,7 @@ Vito has a specific architecture. Match these patterns exactly:
 
 ## Testing
 
-- PHPUnit only. Create with `php artisan make:test --phpunit`.
+- Pest 5 only. Create with `php artisan make:test --pest`.
 - `TestCase` provides `$this->user`, `$this->server`, `$this->site` pre-configured.
 - Test logic only, not framework. Use factories. RefreshDatabase trait.
 - Add to existing test files when possible. Run minimal tests with `--filter`.
@@ -85,6 +87,15 @@ Vito has a specific architecture. Match these patterns exactly:
 - Feature tests for user flows, Unit tests for isolated logic.
 - Use `SSH::fake()` for SSH operations and `Http::fake()` for HTTP — never make real connections.
 - Use `assertDatabaseHas()` for DB assertions.
+
+## Architecture Tests
+
+- `tests/Arch/` enforces the rules in this file as executable Pest tests. **A failing architecture rule means the code is wrong — fix the code, don't exempt it.**
+- Every exception lives in ONE registry: `ArchTestCase::EXCEPTIONS` in `tests/ArchTestCase.php`, keyed and referenced via `ArchTestCase::except('key')`.
+- **NEVER add an entry to `EXCEPTIONS` without the user's explicit permission.** The only acceptable case is when you are adding or changing a rule and existing code cannot be brought into line in that same change.
+- Before asking permission, tell the user: which rule stops applying and to which classes, what that rule was protecting against, that the exemption is permanent until deliberately removed, and what fixing the code instead would cost. A general "sounds good" on surrounding work is not permission.
+- Removing entries after fixing the code needs no permission — lists may shrink freely, never grow.
+- **Read `.github/instructions/architecture-tests.instructions.md` before adding or changing any architecture rule.** It covers the Pest gotcha where negative dependency rules silently pass when given an array of source namespaces, and the requirement to prove a new rule can actually fail.
 
 ## API
 

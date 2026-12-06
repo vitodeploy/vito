@@ -3,6 +3,7 @@
 namespace App\Jobs\Site;
 
 use App\Actions\Site\BroadcastSiteUpdate;
+use App\Actions\Worker\RestartSiteWorkers;
 use App\DTOs\SocketEventDTO;
 use App\Enums\DeploymentStatus;
 use App\Events\SocketEvent;
@@ -11,7 +12,6 @@ use App\Http\Resources\DeploymentResource;
 use App\Models\Deployment;
 use App\Models\ServerLog;
 use App\Notifications\DeploymentCompleted;
-use App\Services\ProcessManager\ProcessManager;
 use App\SSH\OS\Git;
 use App\Traits\UniqueQueue;
 use Exception;
@@ -23,10 +23,14 @@ class DeployJob implements ShouldQueue
     use Queueable;
     use UniqueQueue;
 
+    protected ?string $checkoutCommit = null;
+
     public function __construct(
         protected Deployment $deployment,
-        protected bool $isModern = true
+        protected bool $isModern = true,
+        ?string $checkoutCommit = null
     ) {
+        $this->checkoutCommit = $checkoutCommit;
         $this->onQueue('ssh');
     }
 
@@ -68,7 +72,7 @@ class DeployJob implements ShouldQueue
         if ($this->isModern && $current) {
             $this->deployment->site->server->ssh($site->user)->exec(
                 view('ssh.modern-deployment.release', [
-                    'site' => $site,
+                    'basePath' => $site->basePath(),
                     'releasePath' => $current->path(),
                 ]),
                 'release',
@@ -91,6 +95,7 @@ class DeployJob implements ShouldQueue
 
     private function handleClassicDeployment($site, $log): void
     {
+        app(Git::class)->refreshSshHost($site);
         $site->server->os()->runScript(
             path: $site->path,
             script: $site->deploymentScript->content,
@@ -103,19 +108,15 @@ class DeployJob implements ShouldQueue
             aliases: $site->environmentAliases(),
         );
 
-        if ($site->deploymentScript->shouldRestartWorkers()) {
-            /** @var ProcessManager $processManager */
-            $processManager = $site->server->processManager()->handler();
-            $workerIds = $site->workers()->pluck('id')->toArray();
-            $processManager->restartByIds($workerIds, $site->id);
+        if ($site->deploymentScriptFor(false)?->shouldRestartWorkers()) {
+            app(RestartSiteWorkers::class)->restart($site, $log);
         }
     }
 
     private function handleModernDeployment($site, $log): void
     {
-        app(Git::class)->clone($site, $this->deployment->path());
+        app(Git::class)->clone($site, $this->deployment->path(), $this->checkoutCommit);
 
-        // build
         $site->server->os()->runScript(
             path: $this->deployment->path(),
             script: $site->buildScript->content ?? '',
@@ -128,7 +129,6 @@ class DeployJob implements ShouldQueue
             aliases: $site->environmentAliases(),
         );
 
-        // link resources
         $site->server->ssh($site->user)
             ->variables($site->environmentVariables($this->deployment))
             ->exec(
@@ -140,7 +140,6 @@ class DeployJob implements ShouldQueue
                 $site->id
             );
 
-        // pre-flight
         $site->server->os()->runScript(
             path: $this->deployment->path(),
             script: $site->preFlightScript->content ?? '',
@@ -153,21 +152,17 @@ class DeployJob implements ShouldQueue
             aliases: $site->environmentAliases(),
         );
 
-        // release
         $site->server->ssh($site->user)->exec(
             view('ssh.modern-deployment.release', [
-                'site' => $site,
+                'basePath' => $site->basePath(),
                 'releasePath' => $this->deployment->path(),
             ]),
             'release',
             $site->id
         );
 
-        if ($site->preFlightScript?->shouldRestartWorkers()) {
-            /** @var ProcessManager $processManager */
-            $processManager = $site->server->processManager()->handler();
-            $workerIds = $site->workers()->pluck('id')->toArray();
-            $processManager->restartByIds($workerIds, $site->id);
+        if ($site->deploymentScriptFor(true)?->shouldRestartWorkers()) {
+            app(RestartSiteWorkers::class)->restart($site, $log);
         }
     }
 }

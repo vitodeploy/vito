@@ -1,0 +1,48 @@
+<?php
+
+namespace App\ValidationRules;
+
+use App\Enums\OperatingSystem;
+use Closure;
+use Illuminate\Contracts\Validation\DataAwareRule;
+use Illuminate\Contracts\Validation\ValidationRule;
+use Illuminate\Support\Str;
+
+class ServiceVersionAvailableRule implements DataAwareRule, ValidationRule
+{
+    /**
+     * @var array<string, mixed>
+     */
+    private array $data = [];
+
+    public function __construct(private ?OperatingSystem $os) {}
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public function setData(array $data): static
+    {
+        $this->data = $data;
+
+        return $this;
+    }
+
+    public function validate(string $attribute, mixed $value, Closure $fail): void
+    {
+        $service = data_get($this->data, Str::replaceLast('version', 'name', $attribute));
+
+        if (! $this->os || ! is_scalar($value) || ! is_string($service) || ! array_key_exists($service, config('service.services'))) {
+            return;
+        }
+
+        $version = (string) $value;
+
+        if (in_array($version, (array) config("service.services.$service.unavailable_versions.{$this->os->value}"), true)) {
+            $fail(':service :version is not available on :os.')->translate([
+                'service' => config("service.services.$service.label"),
+                'version' => $version,
+                'os' => $this->os->getLabel(),
+            ]);
+        }
+    }
+}

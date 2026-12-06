@@ -1,179 +1,233 @@
 <?php
 
-namespace Tests\Feature;
-
 use App\Enums\FirewallRuleStatus;
 use App\Facades\SSH;
 use App\Models\FirewallRule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Inertia\Testing\AssertableInertia;
-use PHPUnit\Framework\Attributes\DataProvider;
-use Tests\TestCase;
 
-class FirewallTest extends TestCase
-{
-    use RefreshDatabase;
+uses(RefreshDatabase::class);
 
-    public function test_create_firewall_rule(): void
-    {
-        SSH::fake();
+test('create firewall rule', function () {
+    SSH::fake();
 
-        $this->actingAs($this->user);
+    $this->actingAs($this->user);
 
-        $this->post(route('firewall.store', ['server' => $this->server]), [
-            'name' => 'Test',
+    $this->post(route('firewall.store', ['server' => $this->server]), [
+        'name' => 'Test',
+        'type' => 'allow',
+        'protocol' => 'tcp',
+        'port' => '1234',
+        'source' => '0.0.0.0',
+        'mask' => '1',
+    ])
+        ->assertSessionDoesntHaveErrors();
+
+    $this->assertDatabaseHas('firewall_rules', [
+        'port' => '1234',
+        'status' => FirewallRuleStatus::READY,
+    ]);
+});
+
+test('see firewall rules', function () {
+    $this->actingAs($this->user);
+
+    FirewallRule::factory()->create([
+        'server_id' => $this->server->id,
+    ]);
+
+    $this->get(route('firewall', $this->server))
+        ->assertSuccessful()
+        ->assertInertia(fn (AssertableInertia $page) => $page->component('firewall/index'));
+});
+
+test('create firewall rule with port range', function () {
+    SSH::fake();
+
+    $this->actingAs($this->user);
+
+    $this->post(route('firewall.store', ['server' => $this->server]), [
+        'name' => 'Range',
+        'type' => 'allow',
+        'protocol' => 'tcp',
+        'port' => '3000:3010',
+        'source' => null,
+        'mask' => null,
+    ])
+        ->assertSessionDoesntHaveErrors();
+
+    $this->assertDatabaseHas('firewall_rules', [
+        'port' => '3000:3010',
+        'status' => FirewallRuleStatus::READY,
+    ]);
+
+    SSH::assertExecutedContains('port 3000:3010');
+});
+
+test('port validation accepts max span', function () {
+    SSH::fake();
+
+    $this->actingAs($this->user);
+
+    $this->post(route('firewall.store', ['server' => $this->server]), [
+        'name' => 'MaxSpan',
+        'type' => 'allow',
+        'protocol' => 'tcp',
+        'port' => '1:65535',
+        'source' => null,
+        'mask' => null,
+    ])->assertSessionDoesntHaveErrors();
+
+    $this->assertDatabaseHas('firewall_rules', [
+        'port' => '1:65535',
+    ]);
+});
+
+test('port validation rejects invalid input', function (string $port) {
+    $this->actingAs($this->user);
+
+    $this->from(route('firewall', $this->server))
+        ->post(route('firewall.store', ['server' => $this->server]), [
+            'name' => 'Invalid',
             'type' => 'allow',
             'protocol' => 'tcp',
-            'port' => '1234',
-            'source' => '0.0.0.0',
-            'mask' => '1',
-        ])
-            ->assertSessionDoesntHaveErrors();
-
-        $this->assertDatabaseHas('firewall_rules', [
-            'port' => '1234',
-            'status' => FirewallRuleStatus::READY,
-        ]);
-    }
-
-    public function test_see_firewall_rules(): void
-    {
-        $this->actingAs($this->user);
-
-        FirewallRule::factory()->create([
-            'server_id' => $this->server->id,
-        ]);
-
-        $this->get(route('firewall', $this->server))
-            ->assertSuccessful()
-            ->assertInertia(fn (AssertableInertia $page) => $page->component('firewall/index'));
-    }
-
-    public function test_create_firewall_rule_with_port_range(): void
-    {
-        SSH::fake();
-
-        $this->actingAs($this->user);
-
-        $this->post(route('firewall.store', ['server' => $this->server]), [
-            'name' => 'Range',
-            'type' => 'allow',
-            'protocol' => 'tcp',
-            'port' => '3000:3010',
+            'port' => $port,
             'source' => null,
             'mask' => null,
         ])
-            ->assertSessionDoesntHaveErrors();
+        ->assertSessionHasErrors(['port']);
+})->with('invalidPortProvider');
 
-        $this->assertDatabaseHas('firewall_rules', [
-            'port' => '3000:3010',
-            'status' => FirewallRuleStatus::READY,
-        ]);
+/**
+ * @return array<string, array<int, string>>
+ */
+dataset('invalidPortProvider', function () {
+    return [
+        'zero' => ['0'],
+        'above max' => ['65536'],
+        'both above max' => ['100000:200000'],
+        'reversed range' => ['5000:4000'],
+        'equal range' => ['3000:3000'],
+        'non-numeric' => ['abc'],
+        'trailing colon' => ['3000:'],
+        'leading zero' => ['01234'],
+        'empty' => [''],
+    ];
+});
 
-        SSH::assertExecutedContains('port 3000:3010');
-    }
+test('existing single port rule can be edited', function () {
+    SSH::fake();
 
-    public function test_port_validation_accepts_max_span(): void
-    {
-        SSH::fake();
+    $this->actingAs($this->user);
 
-        $this->actingAs($this->user);
+    $rule = FirewallRule::factory()->create([
+        'server_id' => $this->server->id,
+        'port' => '22',
+    ]);
 
-        $this->post(route('firewall.store', ['server' => $this->server]), [
-            'name' => 'MaxSpan',
-            'type' => 'allow',
-            'protocol' => 'tcp',
-            'port' => '1:65535',
-            'source' => null,
-            'mask' => null,
-        ])->assertSessionDoesntHaveErrors();
+    $this->put(route('firewall.update', [
+        'server' => $this->server,
+        'firewallRule' => $rule,
+    ]), [
+        'name' => 'SSH',
+        'type' => 'allow',
+        'protocol' => 'tcp',
+        'port' => '2222',
+        'source' => null,
+        'mask' => null,
+    ])->assertSessionDoesntHaveErrors();
 
-        $this->assertDatabaseHas('firewall_rules', [
-            'port' => '1:65535',
-        ]);
-    }
+    $this->assertDatabaseHas('firewall_rules', [
+        'id' => $rule->id,
+        'port' => '2222',
+    ]);
+});
 
-    #[DataProvider('invalidPortProvider')]
-    public function test_port_validation_rejects_invalid_input(string $port): void
-    {
-        $this->actingAs($this->user);
+test('delete firewall rule', function () {
+    SSH::fake();
 
-        $this->from(route('firewall', $this->server))
-            ->post(route('firewall.store', ['server' => $this->server]), [
-                'name' => 'Invalid',
-                'type' => 'allow',
-                'protocol' => 'tcp',
-                'port' => $port,
-                'source' => null,
-                'mask' => null,
-            ])
-            ->assertSessionHasErrors(['port']);
-    }
+    $this->actingAs($this->user);
 
-    /**
-     * @return array<string, array<int, string>>
-     */
-    public static function invalidPortProvider(): array
-    {
-        return [
-            'zero' => ['0'],
-            'above max' => ['65536'],
-            'both above max' => ['100000:200000'],
-            'reversed range' => ['5000:4000'],
-            'equal range' => ['3000:3000'],
-            'non-numeric' => ['abc'],
-            'trailing colon' => ['3000:'],
-            'leading zero' => ['01234'],
-            'empty' => [''],
-        ];
-    }
+    $rule = FirewallRule::factory()->create([
+        'server_id' => $this->server->id,
+    ]);
 
-    public function test_existing_single_port_rule_can_be_edited(): void
-    {
-        SSH::fake();
+    $this->delete(route('firewall.destroy', [
+        'server' => $this->server,
+        'firewallRule' => $rule,
+    ]))->assertSessionDoesntHaveErrors();
 
-        $this->actingAs($this->user);
+    $this->assertDatabaseMissing('firewall_rules', [
+        'id' => $rule->id,
+    ]);
+});
 
-        $rule = FirewallRule::factory()->create([
-            'server_id' => $this->server->id,
-            'port' => '22',
-        ]);
+test('create firewall rules from multiple sources', function () {
+    SSH::fake();
 
-        $this->put(route('firewall.update', [
-            'server' => $this->server,
-            'firewallRule' => $rule,
-        ]), [
-            'name' => 'SSH',
-            'type' => 'allow',
-            'protocol' => 'tcp',
-            'port' => '2222',
-            'source' => null,
-            'mask' => null,
-        ])->assertSessionDoesntHaveErrors();
+    $this->actingAs($this->user);
 
-        $this->assertDatabaseHas('firewall_rules', [
-            'id' => $rule->id,
-            'port' => '2222',
-        ]);
-    }
+    $this->post(route('firewall.store', ['server' => $this->server]), [
+        'name' => 'Office',
+        'type' => 'allow',
+        'protocol' => 'tcp',
+        'port' => '443',
+        'source_any' => false,
+        'sources' => "203.0.113.4\n198.51.100.0/24, 2001:db8::/32\n203.0.113.4/32 2001:0db8:0:0::/32",
+    ])
+        ->assertSessionDoesntHaveErrors();
 
-    public function test_delete_firewall_rule(): void
-    {
-        SSH::fake();
+    expect(FirewallRule::query()->where('name', 'Office')->count())->toBe(3);
+    $this->assertDatabaseHas('firewall_rules', ['source' => '203.0.113.4', 'mask' => '32', 'status' => FirewallRuleStatus::READY]);
+    $this->assertDatabaseHas('firewall_rules', ['source' => '198.51.100.0', 'mask' => '24', 'status' => FirewallRuleStatus::READY]);
+    $this->assertDatabaseHas('firewall_rules', ['source' => '2001:db8::', 'mask' => '32', 'status' => FirewallRuleStatus::READY]);
+    SSH::assertExecutedContains('198.51.100.0/24');
+});
 
-        $this->actingAs($this->user);
+test('create firewall rules rejects invalid sources', function (string $sources) {
+    SSH::fake();
 
-        $rule = FirewallRule::factory()->create([
-            'server_id' => $this->server->id,
-        ]);
+    $this->actingAs($this->user);
 
-        $this->delete(route('firewall.destroy', [
-            'server' => $this->server,
-            'firewallRule' => $rule,
-        ]))->assertSessionDoesntHaveErrors();
+    $this->post(route('firewall.store', ['server' => $this->server]), [
+        'name' => 'Office',
+        'type' => 'allow',
+        'protocol' => 'tcp',
+        'port' => '443',
+        'source_any' => false,
+        'sources' => $sources,
+    ])
+        ->assertSessionHasErrors('sources');
 
-        $this->assertDatabaseMissing('firewall_rules', [
-            'id' => $rule->id,
-        ]);
-    }
-}
+    $this->assertDatabaseMissing('firewall_rules', ['name' => 'Office']);
+})->with([
+    'empty' => [''],
+    'invalid ip' => ["203.0.113.4\nnot-an-ip"],
+    'zero prefix' => ['0.0.0.0/0'],
+    'prefix too large' => ['10.0.0.0/33'],
+]);
+
+test('get cloudflare ips', function () {
+    Http::fake([
+        'api.cloudflare.com/*' => Http::response([
+            'result' => ['ipv4_cidrs' => ['173.245.48.0/20', 'invalid'], 'ipv6_cidrs' => ['2400:cb00::/32']],
+        ]),
+    ]);
+
+    $this->actingAs($this->user);
+
+    $this->getJson(route('firewall.cloudflare-ips', ['server' => $this->server]))
+        ->assertSuccessful()
+        ->assertExactJson(['173.245.48.0/20', '2400:cb00::/32']);
+});
+
+test('get cloudflare ips falls back to bundled list', function () {
+    Http::fake(['api.cloudflare.com/*' => Http::response(null, 500)]);
+
+    $this->actingAs($this->user);
+
+    $this->getJson(route('firewall.cloudflare-ips', ['server' => $this->server]))
+        ->assertSuccessful()
+        ->assertJsonFragment(['173.245.48.0/20']);
+});

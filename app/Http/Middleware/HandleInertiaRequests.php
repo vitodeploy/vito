@@ -3,23 +3,27 @@
 namespace App\Http\Middleware;
 
 use App\Actions\Bootstrap\GetBootstrap;
+use App\Http\Resources\ApplicationResource;
+use App\Http\Resources\EnvironmentResource;
+use App\Http\Resources\EnvironmentSummaryResource;
+use App\Http\Resources\NetworkResource;
 use App\Http\Resources\ProjectResource;
 use App\Http\Resources\ServerResource;
 use App\Http\Resources\SiteResource;
 use App\Http\Resources\UserResource;
+use App\Models\Application;
+use App\Models\Environment;
+use App\Models\Network;
 use App\Models\Server;
 use App\Models\Site;
 use App\Models\User;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
-use Tighten\Ziggy\Ziggy;
 
 class HandleInertiaRequests extends Middleware
 {
     /**
-     * The root template that's loaded on the first page visit.
-     *
      * @see https://inertiajs.com/server-side-setup#root-template
      *
      * @var string
@@ -27,8 +31,6 @@ class HandleInertiaRequests extends Middleware
     protected $rootView = 'app';
 
     /**
-     * Determines the current asset version.
-     *
      * @see https://inertiajs.com/asset-versioning
      */
     public function version(Request $request): ?string
@@ -37,8 +39,6 @@ class HandleInertiaRequests extends Middleware
     }
 
     /**
-     * Define the props that are shared by default.
-     *
      * @see https://inertiajs.com/shared-data
      *
      * @return array<string, mixed>
@@ -46,8 +46,6 @@ class HandleInertiaRequests extends Middleware
     public function share(Request $request): array
     {
         [$message, $author] = str(Inspiring::quotes()->random())->explode('-');
-
-        $ssrEnabled = (bool) config('inertia.ssr.enabled');
 
         /** @var ?User $user */
         $user = $request->user();
@@ -73,9 +71,59 @@ class HandleInertiaRequests extends Middleware
             if ($request->route('site')) {
                 /** @var Site $site */
                 $site = $request->route('site');
-                $site->load('hostedDomains.ssl');
+                $site->load('hostedDomains.ssl', 'workers');
                 $data['site'] = SiteResource::make($site);
             }
+        }
+
+        if ($request->route('network')) {
+            /** @var Network $network */
+            $network = $request->route('network');
+            if ($user && $user->can('view', $network)) {
+                if ($user->current_project_id !== $network->project_id) {
+                    $user->current_project_id = $network->project_id;
+                    $user->save();
+                    $user->unsetRelation('currentProject');
+                    $currentProject = $user->currentProject;
+                }
+
+                $data['network'] = fn () => NetworkResource::make(
+                    $network->load('serverProvider')->loadCount('servers')
+                );
+            }
+        }
+
+        if ($request->route('application')) {
+            /** @var Application $application */
+            $application = $request->route('application');
+            if ($user && $user->can('view', $application)) {
+                if ($user->current_project_id !== $application->project_id) {
+                    $user->current_project_id = $application->project_id;
+                    $user->save();
+                    $user->unsetRelation('currentProject');
+                    $currentProject = $user->currentProject;
+                }
+
+                $data['application'] = fn () => ApplicationResource::make($application);
+                $data['environments'] = fn () => EnvironmentSummaryResource::collection($application->environments()->orderBy('id')->get());
+                $data['applicationCan'] = fn () => [
+                    'update' => $user->can('update', $application),
+                    'createEnvironment' => $user->can('create', [Environment::class, $application]),
+                ];
+
+                if ($request->route('environment')) {
+                    /** @var Environment $environment */
+                    $environment = $request->route('environment');
+                    if ($user->can('view', [$environment, $application])) {
+                        $data['environment'] = fn () => EnvironmentResource::make($environment->loadCount('components')->loadExists(['components as needs_redeploy' => fn ($query) => $query->where('needs_redeploy', true)]));
+                    }
+                }
+            }
+        }
+
+        if ($user && $currentProject && $request->is('applications', 'applications/*') && $user->can('viewAny', [Application::class, $currentProject])) {
+            $data['projectApplications'] = fn () => Application::query()->where('project_id', $currentProject->id)->orderBy('name')->get(['id', 'name'])
+                ->map(fn (Application $item): array => ['id' => $item->id, 'name' => $item->name]);
         }
 
         return [
@@ -92,12 +140,6 @@ class HandleInertiaRequests extends Middleware
             ] : null,
             'csrf_token' => csrf_token(),
             'bootstrap_version' => app(GetBootstrap::class)->version(),
-            ...($ssrEnabled ? [
-                'ziggy' => fn (): array => [
-                    ...(new Ziggy)->toArray(),
-                    'location' => $request->url(),
-                ],
-            ] : []),
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),

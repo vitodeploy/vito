@@ -4,6 +4,7 @@ namespace App\Actions\StorageProvider;
 
 use App\Models\StorageProvider;
 use App\Models\User;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -16,7 +17,7 @@ class CreateStorageProvider
      *
      * @throws ValidationException
      */
-    public function create(User $user, array $input): StorageProvider
+    public function create(User $user, array $input, ?int $projectId): StorageProvider
     {
         $this->validate($input);
 
@@ -24,20 +25,25 @@ class CreateStorageProvider
             'user_id' => $user->id,
             'provider' => $input['provider'],
             'profile' => $input['name'],
-            'project_id' => isset($input['global']) && $input['global'] ? null : $user->currentProject?->id,
+            'project_id' => $projectId,
         ]);
 
         $storageProvider->credentials = $storageProvider->provider()->credentialData($input);
 
         try {
-            if (! $storageProvider->provider()->connect()) {
-                throw ValidationException::withMessages([
-                    'provider' => __("Couldn't connect to the provider"),
-                ]);
-            }
+            $connected = $storageProvider->provider()->connect($storageProvider->credentials);
         } catch (Throwable $e) {
+            Log::error('Failed to connect to storage provider', [
+                'provider' => $storageProvider->provider,
+                'exception' => get_class($e),
+            ]);
+
+            $connected = false;
+        }
+
+        if (! $connected) {
             throw ValidationException::withMessages([
-                'provider' => $e->getMessage(),
+                'provider' => __("Couldn't connect to the provider"),
             ]);
         }
 

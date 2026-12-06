@@ -3,9 +3,11 @@
 namespace App\Http\Controllers\API;
 
 use App\Actions\Site\CreateSite;
+use App\Actions\Site\DeleteSite;
 use App\Actions\Site\Deploy;
 use App\Actions\Site\DisableSsl;
 use App\Actions\Site\EnableSsl;
+use App\Actions\Site\GetEnv;
 use App\Actions\Site\RetrySite;
 use App\Actions\Site\UpdateDeploymentScript;
 use App\Actions\Site\UpdateEnv;
@@ -13,7 +15,7 @@ use App\Actions\Site\UpdateLoadBalancer;
 use App\Actions\Site\UpdateVhostGeneration;
 use App\Actions\Site\UpdateWebDirectory;
 use App\Exceptions\DeploymentScriptIsEmptyException;
-use App\Helpers\EnvParser;
+use App\Exceptions\SSHError;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\DeploymentResource;
 use App\Http\Resources\SiteResource;
@@ -52,7 +54,7 @@ class SiteController extends Controller
 
         $this->validateRoute($project, $server);
 
-        $site = app(CreateSite::class)->create($server, $request->all());
+        $site = app(CreateSite::class)->create($server, $request->all(), $request->user());
 
         return new SiteResource($site);
     }
@@ -68,13 +70,16 @@ class SiteController extends Controller
     }
 
     #[Delete('{site}', name: 'api.projects.servers.sites.delete', middleware: 'ability:write')]
-    public function delete(Project $project, Server $server, Site $site): Response
+    public function delete(Request $request, Project $project, Server $server, Site $site): Response
     {
         $this->authorize('delete', [$site, $server]);
 
         $this->validateRoute($project, $server, $site);
 
-        $site->delete();
+        app(DeleteSite::class)->delete($site, [
+            'domain' => $site->domain,
+            'cleanup' => $request->input('cleanup', false),
+        ]);
 
         return response()->noContent();
     }
@@ -111,7 +116,7 @@ class SiteController extends Controller
         $this->validateRoute($project, $server, $site);
 
         try {
-            $deployment = app(Deploy::class)->run($site);
+            $deployment = app(Deploy::class)->run($site, input: $request->only('commit_hash'));
 
             return new DeploymentResource($deployment);
         } catch (DeploymentScriptIsEmptyException) {
@@ -126,7 +131,12 @@ class SiteController extends Controller
 
         $this->validateRoute($project, $server, $site);
 
-        app(UpdateDeploymentScript::class)->update($site->deploymentScript, $request->all());
+        $site->ensureDeploymentScriptsExist();
+
+        $script = $site->activeDeploymentScript();
+        abort_if($script === null, 404);
+
+        app(UpdateDeploymentScript::class)->update($script, $request->all());
 
         return response()->noContent();
     }
@@ -139,30 +149,22 @@ class SiteController extends Controller
         $this->validateRoute($project, $server, $site);
 
         return response()->json([
-            'script' => $site->deploymentScript?->content,
+            'script' => $site->activeDeploymentScript()?->content,
         ]);
     }
 
+    /**
+     * @throws SSHError
+     */
     #[Get('{site}/env', name: 'api.projects.servers.sites.env.show', middleware: 'ability:read')]
-    public function showEnv(Project $project, Server $server, Site $site): JsonResponse
+    public function showEnv(Request $request, Project $project, Server $server, Site $site): JsonResponse
     {
         $this->authorize('view', [$site, $server]);
 
         $this->validateRoute($project, $server, $site);
 
-        $env = $site->getEnv();
-
-        if ($site->env_variables !== null) {
-            $variables = EnvParser::maskSecrets($site->env_variables);
-        } else {
-            $variables = EnvParser::parse($env);
-        }
-
         return response()->json([
-            'data' => [
-                'env' => $env,
-                'variables' => $variables,
-            ],
+            'data' => app(GetEnv::class)->get($site, reveal: $request->user()->can('revealEnv', [$site, $server])),
         ]);
     }
 

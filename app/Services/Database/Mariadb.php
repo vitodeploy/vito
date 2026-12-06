@@ -4,9 +4,13 @@ namespace App\Services\Database;
 
 use App\DTOs\ServiceLog;
 use App\Services\HasLogs;
+use App\Services\SupportsNetworking;
+use Illuminate\Contracts\View\View;
 
-class Mariadb extends AbstractDatabase implements HasLogs
+class Mariadb extends AbstractDatabase implements HasLogs, SupportsNetworking
 {
+    use ManagesMysqlNetworking;
+
     protected array $systemDbs = ['information_schema', 'performance_schema', 'mysql', 'sys'];
 
     protected array $systemUsers = [
@@ -32,13 +36,21 @@ class Mariadb extends AbstractDatabase implements HasLogs
         return 'mariadb';
     }
 
-    public function version(): string
+    protected function installScript(): View
     {
-        $version = $this->service->server->ssh()->exec(
-            'mariadb --version | grep -oE \'[0-9]+\.[0-9]+\.[0-9]+\' | head -n 1'
-        );
+        return view($this->getScriptView('install'), [
+            'version' => $this->service->version,
+        ]);
+    }
 
-        return trim($version);
+    public function versionCommand(): ?string
+    {
+        return 'mariadb --version | grep -oE \'[0-9]+\.[0-9]+\.[0-9]+\' | head -n 1';
+    }
+
+    protected function networkingManagesXPlugin(): bool
+    {
+        return false;
     }
 
     public function logs(): array

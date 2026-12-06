@@ -1,9 +1,9 @@
 import AdminLayout from '@/layouts/admin/layout';
-import { Head, router, useForm, usePage } from '@inertiajs/react';
+import { Head, useForm, usePage } from '@inertiajs/react';
 import Container from '@/components/container';
 import Heading from '@/components/heading';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardRow } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardRow, CardTitle } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -17,17 +17,7 @@ import CopyableField from '@/components/copyable-field';
 import { AlertTriangleIcon, ExternalLinkIcon, GithubIcon, LoaderCircleIcon, RefreshCcwIcon, Trash2Icon } from 'lucide-react';
 import { FormEvent } from 'react';
 import { SourceControl } from '@/types/source-control';
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog';
-import { useState } from 'react';
+import { useDialog } from '@/hooks/use-dialog';
 
 type GithubAppData = {
   app_id: number;
@@ -87,32 +77,35 @@ export default function GithubAppIndex() {
         {!githubApp ? <CreateAppCard manifest={manifest} manualSetup={manualSetup} /> : <ConfiguredCard app={githubApp} installPath={installPath} />}
 
         {githubApp && (
-          <Card>
-            <CardContent>
-              <div className="p-4">
-                <h3 className="text-sm font-medium">Connected installations</h3>
-                <p className="text-muted-foreground text-sm">Organizations that have installed this GitHub App.</p>
-              </div>
+          <Card className="overflow-hidden">
+            <CardHeader>
+              <CardTitle>Connected installations</CardTitle>
+              <CardDescription>Organizations that have installed this GitHub App.</CardDescription>
+            </CardHeader>
+            <CardContent className="bg-background">
               {installations.length === 0 ? (
                 <div className="text-muted-foreground p-4 text-sm">No installations yet. Install the app on a GitHub organization to begin.</div>
               ) : (
-                installations.map((sc) => (
-                  <CardRow key={sc.id}>
-                    <div className="flex items-center gap-3">
-                      <GithubIcon className="h-4 w-4" />
-                      <span className="font-medium">{sc.github_app?.account_login || sc.name}</span>
-                      <Badge variant="outline">{sc.github_app?.account_type || 'Account'}</Badge>
-                      {sc.global ? <Badge variant="success">global</Badge> : <Badge variant="danger">project</Badge>}
-                    </div>
-                    {sc.github_app?.html_url && (
-                      <a href={sc.github_app.html_url} target="_blank" rel="noopener noreferrer">
-                        <Button variant="outline" size="sm">
-                          <ExternalLinkIcon />
-                          Manage on GitHub
-                        </Button>
-                      </a>
-                    )}
-                  </CardRow>
+                installations.map((sc, index) => (
+                  <div key={sc.id}>
+                    <CardRow>
+                      <div className="flex items-center gap-3">
+                        <GithubIcon className="h-4 w-4" />
+                        <span className="font-medium">{sc.github_app?.account_login || sc.name}</span>
+                        <Badge variant="outline">{sc.github_app?.account_type || 'Account'}</Badge>
+                        {sc.global ? <Badge variant="success">global</Badge> : <Badge variant="danger">project</Badge>}
+                      </div>
+                      {sc.github_app?.html_url && (
+                        <a href={sc.github_app.html_url} target="_blank" rel="noopener noreferrer">
+                          <Button variant="outline" size="sm">
+                            <ExternalLinkIcon />
+                            Manage on GitHub
+                          </Button>
+                        </a>
+                      )}
+                    </CardRow>
+                    {index < installations.length - 1 && <Separator />}
+                  </div>
                 ))
               )}
             </CardContent>
@@ -199,7 +192,7 @@ function ManualSetupForm({ manualSetup }: { manualSetup: ManualSetup }) {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    form.post(route('github-app.manual'), {
+    form.post('/admin/github-app/manual', {
       preserveScroll: true,
       onSuccess: () => form.reset(),
     });
@@ -207,7 +200,6 @@ function ManualSetupForm({ manualSetup }: { manualSetup: ManualSetup }) {
 
   return (
     <div className="space-y-8">
-      {/* Step 1 */}
       <section className="space-y-4">
         <StepHeader
           number={1}
@@ -269,7 +261,6 @@ function ManualSetupForm({ manualSetup }: { manualSetup: ManualSetup }) {
 
       <Separator />
 
-      {/* Step 2 */}
       <section className="space-y-4">
         <StepHeader number={2} title="Paste the credentials below" description="Fill in the values GitHub gave you in Step 1, then save." />
 
@@ -363,29 +354,26 @@ function ManualSetupForm({ manualSetup }: { manualSetup: ManualSetup }) {
 
 function ConfiguredCard({ app, installPath }: { app: GithubAppData; installPath: string | null }) {
   return (
-    <Card>
-      <CardContent>
-        <CardRow>
-          <div>
-            <div className="font-medium">{app.name}</div>
-            <div className="text-muted-foreground text-xs">App ID {app.app_id}</div>
-          </div>
-          <div className="flex items-center gap-2">
-            {app.html_url && (
-              <a href={app.html_url} target="_blank" rel="noopener noreferrer">
-                <Button variant="outline" size="sm">
-                  <ExternalLinkIcon />
-                  Open on GitHub
-                </Button>
-              </a>
-            )}
-          </div>
-        </CardRow>
-        <Separator />
+    <Card className="overflow-hidden">
+      <CardHeader className="flex-row items-center justify-between gap-2">
+        <div className="space-y-1.5">
+          <CardTitle>{app.name}</CardTitle>
+          <CardDescription>App ID {app.app_id}</CardDescription>
+        </div>
+        {app.html_url && (
+          <a href={app.html_url} target="_blank" rel="noopener noreferrer">
+            <Button variant="outline" size="sm">
+              <ExternalLinkIcon />
+              Open on GitHub
+            </Button>
+          </a>
+        )}
+      </CardHeader>
+      <CardContent className="bg-background">
         <CardRow>
           <span>Install on a GitHub organization</span>
           {installPath && (
-            <a href={route('github-app.install')}>
+            <a href="/admin/github-app/install">
               <Button>
                 <GithubIcon />
                 Install
@@ -412,7 +400,7 @@ function SyncButton() {
   const form = useForm();
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    form.post(route('github-app.sync'), {
+    form.post('/admin/github-app/sync', {
       preserveScroll: true,
     });
   };
@@ -425,38 +413,25 @@ function SyncButton() {
 }
 
 function RemoveButton() {
-  const [open, setOpen] = useState(false);
-  const submit = () => {
-    router.delete(route('github-app.destroy'), {
-      onSuccess: () => setOpen(false),
-    });
-  };
+  const dialog = useDialog();
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button variant="destructive">
-          <Trash2Icon />
-          Remove
-        </Button>
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Remove GitHub App</DialogTitle>
-          <DialogDescription>
-            This clears the local app config. You should also delete the app on GitHub if you don&apos;t plan to reuse it. Installations with attached
-            sites cannot be removed.
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button variant="outline">Cancel</Button>
-          </DialogClose>
-          <Button variant="destructive" onClick={submit}>
-            Remove
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <Button
+      variant="destructive"
+      onClick={() =>
+        dialog.confirm.open({
+          title: 'Remove GitHub App',
+          description:
+            "This clears the local app config. You should also delete the app on GitHub if you don't plan to reuse it. Installations with attached sites cannot be removed.",
+          variant: 'destructive',
+          confirmLabel: 'Remove',
+          method: 'delete',
+          url: '/admin/github-app',
+        })
+      }
+    >
+      <Trash2Icon />
+      Remove
+    </Button>
   );
 }

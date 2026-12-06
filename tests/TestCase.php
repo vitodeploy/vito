@@ -19,21 +19,22 @@ use App\Services\Redis\Redis;
 use App\Services\Webserver\Nginx;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\ParallelTesting;
 use Illuminate\Support\Sleep;
 
 abstract class TestCase extends BaseTestCase
 {
     use CreatesApplication;
 
-    protected User $user;
+    public User $user;
 
-    protected Server $server;
+    public Server $server;
 
-    protected Site $site;
+    public Site $site;
 
-    protected Redirect $redirect;
+    public Redirect $redirect;
 
-    protected NotificationChannel $notificationChannel;
+    public NotificationChannel $notificationChannel;
 
     public const EXPECT_SUCCESS = true;
 
@@ -43,15 +44,17 @@ abstract class TestCase extends BaseTestCase
     {
         parent::setUp();
 
+        $this->withoutVite();
         Sleep::fake();
         config()->set('queue.connections.ssh.driver', 'sync');
         config()->set('queue.connections.default.driver', 'sync');
-        config()->set('filesystems.disks.key-pairs.root', storage_path('app/key-pairs-test'));
+        config()->set('filesystems.disks.key-pairs.root', storage_path('app/key-pairs-test'.$this->parallelToken()));
 
         $this->user = User::factory()->create();
         $this->user->ensureHasDefaultProject();
 
         $this->notificationChannel = NotificationChannel::factory()->create([
+            'user_id' => $this->user->id,
             'provider' => Email::id(),
             'connected' => true,
             'data' => [
@@ -70,9 +73,16 @@ abstract class TestCase extends BaseTestCase
     {
         parent::tearDown();
 
-        if (File::exists(storage_path('app/key-pairs-test'))) {
-            File::deleteDirectory(storage_path('app/key-pairs-test'));
+        if (File::exists(storage_path('app/key-pairs-test'.$this->parallelToken()))) {
+            File::deleteDirectory(storage_path('app/key-pairs-test'.$this->parallelToken()));
         }
+    }
+
+    private function parallelToken(): string
+    {
+        $token = ParallelTesting::token();
+
+        return $token ? '-'.$token : '';
     }
 
     private function setupServer(): void
@@ -95,7 +105,7 @@ abstract class TestCase extends BaseTestCase
         $this->server->services()->create([
             'type' => Mysql::type(),
             'name' => Mysql::id(),
-            'version' => '8.0',
+            'version' => '8.4',
         ]);
         $this->server->services()->create([
             'type' => PHP::type(),
@@ -156,12 +166,13 @@ abstract class TestCase extends BaseTestCase
 
     private function setupKeys(): void
     {
-        config()->set('core.ssh_public_key_name', 'test-key.pub');
-        config()->set('core.ssh_private_key_name', 'test-key');
+        $keyName = 'test-key'.$this->parallelToken();
+        config()->set('core.ssh_public_key_name', $keyName.'.pub');
+        config()->set('core.ssh_private_key_name', $keyName);
         $publicKeypath = storage_path(config('core.ssh_public_key_name'));
         $privateKeyPath = storage_path(config('core.ssh_private_key_name'));
         if (! File::exists($publicKeypath) || ! File::exists($privateKeyPath)) {
-            generate_key_pair(storage_path('test-key'));
+            generate_key_pair(storage_path($keyName));
         }
     }
 }

@@ -41,6 +41,11 @@ interface ServerProvider
     public function plans(?string $region): array;
 
     /**
+     * @return array<string, string>
+     */
+    public function availablePlans(?string $region): array;
+
+    /**
      * @return array<string, mixed>
      */
     public function regions(): array;

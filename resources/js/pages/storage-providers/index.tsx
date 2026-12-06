@@ -10,7 +10,7 @@ import { BookOpenIcon, MoreVerticalIcon } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import Edit from '@/pages/storage-providers/components/edit';
 import Delete from '@/pages/storage-providers/components/delete';
-import type { InertiaTableData, Row } from 'inertia-table-react';
+import type { InertiaTableData, Row } from '@forjedio/inertia-table-react';
 import { asRow } from '@/lib/inertia-table';
 
 type Page = {
@@ -45,7 +45,7 @@ export default function StorageProviders() {
         <VitoTable
           tableData={page.props.storageProviders}
           actions={(row: Row) => {
-            const storageProvider = asRow<StorageProvider>(row, ['id', 'name', 'global']);
+            const storageProvider = asRow<StorageProvider>(row, ['id', 'name', 'global', 'provider', 'editable_data']);
             return (
               <div className="flex items-center justify-end">
                 <DropdownMenu modal={false}>

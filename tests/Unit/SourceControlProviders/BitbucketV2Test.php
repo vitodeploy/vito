@@ -1,180 +1,191 @@
 <?php
 
-namespace Tests\Unit\SourceControlProviders;
-
 use App\Models\SourceControl;
 use App\SourceControlProviders\BitbucketV2;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Tests\TestCase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
 
-class BitbucketV2Test extends TestCase
-{
-    use RefreshDatabase;
+uses(RefreshDatabase::class);
 
-    public function test_id_returns_bitbucket_v2(): void
-    {
-        $this->assertSame('bitbucket-v2', BitbucketV2::id());
-    }
+test('id returns bitbucket v2', function () {
+    expect(BitbucketV2::id())->toBe('bitbucket-v2');
+});
 
-    public function test_default_bitbucket_repo_url(): void
-    {
-        $repo = 'test/repo';
-        $key = 'TEST_KEY';
+test('bitbucket repository discovery follows pagination and caches member repositories', function (): void {
+    Http::preventStrayRequests();
+    Http::fake([
+        'bitbucket.org/site/oauth2/access_token' => Http::response(['access_token' => 'test-token']),
+        'api.bitbucket.org/2.0/repositories*' => Http::sequence()
+            ->push([
+                'values' => [['full_name' => 'team/first']],
+                'next' => 'https://api.bitbucket.org/2.0/repositories?page=2',
+            ])
+            ->push(['values' => [['full_name' => 'team/second']]]),
+    ]);
+    $sourceControl = SourceControl::factory()->create([
+        'provider' => BitbucketV2::id(),
+        'provider_data' => ['key' => 'test-key', 'secret' => 'test-secret'],
+    ]);
+    $provider = new BitbucketV2($sourceControl);
 
-        $sourceControlModel = SourceControl::factory()
-            ->create([
-                'provider' => BitbucketV2::id(),
-                'provider_data' => [
-                    'key' => 'test-key',
-                    'secret' => 'test-secret',
-                ],
-            ]);
+    expect($provider->getRepos())->toBe(['team/first', 'team/second'])
+        ->and($provider->getRepos())->toBe(['team/first', 'team/second']);
 
-        $bitbucketV2 = new BitbucketV2($sourceControlModel);
+    Http::assertSent(fn (Request $request): bool => ($request['role'] ?? null) === 'member' && $request->hasHeader('Authorization', 'Bearer test-token'));
+    Http::assertSentCount(3);
+});
 
-        $this->assertSame('git@bitbucket.org-TEST_KEY:test/repo.git', $bitbucketV2->fullRepoUrl($repo, $key));
-    }
+test('default bitbucket repo url', function () {
+    $repo = 'test/repo';
+    $key = 'TEST_KEY';
 
-    public function test_create_rules_returns_required_key_and_secret(): void
-    {
-        $sourceControlModel = SourceControl::factory()
-            ->create([
-                'provider' => BitbucketV2::id(),
-                'provider_data' => [
-                    'key' => 'test-key',
-                    'secret' => 'test-secret',
-                ],
-            ]);
+    $sourceControlModel = SourceControl::factory()
+        ->create([
+            'provider' => BitbucketV2::id(),
+            'provider_data' => [
+                'key' => 'test-key',
+                'secret' => 'test-secret',
+            ],
+        ]);
 
-        $bitbucketV2 = new BitbucketV2($sourceControlModel);
+    $bitbucketV2 = new BitbucketV2($sourceControlModel);
 
-        $rules = $bitbucketV2->createRules([]);
+    expect($bitbucketV2->fullRepoUrl($repo, $key))->toBe('git@bitbucket.org-TEST_KEY:test/repo.git');
+});
 
-        $this->assertArrayHasKey('key', $rules);
-        $this->assertArrayHasKey('secret', $rules);
-        $this->assertSame('required', $rules['key']);
-        $this->assertSame('required', $rules['secret']);
-    }
+test('create rules returns required key and secret', function () {
+    $sourceControlModel = SourceControl::factory()
+        ->create([
+            'provider' => BitbucketV2::id(),
+            'provider_data' => [
+                'key' => 'test-key',
+                'secret' => 'test-secret',
+            ],
+        ]);
 
-    public function test_create_data_processes_input_correctly(): void
-    {
-        $sourceControlModel = SourceControl::factory()
-            ->create([
-                'provider' => BitbucketV2::id(),
-                'provider_data' => [
-                    'key' => 'test-key',
-                    'secret' => 'test-secret',
-                ],
-            ]);
+    $bitbucketV2 = new BitbucketV2($sourceControlModel);
 
-        $bitbucketV2 = new BitbucketV2($sourceControlModel);
+    $rules = $bitbucketV2->createRules([]);
 
-        $input = [
-            'key' => 'my-key',
-            'secret' => 'my-secret',
-        ];
+    expect($rules)->toHaveKey('key');
+    expect($rules)->toHaveKey('secret');
+    expect($rules['key'])->toBe('required');
+    expect($rules['secret'])->toBe('required');
+});
 
-        $data = $bitbucketV2->createData($input);
+test('create data processes input correctly', function () {
+    $sourceControlModel = SourceControl::factory()
+        ->create([
+            'provider' => BitbucketV2::id(),
+            'provider_data' => [
+                'key' => 'test-key',
+                'secret' => 'test-secret',
+            ],
+        ]);
 
-        $this->assertSame('my-key', $data['key']);
-        $this->assertSame('my-secret', $data['secret']);
-    }
+    $bitbucketV2 = new BitbucketV2($sourceControlModel);
 
-    public function test_create_data_handles_missing_input(): void
-    {
-        $sourceControlModel = SourceControl::factory()
-            ->create([
-                'provider' => BitbucketV2::id(),
-                'provider_data' => [
-                    'key' => 'test-key',
-                    'secret' => 'test-secret',
-                ],
-            ]);
+    $input = [
+        'key' => 'my-key',
+        'secret' => 'my-secret',
+    ];
 
-        $bitbucketV2 = new BitbucketV2($sourceControlModel);
+    $data = $bitbucketV2->createData($input);
 
-        $data = $bitbucketV2->createData([]);
+    expect($data['key'])->toBe('my-key');
+    expect($data['secret'])->toBe('my-secret');
+});
 
-        $this->assertSame('', $data['key']);
-        $this->assertSame('', $data['secret']);
-    }
+test('create data handles missing input', function () {
+    $sourceControlModel = SourceControl::factory()
+        ->create([
+            'provider' => BitbucketV2::id(),
+            'provider_data' => [
+                'key' => 'test-key',
+                'secret' => 'test-secret',
+            ],
+        ]);
 
-    public function test_data_retrieves_stored_provider_data(): void
-    {
-        $sourceControlModel = SourceControl::factory()
-            ->create([
-                'provider' => BitbucketV2::id(),
-                'provider_data' => [
-                    'key' => 'stored-key',
-                    'secret' => 'stored-secret',
-                ],
-            ]);
+    $bitbucketV2 = new BitbucketV2($sourceControlModel);
 
-        $bitbucketV2 = new BitbucketV2($sourceControlModel);
+    $data = $bitbucketV2->createData([]);
 
-        $data = $bitbucketV2->data();
+    expect($data['key'])->toBe('');
+    expect($data['secret'])->toBe('');
+});
 
-        $this->assertSame('stored-key', $data['key']);
-        $this->assertSame('stored-secret', $data['secret']);
-    }
+test('data retrieves stored provider data', function () {
+    $sourceControlModel = SourceControl::factory()
+        ->create([
+            'provider' => BitbucketV2::id(),
+            'provider_data' => [
+                'key' => 'stored-key',
+                'secret' => 'stored-secret',
+            ],
+        ]);
 
-    public function test_data_handles_missing_provider_data(): void
-    {
-        $sourceControlModel = SourceControl::factory()
-            ->create([
-                'provider' => BitbucketV2::id(),
-                'provider_data' => [],
-            ]);
+    $bitbucketV2 = new BitbucketV2($sourceControlModel);
 
-        $bitbucketV2 = new BitbucketV2($sourceControlModel);
+    $data = $bitbucketV2->data();
 
-        $data = $bitbucketV2->data();
+    expect($data['key'])->toBe('stored-key');
+    expect($data['secret'])->toBe('stored-secret');
+});
 
-        $this->assertSame('', $data['key']);
-        $this->assertSame('', $data['secret']);
-    }
+test('data handles missing provider data', function () {
+    $sourceControlModel = SourceControl::factory()
+        ->create([
+            'provider' => BitbucketV2::id(),
+            'provider_data' => [],
+        ]);
 
-    public function test_get_webhook_branch_extracts_branch_from_payload(): void
-    {
-        $sourceControlModel = SourceControl::factory()
-            ->create([
-                'provider' => BitbucketV2::id(),
-                'provider_data' => [
-                    'key' => 'test-key',
-                    'secret' => 'test-secret',
-                ],
-            ]);
+    $bitbucketV2 = new BitbucketV2($sourceControlModel);
 
-        $bitbucketV2 = new BitbucketV2($sourceControlModel);
+    $data = $bitbucketV2->data();
 
-        $payload = [
-            'push' => [
-                'changes' => [
-                    [
-                        'new' => [
-                            'name' => 'main',
-                        ],
+    expect($data['key'])->toBe('');
+    expect($data['secret'])->toBe('');
+});
+
+test('get webhook branch extracts branch from payload', function () {
+    $sourceControlModel = SourceControl::factory()
+        ->create([
+            'provider' => BitbucketV2::id(),
+            'provider_data' => [
+                'key' => 'test-key',
+                'secret' => 'test-secret',
+            ],
+        ]);
+
+    $bitbucketV2 = new BitbucketV2($sourceControlModel);
+
+    $payload = [
+        'push' => [
+            'changes' => [
+                [
+                    'new' => [
+                        'name' => 'main',
                     ],
                 ],
             ],
-        ];
+        ],
+    ];
 
-        $this->assertSame('main', $bitbucketV2->getWebhookBranch($payload));
-    }
+    expect($bitbucketV2->getWebhookBranch($payload))->toBe('main');
+});
 
-    public function test_get_webhook_branch_returns_default_when_missing(): void
-    {
-        $sourceControlModel = SourceControl::factory()
-            ->create([
-                'provider' => BitbucketV2::id(),
-                'provider_data' => [
-                    'key' => 'test-key',
-                    'secret' => 'test-secret',
-                ],
-            ]);
+test('get webhook branch returns default when missing', function () {
+    $sourceControlModel = SourceControl::factory()
+        ->create([
+            'provider' => BitbucketV2::id(),
+            'provider_data' => [
+                'key' => 'test-key',
+                'secret' => 'test-secret',
+            ],
+        ]);
 
-        $bitbucketV2 = new BitbucketV2($sourceControlModel);
+    $bitbucketV2 = new BitbucketV2($sourceControlModel);
 
-        $this->assertSame('default-branch', $bitbucketV2->getWebhookBranch([]));
-    }
-}
+    expect($bitbucketV2->getWebhookBranch([]))->toBe('default-branch');
+});

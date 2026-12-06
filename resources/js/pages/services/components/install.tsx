@@ -40,7 +40,7 @@ export default function InstallService({ name, children }: { name?: string; chil
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    form.post(route('services.store', { server: page.props.server.id }), {
+    form.post(`/servers/${page.props.server.id}/services`, {
       onSuccess: () => {
         setOpen(false);
         form.reset();
@@ -58,7 +58,6 @@ export default function InstallService({ name, children }: { name?: string; chil
         </DialogHeader>
         <Form id="install-service-form" onSubmit={submit} className="p-4">
           <FormFields>
-            {/*service*/}
             {!name && (
               <FormField>
                 <Label htmlFor="name">Name</Label>
@@ -69,25 +68,27 @@ export default function InstallService({ name, children }: { name?: string; chil
                       <ChevronsUpDownIcon className="ml-2 size-4 shrink-0 opacity-50" />
                     </Button>
                   </PopoverTrigger>
-                  <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
+                  <PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
                     <Command>
                       <CommandInput placeholder="Search service..." />
                       <CommandList>
                         <CommandGroup>
-                          {Object.entries(configs.service.services).map(([key, service]) => (
-                            <CommandItem
-                              key={`service-${key}`}
-                              value={service.label}
-                              onSelect={() => {
-                                form.setData('name', key);
-                                form.setData('version', '');
-                                setNameOpen(false);
-                              }}
-                            >
-                              {service.label}
-                              <CheckIcon className={cn('ml-auto', form.data.name === key ? 'opacity-100' : 'opacity-0')} />
-                            </CommandItem>
-                          ))}
+                          {Object.entries(configs.service.services)
+                            .filter(([, service]) => service.type !== 'vpn')
+                            .map(([key, service]) => (
+                              <CommandItem
+                                key={`service-${key}`}
+                                value={service.label}
+                                onSelect={() => {
+                                  form.setData('name', key);
+                                  form.setData('version', '');
+                                  setNameOpen(false);
+                                }}
+                              >
+                                {service.label}
+                                <CheckIcon className={cn('ml-auto', form.data.name === key ? 'opacity-100' : 'opacity-0')} />
+                              </CommandItem>
+                            ))}
                         </CommandGroup>
                       </CommandList>
                     </Command>
@@ -97,7 +98,6 @@ export default function InstallService({ name, children }: { name?: string; chil
               </FormField>
             )}
 
-            {/*version*/}
             <FormField>
               <Label htmlFor="version">Version</Label>
               <Popover open={versionOpen} onOpenChange={setVersionOpen}>
@@ -114,7 +114,7 @@ export default function InstallService({ name, children }: { name?: string; chil
                     <ChevronsUpDownIcon className="ml-2 size-4 shrink-0 opacity-50" />
                   </Button>
                 </PopoverTrigger>
-                <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
+                <PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
                   <Command>
                     <CommandInput placeholder="Search version..." />
                     <CommandList>

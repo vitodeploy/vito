@@ -22,6 +22,7 @@ class Custom extends AbstractProvider
         return [
             'ip' => [
                 'required',
+                'ip',
                 Rule::unique('servers', 'ip'),
                 new RestrictedIPAddressesRule,
             ],
@@ -94,8 +95,5 @@ class Custom extends AbstractProvider
         return true;
     }
 
-    public function delete(): void
-    {
-        //
-    }
+    public function delete(): void {}
 }

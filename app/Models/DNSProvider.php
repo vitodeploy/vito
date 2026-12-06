@@ -2,8 +2,8 @@
 
 namespace App\Models;
 
+use App\Traits\HasProjectScopedQueries;
 use Database\Factories\DNSProviderFactory;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -23,6 +23,8 @@ class DNSProvider extends AbstractModel
 {
     /** @use HasFactory<DNSProviderFactory> */
     use HasFactory;
+
+    use HasProjectScopedQueries;
 
     protected $table = 'dns_providers';
 
@@ -76,26 +78,27 @@ class DNSProvider extends AbstractModel
         return $provider;
     }
 
+    public function hasProviderHandler(): bool
+    {
+        $providerClass = config('dns-provider.providers.'.$this->provider.'.handler');
+
+        return is_string($providerClass) && is_a($providerClass, \App\DNSProviders\DNSProvider::class, true);
+    }
+
+    public function editableDataFor(?User $user): object
+    {
+        if (! $this->hasProviderHandler() || ! $user?->can('revealCredentials', $this)) {
+            return (object) [];
+        }
+
+        return (object) $this->provider()->editableData();
+    }
+
     /**
      * @return BelongsTo<Project, covariant $this>
      */
     public function project(): BelongsTo
     {
         return $this->belongsTo(Project::class);
-    }
-
-    /**
-     * @return Builder<DNSProvider>
-     */
-    public static function getByProjectId(int $projectId, User $user): Builder
-    {
-        /** @var Builder<DNSProvider> $query */
-        $query = static::query();
-
-        return $query
-            ->where('user_id', $user->id)
-            ->where(function (Builder $query) use ($projectId): void {
-                $query->where('project_id', $projectId)->orWhereNull('project_id');
-            });
     }
 }

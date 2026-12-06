@@ -11,7 +11,7 @@ import { BookOpenIcon, MoreVerticalIcon } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import Edit from '@/pages/dns-providers/components/edit';
 import Delete from '@/pages/dns-providers/components/delete';
-import type { InertiaTableData, Row } from 'inertia-table-react';
+import type { InertiaTableData, Row } from '@forjedio/inertia-table-react';
 import { asRow } from '@/lib/inertia-table';
 
 type Page = {
@@ -43,7 +43,7 @@ export default function DNSProviders() {
         <VitoTable
           tableData={page.props.dnsProviders}
           actions={(row: Row) => {
-            const dnsProvider = asRow<DNSProvider>(row, ['id', 'name', 'global']);
+            const dnsProvider = asRow<DNSProvider>(row, ['id', 'name', 'global', 'provider', 'editable_data']);
             return (
               <div className="flex items-center justify-end">
                 <DropdownMenu modal={false}>

@@ -7,16 +7,8 @@ use App\Models\Server;
 use App\Models\Site;
 
 return [
-    /*
-     * SSH
-     */
     'ssh_user' => env('SSH_USER', 'vito'),
 
-    /*
-     * Linux user names that must never be used as a site's isolated user.
-     * Combined with the per-server SSH user to block reuse of privileged or
-     * service accounts when validating site creation.
-     */
     'reserved_user_names' => [
         'root', 'daemon', 'bin', 'sys', 'sync', 'games', 'man', 'lp', 'mail',
         'news', 'uucp', 'proxy', 'www-data', 'backup', 'list', 'irc', 'gnats',
@@ -24,38 +16,42 @@ return [
         'syslog', 'messagebus', '_apt', 'sshd', 'tcpdump', 'tss', 'landscape',
         'pollinate', 'fwupd-refresh', 'mysql', 'postgres', 'redis', 'mongodb',
         'memcached', 'rabbitmq', 'nginx', 'apache', 'caddy', 'ubuntu', 'debian',
-        'admin', 'administrator', 'vito',
+        'admin', 'administrator', 'vito', 'valkey', 'memcache', 'uuidd', 'dnsmasq',
+        'postfix', 'polkitd', 'lxd', 'usbmux', 'systemd-coredump', '_chrony', '_laurel',
+        'ec2-instance-connect', 'ssm-user', 'ec2-user', 'azureuser', 'opc', 'rocky',
+        'centos', 'fedora', 'almalinux', 'www', 'docker', 'sudo', 'staff', 'users', 'wheel',
+        'adm', 'kvm', 'tty', 'disk', 'shadow', 'incus', 'audio', 'video', 'render', 'input',
+        'plugdev', 'netdev', 'dialout', 'operator', 'crontab', 'ssl-cert', 'systemd-journal',
     ],
     'ssh_public_key_name' => env('SSH_PUBLIC_KEY_NAME', 'ssh-public.key'),
     'ssh_private_key_name' => env('SSH_PRIVATE_KEY_NAME', 'ssh-private.pem'),
-    'logs_disk' => env('SERVER_LOGS_DISK', 'server-logs'), // should be FilesystemAdapter storage
-    'key_pairs_disk' => env('KEY_PAIRS_DISK', 'key-pairs'), // should be FilesystemAdapter storage
+    'logs_disk' => env('SERVER_LOGS_DISK', 'server-logs'),
+    'key_pairs_disk' => env('KEY_PAIRS_DISK', 'key-pairs'),
 
-    /*
-     * WebSocket
-     */
+    'backup_run_timeout' => (int) env('BACKUP_RUN_TIMEOUT', 3600),
+
     'ws_host' => env('WS_HOST', '127.0.0.1'),
     'ws_port' => env('WS_PORT', '8085'),
     'ws_broadcast_secret' => env('WS_BROADCAST_SECRET', env('APP_KEY')),
     'ws_broadcast_secret_set' => ! empty(env('WS_BROADCAST_SECRET')),
     'ws_allowed_origins' => array_filter(array_map('trim', explode(',', env('WS_ALLOWED_ORIGINS', '')))),
 
-    /*
-     * General
-     */
     'operating_systems' => [
         OperatingSystem::UBUNTU20->value,
         OperatingSystem::UBUNTU22->value,
         OperatingSystem::UBUNTU24->value,
+        OperatingSystem::UBUNTU26->value,
+        OperatingSystem::DEBIAN12->value,
+        OperatingSystem::DEBIAN13->value,
     ],
 
-    /*
-     * Disable these IPs for servers
-     */
-    'restricted_ip_addresses' => array_merge(
-        ['127.0.0.1', 'localhost', '0.0.0.0'],
+    'restricted_ip_addresses' => array_values(array_filter(array_map('trim', array_merge(
+        [
+            'localhost', '127.0.0.0/8', '0.0.0.0/8', '169.254.0.0/16', '::/96', '::ffff:0:0/96', 'fe80::/10', '2002::/16',
+            '64:ff9b::7f00:0/104', '64:ff9b::a9fe:0/112',
+        ],
         explode(',', (string) env('RESTRICTED_IP_ADDRESSES', ''))
-    ),
+    )))),
 
     'ssl_types' => [
         SslType::CSR->value,

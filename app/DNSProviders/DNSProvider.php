@@ -19,6 +19,23 @@ interface DNSProvider
     public function credentialData(array $input): array;
 
     /**
+     * @return array<string, mixed>
+     */
+    public function editableData(): array;
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array{0: array<string, mixed>, 1: bool}
+     */
+    public function mergeEditData(array $input): array;
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array<string, string|array<int, mixed>>
+     */
+    public function editValidationRules(array $input): array;
+
+    /**
      * @param  array<string, mixed>  $credentials
      */
     public function connect(array $credentials): bool;
@@ -34,7 +51,7 @@ interface DNSProvider
     public function getDomain(string $domainId): array;
 
     /**
-     * @return array<string, mixed>
+     * @return list<array<string, mixed>>
      */
     public function getRecords(string $domainId): array;
 

@@ -21,8 +21,9 @@ class UpdateBranch
         ])->validate();
 
         $site->branch = $input['branch'];
-        app(Git::class)->fetchOrigin($site);
-        app(Git::class)->checkout($site);
+        $path = $site->modernDeploymentEnabled() ? $site->basePath().'/source' : null;
+        app(Git::class)->fetchOrigin($site, $path);
+        app(Git::class)->checkout($site, $path);
         $site->save();
     }
 }

@@ -10,7 +10,7 @@ import { BookOpenIcon, EyeIcon, PlusIcon, TriangleAlertIcon } from 'lucide-react
 import { VitoTable } from '@/components/vito-table';
 import CreateSite from '@/pages/sites/components/create-site';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import type { InertiaTableData, Row } from 'inertia-table-react';
+import type { InertiaTableData, Row } from '@forjedio/inertia-table-react';
 
 type Page = {
   server?: Server;
@@ -66,7 +66,7 @@ export default function Sites() {
                     </Tooltip>
                   </TooltipProvider>
                 )}
-                <Link href={route('application', { server: row.server_id, site: row.id })} prefetch>
+                <Link href={`/servers/${encodeURIComponent(String(row.server_id))}/sites/${encodeURIComponent(row.id)}`} prefetch>
                   <Button variant="outline" size="sm">
                     <EyeIcon />
                   </Button>

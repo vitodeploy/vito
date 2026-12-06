@@ -13,7 +13,6 @@ interface SiteSelectProps {
   value: string;
   valueBy?: keyof Site;
   onValueChange?: (selectedSite?: Site) => void;
-  // Advanced API for site-switch usage
   onValueChangeAdvanced?: (value: string, site: Site) => void;
   id?: string;
   prefetch?: boolean;
@@ -78,7 +77,7 @@ export default function SiteSelect({
   const { data, isFetching, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery<Site[]>({
     queryKey: ['sites', serverId, debouncedQuery],
     queryFn: async ({ pageParam = 1 }) => {
-      const response = await axios.get(route('sites.json', { server: serverId, query: debouncedQuery || '', page: pageParam }));
+      const response = await axios.get(`/servers/${serverId}/sites-json`, { params: { query: debouncedQuery || '', page: pageParam } });
       return response.data;
     },
     enabled: open && prefetch !== false && !!serverId,
@@ -149,7 +148,6 @@ export default function SiteSelect({
     setSelected(newSelected);
     setOpen(false);
 
-    // Support both API patterns
     if (onValueChangeAdvanced) {
       onValueChangeAdvanced(newSelected, site);
     } else if (onValueChange) {
@@ -167,7 +165,7 @@ export default function SiteSelect({
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>{trigger || defaultTrigger}</PopoverTrigger>
-      <PopoverContent className="flex max-h-[400px] w-56 flex-col p-0" align="start">
+      <PopoverContent className="flex max-h-[400px] w-(--radix-popover-trigger-width) min-w-56 flex-col p-0" align="start">
         <Command shouldFilter={false} className="flex flex-col overflow-hidden">
           <CommandInput placeholder="Search site..." value={query} onValueChange={setQuery} />
           <CommandList data-slot="command-list" className="min-h-0 flex-1 overflow-y-auto" onWheel={(e) => e.stopPropagation()}>
@@ -205,5 +203,4 @@ export default function SiteSelect({
   );
 }
 
-// Named export for backward compatibility
 export { SiteSelect };

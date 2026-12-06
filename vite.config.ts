@@ -16,12 +16,12 @@ export default defineConfig({
     react(),
     tailwindcss(),
   ],
-  esbuild: {
-    jsx: 'automatic',
+  optimizeDeps: {
+    include: ['recharts'],
   },
   resolve: {
     alias: {
-      'ziggy-js': resolve(__dirname, 'vendor/tightenco/ziggy'),
+      'decimal.js-light': resolve(__dirname, 'node_modules/decimal.js-light/decimal.mjs'),
     },
   },
 });

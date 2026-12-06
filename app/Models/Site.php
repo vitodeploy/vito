@@ -8,6 +8,7 @@ use App\Enums\HostedDomainType;
 use App\Enums\RedirectStatus;
 use App\Enums\SiteStatus;
 use App\Enums\SslStatus;
+use App\Enums\WorkerStatus;
 use App\Exceptions\SourceControlIsNotConnected;
 use App\Exceptions\SSHError;
 use App\Helpers\SiteShellEnvironment;
@@ -20,7 +21,6 @@ use App\SiteTypes\AbstractSiteType;
 use App\SiteTypes\BunSite;
 use App\SiteTypes\NodeSite;
 use App\SiteTypes\SiteType;
-use App\SourceControlProviders\GithubApp;
 use App\Tooling\ToolingRegistry;
 use App\Traits\HasProjectThroughServer;
 use Database\Factories\SiteFactory;
@@ -32,13 +32,15 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 /**
  * @property int $server_id
  * @property string $type
  * @property array<string, mixed> $type_data
- * @property ?array<int, array{key: string, value: string, is_secret: bool}> $env_variables
+ * @property ?array<int, string> $env_variables
+ * @property ?array<int, array{key: string, value: string, is_secret: bool}> $worker_environment
  * @property string $domain
  * @property array<int, string> $aliases
  * @property string $web_directory
@@ -47,7 +49,7 @@ use RuntimeException;
  * @property string $source_control
  * @property int $source_control_id
  * @property string $repository
- * @property string $ssh_key
+ * @property ?string $ssh_key
  * @property string $branch
  * @property SiteStatus $status
  * @property int $port
@@ -121,6 +123,7 @@ class Site extends AbstractModel
         'isolated_user_id' => 'integer',
         'type_data' => 'json',
         'env_variables' => 'encrypted:array',
+        'worker_environment' => 'encrypted:array',
         'port' => 'integer',
         'progress' => 'integer',
         'aliases' => 'array',
@@ -201,6 +204,11 @@ class Site extends AbstractModel
             $warnings[] = ['key' => 'vhost_generation_disabled'];
         }
 
+        if ($this->vhost_template !== null
+            && array_filter($this->phpSettings(), fn ($v) => $v !== null) !== []) {
+            $warnings[] = ['key' => 'php_settings_ignored'];
+        }
+
         $expiring = $hostedDomains->filter(
             fn ($hd) => $hd->ssl_id
                 && $hd->relationLoaded('ssl')
@@ -225,7 +233,41 @@ class Site extends AbstractModel
             $warnings[] = ['key' => 'needs_first_deploy'];
         }
 
+        if ($this->relationLoaded('workers')) {
+            $bootstrapId = $this->bootstrapWorkerId();
+
+            foreach ($this->workers as $worker) {
+                $isBootstrap = $bootstrapId !== null && $worker->id === $bootstrapId;
+
+                $inError = $worker->status === WorkerStatus::FAILED
+                    || ($isBootstrap && $worker->status === WorkerStatus::STOPPED);
+
+                if (! $inError) {
+                    continue;
+                }
+
+                $warnings[] = [
+                    'key' => 'worker_not_running',
+                    'worker_id' => $worker->id,
+                    'name' => $worker->name,
+                    'status' => $worker->status->getText(),
+                    'status_color' => $worker->status->getColor(),
+                    'error' => $worker->error,
+                ];
+            }
+        }
+
         return $warnings;
+    }
+
+    public function bootstrapWorkerId(): ?int
+    {
+        $storedId = $this->type_data['bootstrap_worker_id'] ?? null;
+        if (is_int($storedId)) {
+            return $storedId;
+        }
+
+        return (is_string($storedId) && ctype_digit($storedId)) ? (int) $storedId : null;
     }
 
     /**
@@ -320,18 +362,25 @@ class Site extends AbstractModel
 
     public function ensureDeploymentScriptsExist(): void
     {
+        $created = false;
+
         if ($this->modernDeploymentEnabled()) {
             if (! $this->buildScript) {
                 $this->deploymentScripts()->create([
                     'name' => 'build',
                     'content' => '',
                 ]);
+                $created = true;
             }
             if (! $this->preFlightScript) {
                 $this->deploymentScripts()->create([
                     'name' => 'pre-flight',
                     'content' => '',
+                    'configs' => [
+                        'restart_workers' => $this->deploymentScript?->shouldRestartWorkers() ?? false,
+                    ],
                 ]);
+                $created = true;
             }
         }
 
@@ -340,12 +389,32 @@ class Site extends AbstractModel
                 'name' => 'default',
                 'content' => '',
             ]);
+            $created = true;
+        }
+
+        if ($created) {
+            $this->refresh();
         }
     }
 
     public function modernDeploymentEnabled(): bool
     {
         return (bool) ($this->type_data['modern_deployment'] ?? false);
+    }
+
+    public function deploymentScriptFor(bool $modern): ?DeploymentScript
+    {
+        return $modern ? $this->preFlightScript : $this->deploymentScript;
+    }
+
+    public function activeDeploymentScript(): ?DeploymentScript
+    {
+        return $this->deploymentScriptFor($this->modernDeploymentEnabled());
+    }
+
+    public function statsEnabled(): bool
+    {
+        return ! (bool) ($this->type_data['stats_disabled'] ?? false);
     }
 
     /**
@@ -438,6 +507,41 @@ class Site extends AbstractModel
         return null;
     }
 
+    public function supportsPhpSettings(): bool
+    {
+        if (! $this->php_version) {
+            return false;
+        }
+
+        $isPhp = (bool) ($this->type()->vhostData()['is_php'] ?? false);
+        $isOctane = (bool) data_get($this->type_data, 'octane', false);
+
+        return $isPhp
+            && ! $isOctane
+            && $this->vhost_generation_enabled
+            && $this->vhost_template === null;
+    }
+
+    /**
+     * @return array{max_upload_size: int|null, max_execution_time: int|null, memory_limit: int|null, max_input_vars: int|null}
+     */
+    public function phpSettings(): array
+    {
+        return [
+            'max_upload_size' => $this->phpSetting('max_upload_size'),
+            'max_execution_time' => $this->phpSetting('max_execution_time'),
+            'memory_limit' => $this->phpSetting('memory_limit'),
+            'max_input_vars' => $this->phpSetting('max_input_vars'),
+        ];
+    }
+
+    private function phpSetting(string $key): ?int
+    {
+        $value = data_get($this->type_data, "php.{$key}");
+
+        return is_numeric($value) ? (int) $value : null;
+    }
+
     public function getUrl(): string
     {
         if ($this->ssl_enabled) {
@@ -508,12 +612,41 @@ class Site extends AbstractModel
             : 'site_'.$this->id;
     }
 
-    public function getEnv(): string
+    /**
+     * @throws ValidationException
+     */
+    public function resolveEnvPath(?string $path = null): string
+    {
+        $stored = data_get($this->type_data, 'env_path');
+
+        if ($path === null) {
+            return is_string($stored) ? $stored : $this->path.'/.env';
+        }
+
+        if ($stored !== null && $path === $stored) {
+            return $path;
+        }
+
+        if (
+            preg_match('/^[a-zA-Z0-9\/_.\-]+\z/', $path) !== 1
+            || str_contains($path, '..')
+            || ! str_starts_with($path, $this->path.'/')
+        ) {
+            throw ValidationException::withMessages([
+                'path' => __('The path must be within the site directory.'),
+            ]);
+        }
+
+        return $path;
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    public function getEnv(?string $path = null): string
     {
         try {
-            $envPath = $this->type_data['env_path'] ?? $this->path.'/.env';
-
-            return $this->server->os()->readFile($envPath);
+            return $this->server->os()->readFile($this->resolveEnvPath($path));
         } catch (SSHError) {
             return '';
         }
@@ -534,13 +667,7 @@ class Site extends AbstractModel
             'PHP_PATH' => '/usr/bin/php'.$this->php_version,
         ];
 
-        if ($this->sourceControl?->isGithubApp()) {
-            /** @var GithubApp $provider */
-            $provider = $this->sourceControl->provider();
-            $variables['GIT_HTTP_TOKEN'] = $provider->installationAccessToken();
-        }
-
-        return $variables;
+        return array_merge($variables, $this->sourceControl?->cloneVariables() ?? []);
     }
 
     /**
@@ -566,7 +693,7 @@ class Site extends AbstractModel
 
     public function userSharedWithSiblings(): bool
     {
-        return $this->siblingsSharingUser()->exists();
+        return $this->isolatedUser?->isUsedByOthers($this) ?? false;
     }
 
     /**
@@ -633,15 +760,9 @@ class Site extends AbstractModel
 
     public function fpmPoolSharedWithSiblings(?string $phpVersion = null): bool
     {
-        if (! $this->isolated_user_id) {
-            return false;
-        }
+        $phpVersion ??= (string) $this->php_version;
 
-        return Site::query()
-            ->where('isolated_user_id', $this->isolated_user_id)
-            ->where('php_version', $phpVersion ?? $this->php_version)
-            ->where('id', '!=', $this->id)
-            ->exists();
+        return $phpVersion !== '' && ($this->isolatedUser?->fpmPoolUsedByOthers($phpVersion, $this) ?? false);
     }
 
     public function webserver(): Webserver

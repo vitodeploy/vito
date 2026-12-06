@@ -4,9 +4,13 @@ namespace App\Services\Database;
 
 use App\DTOs\ServiceLog;
 use App\Services\HasLogs;
+use App\Services\SupportsNetworking;
+use Illuminate\Contracts\View\View;
 
-class Mysql extends AbstractDatabase implements HasLogs
+class Mysql extends AbstractDatabase implements HasLogs, SupportsNetworking
 {
+    use ManagesMysqlNetworking;
+
     protected array $systemDbs = ['information_schema', 'performance_schema', 'mysql', 'sys'];
 
     protected array $systemUsers = [
@@ -33,13 +37,29 @@ class Mysql extends AbstractDatabase implements HasLogs
         return 'mysql';
     }
 
-    public function version(): string
+    protected function installScript(): View
     {
-        $version = $this->service->server->ssh()->exec(
-            'mysql -V | grep -oE \'[0-9]+\.[0-9]+\.[0-9]+\''
-        );
+        return view($this->getScriptView('install'), [
+            'version' => $this->service->version,
+            'isDebian' => $this->service->server->os->isDebian(),
+        ]);
+    }
 
-        return trim($version);
+    public function versionCommand(): ?string
+    {
+        return 'mysql -V | grep -oE \'[0-9]+\.[0-9]+\.[0-9]+\' | head -n 1';
+    }
+
+    protected function networkingManagesXPlugin(): bool
+    {
+        return true;
+    }
+
+    public function resourceXPort(): int
+    {
+        $output = $this->service->server->ssh()->clearLog()->exec("sudo mysql -N -e \"SHOW VARIABLES LIKE 'mysqlx_port'\"");
+
+        return preg_match('/^mysqlx_port\s+(\d+)$/m', trim($output), $matches) === 1 ? (int) $matches[1] : 33060;
     }
 
     public function logs(): array

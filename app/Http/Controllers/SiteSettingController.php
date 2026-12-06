@@ -6,8 +6,11 @@ use App\Actions\Site\DeleteSite;
 use App\Actions\Site\PreviewVhost;
 use App\Actions\Site\UpdateBasicAuth;
 use App\Actions\Site\UpdateBranch;
+use App\Actions\Site\UpdatePHPSettings;
 use App\Actions\Site\UpdatePHPVersion;
 use App\Actions\Site\UpdatePort;
+use App\Actions\Site\UpdateSiteStats;
+use App\Actions\Site\UpdateSiteWorkerEnvironment;
 use App\Actions\Site\UpdateSourceControl;
 use App\Actions\Site\UpdateStartCommand;
 use App\Actions\Site\UpdateVhost;
@@ -15,10 +18,13 @@ use App\Actions\Site\UpdateVhostGeneration;
 use App\Actions\Site\UpdateVhostTemplate;
 use App\Actions\Site\UpdateWebDirectory;
 use App\Actions\Site\WorkerStartCommandUpdateResult;
+use App\Actions\Worker\WorkerEnvironmentUpdateResult;
 use App\Exceptions\SSHError;
+use App\Helpers\EnvParser;
 use App\Http\Resources\SourceControlResource;
 use App\Models\Server;
 use App\Models\Site;
+use App\SiteTypes\AbstractProxiedSiteType;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -40,6 +46,8 @@ class SiteSettingController extends Controller
     #[Get('/', name: 'site-settings')]
     public function index(Server $server, Site $site): Response
     {
+        $this->authorize('view', [$site, $server]);
+
         return Inertia::render('site-settings/index', [
             'sourceControl' => $site->sourceControl ? SourceControlResource::make($site->sourceControl) : null,
         ]);
@@ -63,7 +71,7 @@ class SiteSettingController extends Controller
     {
         $this->authorize('update', [$site, $server]);
 
-        app(UpdateSourceControl::class)->update($site, $request->input());
+        app(UpdateSourceControl::class)->update($site, $request->input(), $request->user());
 
         return back()->with('success', 'Source control updated successfully.');
     }
@@ -79,6 +87,21 @@ class SiteSettingController extends Controller
         app(UpdatePHPVersion::class)->update($site, $request->input());
 
         return back()->with('success', 'PHP version updated successfully.');
+    }
+
+    /**
+     * @throws SSHError
+     */
+    #[Patch('/php-settings', name: 'site-settings.update-php-settings')]
+    public function updatePHPSettings(Request $request, Server $server, Site $site): RedirectResponse
+    {
+        $this->authorize('update', [$site, $server]);
+
+        abort_unless($site->supportsPhpSettings(), 404);
+
+        app(UpdatePHPSettings::class)->update($site, $request->input());
+
+        return back()->with('success', 'PHP settings updated successfully.');
     }
 
     /**
@@ -125,6 +148,57 @@ class SiteSettingController extends Controller
             WorkerStartCommandUpdateResult::PendingRestart => back()->with(
                 'warning',
                 'Start command updated. The worker is still running with the previous command — restart the worker or deploy to apply.',
+            ),
+            WorkerStartCommandUpdateResult::Restarting => back()->with(
+                'info',
+                'Start command updated. The worker is restarting to apply the change.',
+            ),
+        };
+    }
+
+    #[Get('/worker-env', name: 'site-settings.worker-env')]
+    public function workerEnv(Server $server, Site $site): JsonResponse
+    {
+        $this->authorize('view', [$site, $server]);
+
+        $type = $site->type();
+        if (! $type instanceof AbstractProxiedSiteType) {
+            abort(404);
+        }
+
+        return response()->json([
+            'variables' => EnvParser::maskSecrets(
+                $type->bootstrapWorker()->environment ?? $site->worker_environment ?? []
+            ),
+        ]);
+    }
+
+    /**
+     * @throws SSHError
+     */
+    #[Patch('/worker-env', name: 'site-settings.update-worker-env')]
+    public function updateWorkerEnv(Request $request, Server $server, Site $site): RedirectResponse
+    {
+        $this->authorize('update', [$site, $server]);
+
+        if (! $site->type() instanceof AbstractProxiedSiteType) {
+            abort(404);
+        }
+
+        $result = app(UpdateSiteWorkerEnvironment::class)->update($site, $request->input());
+
+        return match ($result) {
+            WorkerEnvironmentUpdateResult::PreFirstDeploy => back()->with(
+                'info',
+                'Environment saved. It will be applied when the application worker is created on the first deploy.',
+            ),
+            WorkerEnvironmentUpdateResult::PendingRestart => back()->with(
+                'warning',
+                'Environment updated. The worker is still running with the previous variables — restart it or deploy to apply.',
+            ),
+            WorkerEnvironmentUpdateResult::Restarting => back()->with(
+                'info',
+                'Environment updated. The worker is restarting to apply the change.',
             ),
         };
     }
@@ -250,6 +324,26 @@ class SiteSettingController extends Controller
         return back()->with('success', 'Force SSL disabled successfully.');
     }
 
+    #[Post('/stats/enable', name: 'site-settings.enable-stats')]
+    public function enableStats(Server $server, Site $site): RedirectResponse
+    {
+        $this->authorize('update', [$site, $server]);
+
+        app(UpdateSiteStats::class)->enable($site);
+
+        return back()->with('success', 'Statistics enabled for this site.');
+    }
+
+    #[Post('/stats/disable', name: 'site-settings.disable-stats')]
+    public function disableStats(Server $server, Site $site): RedirectResponse
+    {
+        $this->authorize('update', [$site, $server]);
+
+        app(UpdateSiteStats::class)->disable($site);
+
+        return back()->with('success', 'Statistics disabled and historical data erased.');
+    }
+
     /**
      * @throws SSHError
      */
@@ -258,9 +352,12 @@ class SiteSettingController extends Controller
     {
         $this->authorize('delete', [$site, $server]);
 
-        app(DeleteSite::class)->delete($site, $request->input());
+        $redirect = redirect()->route('sites', ['server' => $server]);
 
-        return redirect()->route('sites', ['server' => $server])
-            ->with('success', 'Site deleted successfully.');
+        if (! app(DeleteSite::class)->delete($site, $request->input())) {
+            return $redirect->with('warning', 'Site deleted, but its deploy key could not be removed from the repository. Remove it manually.');
+        }
+
+        return $redirect->with('success', 'Site deleted successfully.');
     }
 }

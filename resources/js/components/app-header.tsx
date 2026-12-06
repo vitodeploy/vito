@@ -9,6 +9,7 @@ import { SharedData } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { type SocketStatus } from '@/hooks/use-socket-events';
+import { ApplicationSwitch } from '@/components/application-switch';
 
 export function AppHeader({ socketStatus, socketReconnect }: { socketStatus: SocketStatus; socketReconnect: () => void }) {
   const page = usePage<SharedData>();
@@ -20,11 +21,17 @@ export function AppHeader({ socketStatus, socketReconnect }: { socketStatus: Soc
         <div className="flex items-center space-x-2 text-xs">
           <ProjectSwitch />
           <SlashIcon className="size-3" />
-          <ServerSwitch />
-          {page.props.server && page.props.server.services['webserver'] && (
+          {page.props.projectApplications ? (
+            <ApplicationSwitch />
+          ) : (
             <>
-              <SlashIcon className="size-3" />
-              <SiteSwitch />
+              <ServerSwitch />
+              {page.props.server && page.props.server.services['webserver'] && (
+                <>
+                  <SlashIcon className="size-3" />
+                  <SiteSwitch />
+                </>
+              )}
             </>
           )}
         </div>
@@ -49,10 +56,20 @@ export function AppHeader({ socketStatus, socketReconnect }: { socketStatus: Soc
             </TooltipContent>
           </Tooltip>
         )}
-        <Button variant="outline" size="sm" onClick={() => window.open('https://github.com/sponsors/saeedvaziry')}>
-          <HeartIcon className="text-pink-600" />
-          <span className="hidden lg:block">Sponsor</span>
-        </Button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="outline"
+              size="icon"
+              className="size-8"
+              onClick={() => window.open('https://github.com/sponsors/saeedvaziry')}
+              aria-label="Sponsor"
+            >
+              <HeartIcon className="text-pink-600" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Sponsor</TooltipContent>
+        </Tooltip>
         <AppCommand />
       </div>
     </header>

@@ -1,3 +1,11 @@
+export type DynamicFieldValue = string | number | boolean | string[];
+
+export interface SetupGuideStep {
+  title: string;
+  description?: string;
+  code?: string;
+}
+
 export interface DynamicFieldConfig {
   type:
     | 'text'
@@ -8,9 +16,12 @@ export interface DynamicFieldConfig {
     | 'checkbox'
     | 'component'
     | 'alert'
+    | 'guide'
     | 'tooling'
     | 'tooling-picker'
-    | 'tooling-selector';
+    | 'tooling-selector'
+    | 'tags'
+    | 'resource';
   name: string;
   options?: string[] | { [key: string]: string };
   optionLabels?: { [key: string]: string };
@@ -18,11 +29,12 @@ export interface DynamicFieldConfig {
   placeholder?: string;
   description?: string;
   label?: string;
-  default?: string | number | boolean;
+  default?: string | number | boolean | string[];
   link?: {
     label: string;
     url: string;
   };
   className?: string;
   componentProps?: Record<string, unknown>;
+  width?: 'half' | 'third' | null;
 }

@@ -161,6 +161,26 @@ class User extends Authenticatable
         return $this->HasOne(Project::class, 'id', 'current_project_id');
     }
 
+    /**
+     * @return array<int>
+     */
+    public function tokenProjectIds(): array
+    {
+        return $this->currentApiToken()?->getProjectIds() ?? [];
+    }
+
+    public function tokenAllowsProject(?int $projectId, bool $write = false): bool
+    {
+        return $this->currentApiToken()?->allowsProjectId($projectId, $write) ?? true;
+    }
+
+    private function currentApiToken(): ?PersonalAccessToken
+    {
+        $token = $this->currentAccessToken();
+
+        return $token instanceof PersonalAccessToken && $token->exists ? $token : null;
+    }
+
     public function ensureHasDefaultProject(): Project
     {
         /** @var ?Project $project */

@@ -1,312 +1,255 @@
 <?php
 
-namespace Tests\Feature;
-
 use App\Actions\WebSockets\GenerateWebSocketToken;
 use App\Enums\UserRole;
+use App\Models\Server;
 use App\Models\User;
 use App\WebSocket\TerminalHandler;
+use App\WebSocket\TerminalSession;
+use App\WebSocket\WebSocketConnection;
 use GuzzleHttp\Psr7\Request as PsrRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Mockery\MockInterface;
 use React\EventLoop\Loop;
-use Tests\TestCase;
-
-class ConsoleTest extends TestCase
-{
-    use RefreshDatabase;
-
-    public function test_see_console_page(): void
-    {
-        $this->withoutVite();
-        $this->actingAs($this->user);
-
-        $this->get(route('console', $this->server))
-            ->assertOk();
-    }
 
-    public function test_user_role_cannot_see_console(): void
-    {
-        $this->server->project->users()->where('user_id', $this->user->id)->update([
-            'role' => UserRole::USER,
-        ]);
+uses(RefreshDatabase::class);
 
-        $this->actingAs($this->user);
-
-        $this->get(route('console', $this->server))
-            ->assertForbidden();
-    }
-
-    public function test_generate_token(): void
-    {
-        $this->actingAs($this->user);
-
-        $response = $this->post(route('console.token', $this->server), [
-            'user' => $this->server->getSshUser(),
-        ]);
-
-        $response->assertOk();
-        $response->assertJsonStructure(['token', 'url']);
-
-        $token = $response->json('token');
-        $this->assertNotEmpty($token);
-
-        // Verify token is stored in cache
-        $cached = Cache::get("terminal_token:{$token}");
-        $this->assertNotNull($cached);
-        $this->assertEquals($this->server->id, $cached['server_id']);
-        $this->assertEquals($this->user->id, $cached['user_id']);
-        $this->assertEquals($this->server->getSshUser(), $cached['ssh_user']);
-    }
-
-    public function test_generate_token_returns_websocket_url(): void
-    {
-        $this->actingAs($this->user);
-
-        $response = $this->post(route('console.token', $this->server), [
-            'user' => $this->server->getSshUser(),
-        ]);
-
-        $response->assertOk();
-
-        $url = $response->json('url');
-        $this->assertNotEmpty($url);
-        $this->assertStringContainsString('/ws/terminal', $url);
-    }
-
-    public function test_generate_token_with_root_user(): void
-    {
-        $this->actingAs($this->user);
-
-        $response = $this->post(route('console.token', $this->server), [
-            'user' => 'root',
-        ]);
-
-        $response->assertOk();
-
-        $token = $response->json('token');
-        $cached = Cache::get("terminal_token:{$token}");
-        $this->assertEquals('root', $cached['ssh_user']);
-    }
-
-    public function test_generate_token_validation_error(): void
-    {
-        $this->actingAs($this->user);
-
-        $this->post(route('console.token', $this->server), [])
-            ->assertSessionHasErrors('user');
-
-        $this->post(route('console.token', $this->server), [
-            'user' => 'invalid-user',
-        ])->assertSessionHasErrors('user');
-    }
-
-    public function test_user_role_cannot_generate_token(): void
-    {
-        $this->server->project->users()->where('user_id', $this->user->id)->update([
-            'role' => UserRole::USER,
-        ]);
-
-        $this->actingAs($this->user);
-
-        $this->post(route('console.token', $this->server), [
-            'user' => $this->server->getSshUser(),
-        ])->assertForbidden();
-    }
-
-    public function test_token_is_single_use(): void
-    {
-        $this->actingAs($this->user);
-
-        $response = $this->post(route('console.token', $this->server), [
-            'user' => $this->server->getSshUser(),
-        ]);
-
-        $token = $response->json('token');
-
-        // First validation should succeed
-        $action = new GenerateWebSocketToken;
-        $data = $action->validate('terminal_token', $token);
-        $this->assertNotNull($data);
-
-        // Second validation should fail (token consumed)
-        $data = $action->validate('terminal_token', $token);
-        $this->assertNull($data);
-    }
-
-    public function test_token_expires_after_ttl(): void
-    {
-        $action = new GenerateWebSocketToken;
-        $result = $action->generate('terminal_token', [
-            'server_id' => $this->server->id,
-            'user_id' => $this->user->id,
-            'ssh_user' => $this->server->getSshUser(),
-        ], 30);
-
-        // Token should exist
-        $this->assertNotNull($action->validate('terminal_token', $result['token']));
-
-        // Generate a new token and simulate expiry
-        $result = $action->generate('terminal_token', [
-            'server_id' => $this->server->id,
-            'user_id' => $this->user->id,
-            'ssh_user' => $this->server->getSshUser(),
-        ], 30);
-        Cache::forget("terminal_token:{$result['token']}");
-
-        $this->assertNull($action->validate('terminal_token', $result['token']));
-    }
-
-    public function test_terminal_handler_authenticate_with_valid_token(): void
-    {
-        $action = new GenerateWebSocketToken;
-        $result = $action->generate('terminal_token', [
-            'server_id' => $this->server->id,
-            'user_id' => $this->user->id,
-            'ssh_user' => $this->server->getSshUser(),
-        ], 30);
-
-        $handler = new TerminalHandler(Loop::get());
-
-        $request = new PsrRequest('GET', '/ws/terminal?token='.$result['token'].'&cols=80&rows=24');
-
-        $error = $handler->authenticate($request);
-        $this->assertNull($error);
-    }
-
-    public function test_terminal_handler_authenticate_without_token(): void
-    {
-        $handler = new TerminalHandler(Loop::get());
-
-        $request = new PsrRequest('GET', '/ws/terminal');
-
-        $error = $handler->authenticate($request);
-        $this->assertEquals('Missing authentication token', $error);
-    }
-
-    public function test_terminal_handler_authenticate_with_invalid_token(): void
-    {
-        $handler = new TerminalHandler(Loop::get());
-
-        $request = new PsrRequest('GET', '/ws/terminal?token=invalid-token');
-
-        $error = $handler->authenticate($request);
-        $this->assertEquals('Invalid or expired token', $error);
-    }
-
-    public function test_terminal_handler_authenticate_with_expired_token(): void
-    {
-        $action = new GenerateWebSocketToken;
-        $result = $action->generate('terminal_token', [
-            'server_id' => $this->server->id,
-            'user_id' => $this->user->id,
-            'ssh_user' => $this->server->getSshUser(),
-        ], 30);
-
-        // Expire the token
-        Cache::forget("terminal_token:{$result['token']}");
-
-        $handler = new TerminalHandler(Loop::get());
-        $request = new PsrRequest('GET', '/ws/terminal?token='.$result['token']);
-
-        $error = $handler->authenticate($request);
-        $this->assertEquals('Invalid or expired token', $error);
-    }
-
-    public function test_terminal_handler_authenticate_unauthorized_user(): void
-    {
-        // Change user role to USER (no write access)
-        $this->server->project->users()->where('user_id', $this->user->id)->update([
-            'role' => UserRole::USER,
-        ]);
-
-        $action = new GenerateWebSocketToken;
-        $result = $action->generate('terminal_token', [
-            'server_id' => $this->server->id,
-            'user_id' => $this->user->id,
-            'ssh_user' => $this->server->getSshUser(),
-        ], 30);
-
-        $handler = new TerminalHandler(Loop::get());
-        $request = new PsrRequest('GET', '/ws/terminal?token='.$result['token']);
-
-        $error = $handler->authenticate($request);
-        $this->assertEquals('Unauthorized', $error);
-    }
-
-    public function test_terminal_handler_authenticate_deleted_server(): void
-    {
-        $action = new GenerateWebSocketToken;
-        $result = $action->generate('terminal_token', [
-            'server_id' => $this->server->id,
-            'user_id' => $this->user->id,
-            'ssh_user' => $this->server->getSshUser(),
-        ], 30);
-
-        // Delete the server after token generation
-        $this->server->forceDelete();
-
-        $handler = new TerminalHandler(Loop::get());
-        $request = new PsrRequest('GET', '/ws/terminal?token='.$result['token']);
-
-        $error = $handler->authenticate($request);
-        $this->assertEquals('Server not found', $error);
-    }
-
-    public function test_terminal_handler_authenticate_deleted_user(): void
-    {
-        $action = new GenerateWebSocketToken;
-        $result = $action->generate('terminal_token', [
-            'server_id' => $this->server->id,
-            'user_id' => $this->user->id,
-            'ssh_user' => $this->server->getSshUser(),
-        ], 30);
-
-        // Delete the user after token generation
-        $this->user->forceDelete();
-
-        $handler = new TerminalHandler(Loop::get());
-        $request = new PsrRequest('GET', '/ws/terminal?token='.$result['token']);
-
-        $error = $handler->authenticate($request);
-        $this->assertEquals('Server not found', $error);
-    }
-
-    public function test_terminal_handler_rate_limits_connections(): void
-    {
-        $handler = new TerminalHandler(Loop::get());
-        $action = new GenerateWebSocketToken;
-
-        // Authenticate MAX_CONNECTIONS_PER_USER (5) times
-        for ($i = 0; $i < 5; $i++) {
-            $result = $action->generate('terminal_token', [
-                'server_id' => $this->server->id,
-                'user_id' => $this->user->id,
-                'ssh_user' => $this->server->getSshUser(),
-            ], 30);
-            $request = new PsrRequest('GET', '/ws/terminal?token='.$result['token'].'&cols=80&rows=24');
-            $error = $handler->authenticate($request);
-            $this->assertNull($error, "Connection $i should succeed");
-
-            // Simulate that the connection was opened by manually adding to connections via onOpen
-            // We need to call onOpen to track the connection, but it will try SSH which won't work.
-            // Instead, use reflection to add a fake connection entry
-            $reflection = new \ReflectionClass($handler);
-            $prop = $reflection->getProperty('connections');
-            $connections = $prop->getValue($handler);
-            $connections["fake-conn-$i"] = [
-                'connection' => null,
-                'session' => null,
-                'server_id' => $this->server->id,
-                'user_id' => $this->user->id,
-                'ssh_user' => $this->server->getSshUser(),
-                'initial_cols' => 80,
-                'initial_rows' => 24,
-            ];
-            $prop->setValue($handler, $connections);
-        }
-
-        // 6th connection should be rate limited
+test('see console page', function () {
+    $this->actingAs($this->user);
+
+    $this->get(route('console', $this->server))
+        ->assertOk();
+});
+
+test('user role cannot see console', function () {
+    $this->server->project->users()->where('user_id', $this->user->id)->update([
+        'role' => UserRole::USER,
+    ]);
+
+    $this->actingAs($this->user);
+
+    $this->get(route('console', $this->server))
+        ->assertForbidden();
+});
+
+test('generate token', function () {
+    $this->actingAs($this->user);
+
+    $response = $this->post(route('console.token', $this->server), [
+        'user' => $this->server->getSshUser(),
+    ]);
+
+    $response->assertOk();
+    $response->assertJsonStructure(['token', 'url']);
+
+    $token = $response->json('token');
+    expect($token)->not->toBeEmpty();
+
+    $cached = Cache::get("terminal_token:{$token}");
+    expect($cached)->not->toBeNull();
+    expect($cached['server_id'])->toEqual($this->server->id);
+    expect($cached['user_id'])->toEqual($this->user->id);
+    expect($cached['ssh_user'])->toEqual($this->server->getSshUser());
+});
+
+test('generate token returns websocket url', function () {
+    $this->actingAs($this->user);
+
+    $response = $this->post(route('console.token', $this->server), [
+        'user' => $this->server->getSshUser(),
+    ]);
+
+    $response->assertOk();
+
+    $url = $response->json('url');
+    expect($url)->not->toBeEmpty();
+    $this->assertStringContainsString('/ws/terminal', $url);
+});
+
+test('generate token with root user', function () {
+    $this->actingAs($this->user);
+
+    $response = $this->post(route('console.token', $this->server), [
+        'user' => 'root',
+    ]);
+
+    $response->assertOk();
+
+    $token = $response->json('token');
+    $cached = Cache::get("terminal_token:{$token}");
+    expect($cached['ssh_user'])->toEqual('root');
+});
+
+test('generate token validation error', function () {
+    $this->actingAs($this->user);
+
+    $this->post(route('console.token', $this->server), [])
+        ->assertSessionHasErrors('user');
+
+    $this->post(route('console.token', $this->server), [
+        'user' => 'invalid-user',
+    ])->assertSessionHasErrors('user');
+});
+
+test('user role cannot generate token', function () {
+    $this->server->project->users()->where('user_id', $this->user->id)->update([
+        'role' => UserRole::USER,
+    ]);
+
+    $this->actingAs($this->user);
+
+    $this->post(route('console.token', $this->server), [
+        'user' => $this->server->getSshUser(),
+    ])->assertForbidden();
+});
+
+test('token is single use', function () {
+    $this->actingAs($this->user);
+
+    $response = $this->post(route('console.token', $this->server), [
+        'user' => $this->server->getSshUser(),
+    ]);
+
+    $token = $response->json('token');
+
+    $action = new GenerateWebSocketToken;
+    $data = $action->validate('terminal_token', $token);
+    expect($data)->not->toBeNull();
+
+    $data = $action->validate('terminal_token', $token);
+    expect($data)->toBeNull();
+});
+
+test('token expires after ttl', function () {
+    $action = new GenerateWebSocketToken;
+    $result = $action->generate('terminal_token', [
+        'server_id' => $this->server->id,
+        'user_id' => $this->user->id,
+        'ssh_user' => $this->server->getSshUser(),
+    ], 30);
+
+    expect($action->validate('terminal_token', $result['token']))->not->toBeNull();
+
+    $result = $action->generate('terminal_token', [
+        'server_id' => $this->server->id,
+        'user_id' => $this->user->id,
+        'ssh_user' => $this->server->getSshUser(),
+    ], 30);
+    Cache::forget("terminal_token:{$result['token']}");
+
+    expect($action->validate('terminal_token', $result['token']))->toBeNull();
+});
+
+test('terminal handler authenticate with valid token', function () {
+    $action = new GenerateWebSocketToken;
+    $result = $action->generate('terminal_token', [
+        'server_id' => $this->server->id,
+        'user_id' => $this->user->id,
+        'ssh_user' => $this->server->getSshUser(),
+    ], 30);
+
+    $handler = new TerminalHandler(Loop::get());
+
+    $request = new PsrRequest('GET', '/ws/terminal?token='.$result['token'].'&cols=80&rows=24');
+
+    $error = $handler->authenticate($request);
+    expect($error)->toBeNull();
+});
+
+test('terminal handler authenticate without token', function () {
+    $handler = new TerminalHandler(Loop::get());
+
+    $request = new PsrRequest('GET', '/ws/terminal');
+
+    $error = $handler->authenticate($request);
+    expect($error)->toEqual('Missing authentication token');
+});
+
+test('terminal handler authenticate with invalid token', function () {
+    $handler = new TerminalHandler(Loop::get());
+
+    $request = new PsrRequest('GET', '/ws/terminal?token=invalid-token');
+
+    $error = $handler->authenticate($request);
+    expect($error)->toEqual('Invalid or expired token');
+});
+
+test('terminal handler authenticate with expired token', function () {
+    $action = new GenerateWebSocketToken;
+    $result = $action->generate('terminal_token', [
+        'server_id' => $this->server->id,
+        'user_id' => $this->user->id,
+        'ssh_user' => $this->server->getSshUser(),
+    ], 30);
+
+    Cache::forget("terminal_token:{$result['token']}");
+
+    $handler = new TerminalHandler(Loop::get());
+    $request = new PsrRequest('GET', '/ws/terminal?token='.$result['token']);
+
+    $error = $handler->authenticate($request);
+    expect($error)->toEqual('Invalid or expired token');
+});
+
+test('terminal handler authenticate unauthorized user', function () {
+    $this->server->project->users()->where('user_id', $this->user->id)->update([
+        'role' => UserRole::USER,
+    ]);
+
+    $action = new GenerateWebSocketToken;
+    $result = $action->generate('terminal_token', [
+        'server_id' => $this->server->id,
+        'user_id' => $this->user->id,
+        'ssh_user' => $this->server->getSshUser(),
+    ], 30);
+
+    $handler = new TerminalHandler(Loop::get());
+    $request = new PsrRequest('GET', '/ws/terminal?token='.$result['token']);
+
+    $error = $handler->authenticate($request);
+    expect($error)->toEqual('Unauthorized');
+});
+
+test('terminal handler authenticate deleted server', function () {
+    $action = new GenerateWebSocketToken;
+    $result = $action->generate('terminal_token', [
+        'server_id' => $this->server->id,
+        'user_id' => $this->user->id,
+        'ssh_user' => $this->server->getSshUser(),
+    ], 30);
+
+    $this->server->forceDelete();
+
+    $handler = new TerminalHandler(Loop::get());
+    $request = new PsrRequest('GET', '/ws/terminal?token='.$result['token']);
+
+    $error = $handler->authenticate($request);
+    expect($error)->toEqual('Server not found');
+});
+
+test('terminal handler authenticate deleted user', function () {
+    $action = new GenerateWebSocketToken;
+    $result = $action->generate('terminal_token', [
+        'server_id' => $this->server->id,
+        'user_id' => $this->user->id,
+        'ssh_user' => $this->server->getSshUser(),
+    ], 30);
+
+    $this->user->forceDelete();
+
+    $handler = new TerminalHandler(Loop::get());
+    $request = new PsrRequest('GET', '/ws/terminal?token='.$result['token']);
+
+    $error = $handler->authenticate($request);
+    expect($error)->toEqual('Server not found');
+});
+
+test('terminal handler rate limits connections', function () {
+    $handler = new TerminalHandler(Loop::get());
+    $action = new GenerateWebSocketToken;
+
+    for ($i = 0; $i < 5; $i++) {
         $result = $action->generate('terminal_token', [
             'server_id' => $this->server->id,
             'user_id' => $this->user->id,
@@ -314,169 +257,274 @@ class ConsoleTest extends TestCase
         ], 30);
         $request = new PsrRequest('GET', '/ws/terminal?token='.$result['token'].'&cols=80&rows=24');
         $error = $handler->authenticate($request);
-        $this->assertEquals('Too many connections', $error);
-    }
+        expect($error)->toBeNull("Connection $i should succeed");
 
-    public function test_terminal_handler_rate_limit_per_user(): void
-    {
-        $handler = new TerminalHandler(Loop::get());
-        $action = new GenerateWebSocketToken;
-
-        // Fill up connections for user 1
-        $reflection = new \ReflectionClass($handler);
+        $reflection = new ReflectionClass($handler);
         $prop = $reflection->getProperty('connections');
-        $connections = [];
-        for ($i = 0; $i < 5; $i++) {
-            $connections["user1-conn-$i"] = [
-                'connection' => null,
-                'session' => null,
-                'server_id' => $this->server->id,
-                'user_id' => $this->user->id,
-                'ssh_user' => $this->server->getSshUser(),
-                'initial_cols' => 80,
-                'initial_rows' => 24,
-            ];
-        }
+        $connections = $prop->getValue($handler);
+        $connections["fake-conn-$i"] = [
+            'connection' => null,
+            'session' => null,
+            'server_id' => $this->server->id,
+            'user_id' => $this->user->id,
+            'ssh_user' => $this->server->getSshUser(),
+            'initial_cols' => 80,
+            'initial_rows' => 24,
+        ];
         $prop->setValue($handler, $connections);
+    }
 
-        // Another user should still be able to connect
-        $otherUser = User::factory()->create();
-        $this->server->project->users()->create([
-            'user_id' => $otherUser->id,
-            'role' => UserRole::ADMIN,
-        ]);
+    $result = $action->generate('terminal_token', [
+        'server_id' => $this->server->id,
+        'user_id' => $this->user->id,
+        'ssh_user' => $this->server->getSshUser(),
+    ], 30);
+    $request = new PsrRequest('GET', '/ws/terminal?token='.$result['token'].'&cols=80&rows=24');
+    $error = $handler->authenticate($request);
+    expect($error)->toEqual('Too many connections');
+});
 
-        $result = $action->generate('terminal_token', [
+test('terminal handler rate limit per user', function () {
+    $handler = new TerminalHandler(Loop::get());
+    $action = new GenerateWebSocketToken;
+
+    $reflection = new ReflectionClass($handler);
+    $prop = $reflection->getProperty('connections');
+    $connections = [];
+    for ($i = 0; $i < 5; $i++) {
+        $connections["user1-conn-$i"] = [
+            'connection' => null,
+            'session' => null,
             'server_id' => $this->server->id,
-            'user_id' => $otherUser->id,
+            'user_id' => $this->user->id,
             'ssh_user' => $this->server->getSshUser(),
-        ], 30);
-        $request = new PsrRequest('GET', '/ws/terminal?token='.$result['token'].'&cols=80&rows=24');
-        $error = $handler->authenticate($request);
-        $this->assertNull($error);
+            'initial_cols' => 80,
+            'initial_rows' => 24,
+        ];
     }
+    $prop->setValue($handler, $connections);
 
-    public function test_terminal_handler_connection_count(): void
+    $otherUser = User::factory()->create();
+    $this->server->project->users()->create([
+        'user_id' => $otherUser->id,
+        'role' => UserRole::ADMIN,
+    ]);
+
+    $result = $action->generate('terminal_token', [
+        'server_id' => $this->server->id,
+        'user_id' => $otherUser->id,
+        'ssh_user' => $this->server->getSshUser(),
+    ], 30);
+    $request = new PsrRequest('GET', '/ws/terminal?token='.$result['token'].'&cols=80&rows=24');
+    $error = $handler->authenticate($request);
+    expect($error)->toBeNull();
+});
+
+test('terminal handler connection count', function () {
+    $handler = new TerminalHandler(Loop::get());
+    expect($handler->getConnectionCount())->toEqual(0);
+
+    $reflection = new ReflectionClass($handler);
+    $prop = $reflection->getProperty('connections');
+    $prop->setValue($handler, [
+        'conn-1' => ['user_id' => 1],
+        'conn-2' => ['user_id' => 2],
+    ]);
+
+    expect($handler->getConnectionCount())->toEqual(2);
+});
+
+test('terminal handler on close cleans up', function () {
+    $handler = new TerminalHandler(Loop::get());
+
+    $reflection = new ReflectionClass($handler);
+    $prop = $reflection->getProperty('connections');
+    $prop->setValue($handler, [
+        'test-conn' => [
+            'connection' => null,
+            'session' => null,
+            'server_id' => $this->server->id,
+            'user_id' => $this->user->id,
+            'ssh_user' => $this->server->getSshUser(),
+            'initial_cols' => 80,
+            'initial_rows' => 24,
+        ],
+    ]);
+
+    expect($handler->getConnectionCount())->toEqual(1);
+
+    $handler->onClose('test-conn');
+
+    expect($handler->getConnectionCount())->toEqual(0);
+});
+
+test('terminal handler on close nonexistent connection', function () {
+    $handler = new TerminalHandler(Loop::get());
+
+    $handler->onClose('nonexistent-conn');
+
+    expect($handler->getConnectionCount())->toEqual(0);
+});
+
+test('terminal handler on message ignores unknown connection', function () {
+    $handler = new TerminalHandler(Loop::get());
+
+    $handler->onMessage('nonexistent-conn', json_encode(['type' => 'input', 'data' => 'test']));
+
+    expect($handler->getConnectionCount())->toEqual(0);
+});
+
+test('terminal handler on message ignores invalid json', function () {
+    $handler = new TerminalHandler(Loop::get());
+
+    $reflection = new ReflectionClass($handler);
+    $prop = $reflection->getProperty('connections');
+    $prop->setValue($handler, [
+        'test-conn' => [
+            'connection' => null,
+            'session' => null,
+            'server_id' => $this->server->id,
+            'user_id' => $this->user->id,
+            'ssh_user' => $this->server->getSshUser(),
+            'initial_cols' => 80,
+            'initial_rows' => 24,
+        ],
+    ]);
+
+    $handler->onMessage('test-conn', 'not-json');
+
+    expect($handler->getConnectionCount())->toEqual(1);
+});
+
+test('terminal handler on message ignores missing type', function () {
+    $handler = new TerminalHandler(Loop::get());
+
+    $reflection = new ReflectionClass($handler);
+    $prop = $reflection->getProperty('connections');
+    $prop->setValue($handler, [
+        'test-conn' => [
+            'connection' => null,
+            'session' => null,
+            'server_id' => $this->server->id,
+            'user_id' => $this->user->id,
+            'ssh_user' => $this->server->getSshUser(),
+            'initial_cols' => 80,
+            'initial_rows' => 24,
+        ],
+    ]);
+
+    $handler->onMessage('test-conn', json_encode(['data' => 'test']));
+
+    expect($handler->getConnectionCount())->toEqual(1);
+});
+
+test('unauthenticated user cannot access console', function () {
+    $this->get(route('console', $this->server))
+        ->assertRedirect();
+});
+
+test('unauthenticated user cannot generate token', function () {
+    $this->post(route('console.token', $this->server), [
+        'user' => $this->server->getSshUser(),
+    ])->assertRedirect();
+});
+
+/**
+ * @return array{TerminalHandler, WebSocketConnection&object{sent: array<int, array<string, mixed>>, closed: bool}, TerminalSession&MockInterface}
+ */
+function vitoPestFeatureConsoleTestOpenTerminal(Server $server, User $user): array
+{
+    $handler = new TerminalHandler(Loop::get());
+    $connection = new class extends WebSocketConnection
     {
-        $handler = new TerminalHandler(Loop::get());
-        $this->assertEquals(0, $handler->getConnectionCount());
+        /** @var array<int, array<string, mixed>> */
+        public array $sent = [];
 
-        // Add fake connections via reflection
-        $reflection = new \ReflectionClass($handler);
-        $prop = $reflection->getProperty('connections');
-        $prop->setValue($handler, [
-            'conn-1' => ['user_id' => 1],
-            'conn-2' => ['user_id' => 2],
-        ]);
+        public bool $closed = false;
 
-        $this->assertEquals(2, $handler->getConnectionCount());
-    }
+        public function __construct() {}
 
-    public function test_terminal_handler_on_close_cleans_up(): void
-    {
-        $handler = new TerminalHandler(Loop::get());
+        public function send(array $data): void
+        {
+            $this->sent[] = $data;
+        }
 
-        // Add a fake connection
-        $reflection = new \ReflectionClass($handler);
-        $prop = $reflection->getProperty('connections');
-        $prop->setValue($handler, [
-            'test-conn' => [
-                'connection' => null,
-                'session' => null,
-                'server_id' => $this->server->id,
-                'user_id' => $this->user->id,
-                'ssh_user' => $this->server->getSshUser(),
-                'initial_cols' => 80,
-                'initial_rows' => 24,
-            ],
-        ]);
+        public function ping(): void
+        {
+            $this->sent[] = ['type' => 'ping'];
+        }
 
-        $this->assertEquals(1, $handler->getConnectionCount());
+        public function close(): void
+        {
+            $this->closed = true;
+        }
+    };
+    $session = Mockery::mock(TerminalSession::class);
 
-        $handler->onClose('test-conn');
+    (new ReflectionProperty($handler, 'connections'))->setValue($handler, [
+        'conn' => [
+            'connection' => $connection,
+            'session' => $session,
+            'server_id' => $server->id,
+            'user_id' => $user->id,
+            'ssh_user' => $server->getSshUser(),
+            'initial_cols' => 80,
+            'initial_rows' => 24,
+            'checked_at' => 0.0,
+        ],
+    ]);
 
-        $this->assertEquals(0, $handler->getConnectionCount());
-    }
-
-    public function test_terminal_handler_on_close_nonexistent_connection(): void
-    {
-        $handler = new TerminalHandler(Loop::get());
-
-        // Should not throw
-        $handler->onClose('nonexistent-conn');
-
-        $this->assertEquals(0, $handler->getConnectionCount());
-    }
-
-    public function test_terminal_handler_on_message_ignores_unknown_connection(): void
-    {
-        $handler = new TerminalHandler(Loop::get());
-
-        // Should not throw
-        $handler->onMessage('nonexistent-conn', json_encode(['type' => 'input', 'data' => 'test']));
-
-        $this->assertEquals(0, $handler->getConnectionCount());
-    }
-
-    public function test_terminal_handler_on_message_ignores_invalid_json(): void
-    {
-        $handler = new TerminalHandler(Loop::get());
-
-        // Add a fake connection
-        $reflection = new \ReflectionClass($handler);
-        $prop = $reflection->getProperty('connections');
-        $prop->setValue($handler, [
-            'test-conn' => [
-                'connection' => null,
-                'session' => null,
-                'server_id' => $this->server->id,
-                'user_id' => $this->user->id,
-                'ssh_user' => $this->server->getSshUser(),
-                'initial_cols' => 80,
-                'initial_rows' => 24,
-            ],
-        ]);
-
-        // Should not throw on invalid JSON
-        $handler->onMessage('test-conn', 'not-json');
-
-        $this->assertEquals(1, $handler->getConnectionCount());
-    }
-
-    public function test_terminal_handler_on_message_ignores_missing_type(): void
-    {
-        $handler = new TerminalHandler(Loop::get());
-
-        $reflection = new \ReflectionClass($handler);
-        $prop = $reflection->getProperty('connections');
-        $prop->setValue($handler, [
-            'test-conn' => [
-                'connection' => null,
-                'session' => null,
-                'server_id' => $this->server->id,
-                'user_id' => $this->user->id,
-                'ssh_user' => $this->server->getSshUser(),
-                'initial_cols' => 80,
-                'initial_rows' => 24,
-            ],
-        ]);
-
-        // Should not throw on message without type
-        $handler->onMessage('test-conn', json_encode(['data' => 'test']));
-
-        $this->assertEquals(1, $handler->getConnectionCount());
-    }
-
-    public function test_unauthenticated_user_cannot_access_console(): void
-    {
-        $this->get(route('console', $this->server))
-            ->assertRedirect();
-    }
-
-    public function test_unauthenticated_user_cannot_generate_token(): void
-    {
-        $this->post(route('console.token', $this->server), [
-            'user' => $this->server->getSshUser(),
-        ])->assertRedirect();
-    }
+    return [$handler, $connection, $session];
 }
+
+test('terminal input stops and the session closes once the user loses write access', function () {
+    [$handler, $connection, $session] = vitoPestFeatureConsoleTestOpenTerminal($this->server, $this->user);
+
+    $session->shouldReceive('write')->once()->with('ls');
+    $session->shouldReceive('close')->once();
+
+    $handler->onMessage('conn', json_encode(['type' => 'input', 'data' => 'ls']));
+
+    $this->server->project->users()->where('user_id', $this->user->id)->update(['role' => UserRole::USER]);
+    $handler->onMessage('conn', json_encode(['type' => 'input', 'data' => 'rm -rf /']));
+
+    expect($connection->sent)->toBe([['type' => 'error', 'message' => 'Access revoked']])
+        ->and($connection->closed)->toBeTrue()
+        ->and($handler->getConnectionCount())->toBe(0);
+});
+
+test('terminal ping closes an idle session once the user is removed from the project', function () {
+    [$handler, $connection, $session] = vitoPestFeatureConsoleTestOpenTerminal($this->server, $this->user);
+    $session->shouldReceive('close')->once();
+
+    $handler->ping('conn');
+    expect($connection->sent)->toBe([['type' => 'ping']]);
+
+    $this->server->project->users()->where('user_id', $this->user->id)->delete();
+    $handler->ping('conn');
+
+    expect(end($connection->sent))->toBe(['type' => 'error', 'message' => 'Access revoked'])
+        ->and($connection->closed)->toBeTrue()
+        ->and($handler->getConnectionCount())->toBe(0);
+});
+
+test('terminal output is rechecked at most once per interval and cut off once access is gone', function () {
+    [$handler, $connection, $session] = vitoPestFeatureConsoleTestOpenTerminal($this->server, $this->user);
+    $session->shouldReceive('close')->once();
+    $recheck = new ReflectionMethod($handler, 'recheck');
+    $connections = new ReflectionProperty($handler, 'connections');
+
+    expect($recheck->invoke($handler, 'conn', 1))->toBeTrue();
+
+    $this->server->project->users()->where('user_id', $this->user->id)->delete();
+    expect($recheck->invoke($handler, 'conn', 1))->toBeTrue()
+        ->and($connection->sent)->toBe([]);
+
+    $state = $connections->getValue($handler);
+    $state['conn']['checked_at'] = microtime(true) - 2;
+    $connections->setValue($handler, $state);
+
+    expect($recheck->invoke($handler, 'conn', 1))->toBeFalse()
+        ->and($connection->sent)->toBe([['type' => 'error', 'message' => 'Access revoked']])
+        ->and($connection->closed)->toBeTrue();
+});

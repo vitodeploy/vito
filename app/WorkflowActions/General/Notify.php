@@ -2,9 +2,8 @@
 
 namespace App\WorkflowActions\General;
 
-use App\Facades\Notifier;
+use App\DTOs\DynamicField;
 use App\Models\NotificationChannel;
-use App\Models\User;
 use App\Notifications\GenericNotification;
 use App\WorkflowActions\AbstractWorkflowAction;
 use Illuminate\Support\Facades\Validator;
@@ -14,9 +13,8 @@ class Notify extends AbstractWorkflowAction
     public function inputs(): array
     {
         return [
-            'notification_channel_id' => 'The ID of the notification channel to send the notification to',
-            'email' => 'The email address of the user on Vito',
-            'message' => 'The message to send',
+            DynamicField::make('notification_channel_id')->resource('notification_channel')->label('Notification Channel'),
+            DynamicField::make('message')->textarea()->label('Message'),
         ];
     }
 
@@ -30,16 +28,13 @@ class Notify extends AbstractWorkflowAction
         Validator::make($input, [
             'notification_channel_id' => ['required', 'integer', 'exists:notification_channels,id'],
             'message' => ['required', 'string'],
-            'email' => ['required', 'email', 'exists:users,email'],
         ])->validate();
 
         $notificationChannel = NotificationChannel::query()->findOrFail($input['notification_channel_id']);
 
-        $user = User::query()->where('email', $input['email'])->firstOrFail();
+        $this->authorize('update', $notificationChannel);
 
-        $this->authorize('view', $notificationChannel);
-
-        Notifier::send($user, new GenericNotification($input['message']));
+        $notificationChannel->provider()->send($notificationChannel, new GenericNotification($input['message']));
 
         return [];
     }

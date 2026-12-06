@@ -2,6 +2,9 @@
 
 namespace App\Actions\ServerProvider;
 
+use App\DTOs\SocketEventDTO;
+use App\Events\SocketEvent;
+use App\Http\Resources\ServerProviderResource;
 use App\Models\Server;
 use App\Models\ServerProvider;
 use App\Models\User;
@@ -18,7 +21,7 @@ class CreateServerProvider
      *
      * @throws ValidationException
      */
-    public function create(User $user, array $input): ServerProvider
+    public function create(User $user, array $input, ?int $projectId): ServerProvider
     {
         $this->validate($input);
 
@@ -26,6 +29,8 @@ class CreateServerProvider
 
         try {
             $provider->connect($input);
+        } catch (ValidationException $e) {
+            throw $e;
         } catch (Exception) {
             throw ValidationException::withMessages([
                 'provider' => [
@@ -39,8 +44,15 @@ class CreateServerProvider
         $serverProvider->profile = $input['name'];
         $serverProvider->provider = $input['provider'];
         $serverProvider->credentials = $provider->credentialData($input);
-        $serverProvider->project_id = isset($input['global']) && $input['global'] ? null : $user->currentProject?->id;
+        $serverProvider->project_id = $projectId;
         $serverProvider->save();
+
+        SocketEvent::dispatch(new SocketEventDTO(
+            $serverProvider->project_id ?? 0,
+            'server-provider.created',
+            new ServerProviderResource($serverProvider),
+            $serverProvider->user_id,
+        ));
 
         return $serverProvider;
     }

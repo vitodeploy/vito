@@ -2,8 +2,11 @@
 
 namespace App\ServerProviders;
 
+use App\DTOs\PrivateNetworkDTO;
+use App\DTOs\PrivateNetworkMemberDTO;
 use App\Enums\OperatingSystem;
 use App\Exceptions\CouldNotConnectToProvider;
+use App\Exceptions\ServerProviderError;
 use App\Facades\Notifier;
 use App\Notifications\FailedToDeleteServerFromProvider;
 use Aws\Ec2\Ec2Client;
@@ -12,13 +15,270 @@ use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Facades\Storage;
 use Throwable;
 
-class AWS extends AbstractProvider
+class AWS extends AbstractProvider implements ProvidesPrivateNetworks
 {
     protected Ec2Client $ec2Client;
 
     public static function id(): string
     {
         return 'aws';
+    }
+
+    public function instanceIdKey(): string
+    {
+        return 'instance_id';
+    }
+
+    /**
+     * @param  array<int, string>  $regions
+     */
+    public function canDiscoverPrivateNetworks(array $regions, int $serversWithoutRegion): bool
+    {
+        return $regions !== [] && $serversWithoutRegion === 0;
+    }
+
+    public function privateNetworks(array $instanceIds, array $regions): array
+    {
+        $result = [];
+
+        foreach ($regions as $region) {
+            try {
+                $client = $this->networkClient($region);
+
+                $reservations = $this->paginate($client, 'DescribeInstances', [
+                    'Filters' => [
+                        ['Name' => 'instance-id', 'Values' => array_values($instanceIds)],
+                    ],
+                ], 'Reservations');
+
+                $vpcIds = $this->vpcIdsFrom($reservations);
+
+                $vpcs = $vpcIds === [] ? [] : $this->paginate($client, 'DescribeVpcs', [
+                    'Filters' => [
+                        ['Name' => 'vpc-id', 'Values' => $vpcIds],
+                    ],
+                ], 'Vpcs');
+            } catch (Throwable) {
+                throw $this->syncError(null, $region);
+            }
+
+            foreach ($this->mapPrivateNetworks($reservations, $vpcs, $instanceIds, $region) as $network) {
+                $result[] = $network;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * @internal
+     *
+     * @param  array<int, array<string, mixed>>  $reservations
+     * @param  array<int, array<string, mixed>>  $vpcs
+     * @param  array<int, string>  $instanceIds
+     * @return array<int, PrivateNetworkDTO>
+     */
+    public function mapPrivateNetworks(array $reservations, array $vpcs, array $instanceIds, ?string $region = null): array
+    {
+        $wanted = array_flip($instanceIds);
+        $members = [];
+
+        foreach ($this->instancesFrom($reservations) as $instance) {
+            $instanceId = (string) ($instance['InstanceId'] ?? '');
+
+            if ($instanceId === '' || ! isset($wanted[$instanceId])) {
+                continue;
+            }
+
+            [$vpcId, $ip] = $this->placementOf($instance);
+
+            if ($vpcId === null) {
+                continue;
+            }
+
+            $members[$vpcId][] = new PrivateNetworkMemberDTO(instanceId: $instanceId, ip: $ip);
+        }
+
+        $result = [];
+
+        foreach ($vpcs as $vpc) {
+            $vpcId = (string) ($vpc['VpcId'] ?? '');
+
+            if (! isset($members[$vpcId])) {
+                continue;
+            }
+
+            $result[] = new PrivateNetworkDTO(
+                externalId: $vpcId,
+                name: $this->nameOf($vpc, $vpcId),
+                cidr: $this->cidrOf($vpc),
+                region: $region,
+                members: $members[$vpcId],
+            );
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param  array<string, mixed>  $instance
+     * @return array{0: ?string, 1: ?string}
+     */
+    private function placementOf(array $instance): array
+    {
+        $interfaces = $instance['NetworkInterfaces'] ?? [];
+
+        $primary = null;
+
+        foreach ($interfaces as $interface) {
+            if ((int) ($interface['Attachment']['DeviceIndex'] ?? -1) === 0) {
+                $primary = $interface;
+
+                break;
+            }
+        }
+
+        foreach ($primary !== null ? [$primary] : $interfaces as $interface) {
+            $vpcId = $interface['VpcId'] ?? null;
+
+            if (is_string($vpcId) && $vpcId !== '') {
+                return [$vpcId, $this->addressOf($interface)];
+            }
+        }
+
+        $vpcId = $instance['VpcId'] ?? null;
+
+        return [
+            is_string($vpcId) && $vpcId !== '' ? $vpcId : null,
+            $this->addressOf($instance),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $vpc
+     */
+    private function cidrOf(array $vpc): ?string
+    {
+        $cidr = $vpc['CidrBlock'] ?? null;
+
+        if (is_string($cidr) && $cidr !== '') {
+            return $cidr;
+        }
+
+        foreach ($vpc['Ipv6CidrBlockAssociationSet'] ?? [] as $association) {
+            $cidr = $association['Ipv6CidrBlock'] ?? null;
+
+            if (is_string($cidr) && $cidr !== '') {
+                return $cidr;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $source
+     */
+    private function addressOf(array $source): ?string
+    {
+        $ip = $source['PrivateIpAddress'] ?? null;
+
+        if (is_string($ip) && $ip !== '') {
+            return $ip;
+        }
+
+        foreach ($source['Ipv6Addresses'] ?? [] as $address) {
+            $ipv6 = $address['Ipv6Address'] ?? null;
+
+            if (is_string($ipv6) && $ipv6 !== '') {
+                return $ipv6;
+            }
+        }
+
+        $ipv6 = $source['Ipv6Address'] ?? null;
+
+        return is_string($ipv6) && $ipv6 !== '' ? $ipv6 : null;
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $reservations
+     * @return array<int, array<string, mixed>>
+     */
+    private function instancesFrom(array $reservations): array
+    {
+        $instances = [];
+
+        foreach ($reservations as $reservation) {
+            /** @var array<int, array<string, mixed>> $batch */
+            $batch = $reservation['Instances'] ?? [];
+            $instances = array_merge($instances, $batch);
+        }
+
+        return $instances;
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $reservations
+     * @return array<int, string>
+     */
+    private function vpcIdsFrom(array $reservations): array
+    {
+        $ids = [];
+
+        foreach ($this->instancesFrom($reservations) as $instance) {
+            [$vpcId] = $this->placementOf($instance);
+
+            if ($vpcId !== null && ! in_array($vpcId, $ids, true)) {
+                $ids[] = $vpcId;
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
+     * @param  array<string, mixed>  $vpc
+     */
+    private function nameOf(array $vpc, string $fallback): string
+    {
+        foreach ($vpc['Tags'] ?? [] as $tag) {
+            if (($tag['Key'] ?? null) === 'Name' && is_string($tag['Value'] ?? null) && $tag['Value'] !== '') {
+                return $tag['Value'];
+            }
+        }
+
+        return $fallback;
+    }
+
+    /**
+     * @param  array<string, mixed>  $args
+     * @return array<int, array<string, mixed>>
+     */
+    private function paginate(Ec2Client $client, string $operation, array $args, string $key): array
+    {
+        $items = [];
+
+        foreach ($client->getPaginator($operation, $args) as $page) {
+            /** @var array<int, array<string, mixed>> $batch */
+            $batch = $page->get($key) ?? [];
+            $items = array_merge($items, $batch);
+        }
+
+        return $items;
+    }
+
+    private function networkClient(string $region): Ec2Client
+    {
+        $credentials = $this->serverProvider->getCredentials();
+
+        return new Ec2Client([
+            'region' => $region,
+            'version' => '2016-11-15',
+            'credentials' => [
+                'key' => $credentials['key'],
+                'secret' => $credentials['secret'],
+            ],
+        ]);
     }
 
     public function createRules(array $input): array
@@ -80,7 +340,7 @@ class AWS extends AbstractProvider
                 'Filters' => [
                     [
                         'Name' => 'processor-info.supported-architecture',
-                        'Values' => ['x86_64', 'arm64'], // Include both x86_64 and ARM64
+                        'Values' => ['x86_64', 'arm64'],
                     ],
                     [
                         'Name' => 'current-generation',
@@ -88,11 +348,11 @@ class AWS extends AbstractProvider
                     ],
                     [
                         'Name' => 'supported-virtualization-type',
-                        'Values' => ['hvm'], // Ubuntu AMIs require HVM
+                        'Values' => ['hvm'],
                     ],
                     [
                         'Name' => 'bare-metal',
-                        'Values' => ['false'], // Skip bare-metal unless explicitly needed
+                        'Values' => ['false'],
                     ],
                 ],
             ];
@@ -195,14 +455,14 @@ class AWS extends AbstractProvider
             $region = $this->server->provider_data['region'] ?? null;
         }
 
-        $this->ec2Client = new Ec2Client([
+        $this->ec2Client = app(Ec2Client::class, ['args' => [
             'region' => $region ?? config('serverproviders.aws.regions')[0]['value'],
             'version' => '2016-11-15',
             'credentials' => [
                 'key' => $credentials['key'],
                 'secret' => $credentials['secret'],
             ],
-        ]);
+        ]]);
     }
 
     /**
@@ -289,13 +549,31 @@ class AWS extends AbstractProvider
     {
         $this->connectToEc2Client();
 
+        $instanceTypes = $this->ec2Client->describeInstanceTypes([
+            'InstanceTypes' => [$this->server->provider_data['plan']],
+        ]);
+        $architectures = array_values(array_intersect(
+            ['x86_64', 'arm64'],
+            $instanceTypes['InstanceTypes'][0]['ProcessorInfo']['SupportedArchitectures'] ?? [],
+        ));
+
+        if ($architectures === []) {
+            throw new ServerProviderError('The selected instance type does not support an available server image architecture.');
+        }
+
         $version = $os->getVersion();
+        $imageName = $os->isDebian() ? 'debian-'.$version.'-*-*' : 'ubuntu/images/*-'.$version.'-*-server-*';
+        $owner = $os->isDebian() ? '136693071363' : '099720109477';
 
         $result = $this->ec2Client->describeImages([
             'Filters' => [
                 [
+                    'Name' => 'architecture',
+                    'Values' => $architectures,
+                ],
+                [
                     'Name' => 'name',
-                    'Values' => ['ubuntu/images/*-'.$version.'-amd64-server-*'],
+                    'Values' => [$imageName],
                 ],
                 [
                     'Name' => 'state',
@@ -306,14 +584,12 @@ class AWS extends AbstractProvider
                     'Values' => ['hvm'],
                 ],
             ],
-            'Owners' => ['099720109477'],
+            'Owners' => [$owner],
         ]);
 
-        // Extract and display image information
         $images = $result->get('Images');
 
         if (! empty($images)) {
-            // Sort images by creation date to get the latest one
             usort($images, fn (array $a, array $b): int => strtotime((string) $b['CreationDate']) - strtotime((string) $a['CreationDate']));
 
             return $images[0]['ImageId'];

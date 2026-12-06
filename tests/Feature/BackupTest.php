@@ -1,436 +1,1279 @@
 <?php
 
-namespace Tests\Feature;
-
+use App\Actions\Backup\ManageBackupFile;
 use App\Actions\Backup\RestoreBackup;
 use App\Actions\Backup\RunBackup;
 use App\Enums\BackupFileStatus;
 use App\Enums\BackupStatus;
 use App\Enums\BackupType;
+use App\Enums\DatabaseStatus;
+use App\Enums\ServerStatus;
 use App\Facades\SSH;
+use App\Jobs\Backup\DeleteFileJob;
+use App\Jobs\Backup\RestoreDatabaseJob;
+use App\Jobs\Backup\RestoreFileJob;
 use App\Models\Backup;
 use App\Models\BackupFile;
 use App\Models\Database;
+use App\Models\Project;
 use App\Models\Server;
 use App\Models\StorageProvider;
 use App\Models\User;
-use App\StorageProviders\Dropbox;
+use App\StorageProviders\Local;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Testing\TestResponse;
 use Illuminate\Validation\ValidationException;
-use PHPUnit\Framework\Attributes\DataProvider;
-use Tests\TestCase;
+use Inertia\Testing\AssertableInertia;
 
-class BackupTest extends TestCase
+uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    $this->storageProvider = StorageProvider::factory()->create([
+        'user_id' => $this->user->id,
+    ]);
+    $this->backup = Backup::factory()->create([
+        'type' => BackupType::FILE,
+        'server_id' => $this->server->id,
+        'storage_id' => $this->storageProvider->id,
+        'path' => '/home/vito/x.com',
+        'status' => null,
+    ]);
+    $this->backupFile = BackupFile::factory()->create([
+        'backup_id' => $this->backup->id,
+        'status' => BackupFileStatus::CREATED,
+    ]);
+});
+
+test('backup creation rejects inaccessible storage before dispatching work', function (string $scope) {
+    SSH::fake();
+    Http::fake();
+    Bus::fake();
+
+    $storage = StorageProvider::factory()->create([
+        'user_id' => $scope === 'foreign-owner' ? User::factory()->create()->id : $this->user->id,
+        'project_id' => $scope === 'foreign-project' ? Project::factory()->create()->id : null,
+    ]);
+
+    $response = $this->actingAs($this->user)->post(route('backups.store', ['server' => $this->server]), [
+        'type' => BackupType::FILE->value,
+        'path' => '/home/vito/private',
+        'storage' => $storage->id,
+        'interval' => '0 * * * *',
+        'keep' => 10,
+    ]);
+
+    if ($scope === 'foreign-owner') {
+        $response->assertForbidden();
+    } else {
+        $response->assertSessionHasErrors('storage');
+    }
+
+    $this->assertDatabaseMissing('backups', ['storage_id' => $storage->id]);
+    Bus::assertNothingDispatched();
+    Http::assertNothingSent();
+})->with(['foreign-owner', 'foreign-project']);
+
+test('backup creation accepts owned storage in the server project or globally', function (bool $global) {
+    SSH::fake();
+    Http::fake();
+    Bus::fake();
+
+    $storage = StorageProvider::factory()->create([
+        'user_id' => $this->user->id,
+        'project_id' => $global ? null : $this->server->project_id,
+    ]);
+
+    $this->actingAs($this->user)->post(route('backups.store', ['server' => $this->server]), [
+        'type' => BackupType::FILE->value,
+        'path' => '/home/vito/private',
+        'storage' => $storage->id,
+        'interval' => '0 * * * *',
+        'keep' => 10,
+    ])->assertSessionDoesntHaveErrors()->assertRedirect();
+
+    $this->assertDatabaseHas('backups', ['storage_id' => $storage->id, 'server_id' => $this->server->id]);
+})->with([true, false]);
+
+test('backup model can have path field', function () {
+    $server = Server::factory()->create();
+    $storage = StorageProvider::factory()->create();
+
+    $backup = Backup::create([
+        'type' => BackupType::FILE,
+        'server_id' => $server->id,
+        'storage_id' => $storage->id,
+        'path' => '/var/www/html',
+        'interval' => '0 0 * * *',
+        'keep_backups' => 5,
+        'status' => null,
+    ]);
+
+    expect($backup)->toBeInstanceOf(Backup::class);
+    expect($backup->type)->toEqual(BackupType::FILE);
+    expect($backup->path)->toEqual('/var/www/html');
+    expect($backup->database_id)->toBeNull();
+    expect($backup->storage_id)->toEqual($storage->id);
+});
+
+test('backup model can have database field', function () {
+    $server = Server::factory()->create();
+    $storage = StorageProvider::factory()->create();
+    $database = $server->databases()->create([
+        'name' => 'test_db',
+        'status' => 'ready',
+    ]);
+
+    $backup = Backup::create([
+        'type' => BackupType::DATABASE,
+        'server_id' => $server->id,
+        'storage_id' => $storage->id,
+        'database_id' => $database->id,
+        'interval' => '0 0 * * *',
+        'keep_backups' => 5,
+        'status' => null,
+    ]);
+
+    expect($backup)->toBeInstanceOf(Backup::class);
+    expect($backup->type)->toEqual(BackupType::DATABASE);
+    expect($backup->database_id)->toEqual($database->id);
+    expect($backup->path)->toBeNull();
+    expect($backup->storage_id)->toEqual($storage->id);
+});
+
+test('create database backup', function (string $db, string $version) {
+    SSH::fake();
+    Http::fake([
+        '*oauth2/token' => Http::response([
+            'access_token' => 'fresh-access',
+            'expires_in' => 14400,
+        ]),
+        '*' => Http::response([], 200),
+    ]);
+
+    vitoPestFeatureBackupTestSetupDatabase($db, $version);
+
+    $this->actingAs($this->user);
+
+    $database = Database::factory()->create([
+        'server_id' => $this->server,
+    ]);
+
+    $storage = StorageProvider::factory()->dropbox()->create([
+        'user_id' => $this->user->id,
+    ]);
+
+    $this->post(route('backups.store', [
+        'server' => $this->server,
+    ]), [
+        'type' => 'database',
+        'database' => $database->id,
+        'storage' => $storage->id,
+        'interval' => '0 * * * *',
+        'keep' => '10',
+    ])
+        ->assertSessionDoesntHaveErrors();
+
+    $this->assertDatabaseHas('backups', [
+        'status' => null,
+    ]);
+
+    $this->assertDatabaseHas('backup_files', [
+        'status' => BackupFileStatus::CREATED,
+    ]);
+})->with('data');
+
+test('create custom interval database backup', function () {
+    Bus::fake();
+
+    $this->actingAs($this->user);
+
+    $database = Database::factory()->create([
+        'server_id' => $this->server,
+    ]);
+
+    $storage = StorageProvider::factory()->dropbox()->create([
+        'user_id' => $this->user->id,
+    ]);
+
+    $this->post(route('backups.store', ['server' => $this->server]), [
+        'type' => 'database',
+        'database' => $database->id,
+        'storage' => $storage->id,
+        'interval' => 'custom',
+        'custom_interval' => '* * * * *',
+        'keep' => '10',
+    ])
+        ->assertSessionDoesntHaveErrors();
+
+    $this->assertDatabaseHas('backups', [
+        'status' => null,
+    ]);
+});
+
+test('see database backups list', function () {
+    $this->actingAs($this->user);
+
+    $database = Database::factory()->create([
+        'server_id' => $this->server,
+    ]);
+
+    $storage = StorageProvider::factory()->dropbox()->create([
+        'user_id' => $this->user->id,
+    ]);
+
+    Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'database_id' => $database->id,
+        'storage_id' => $storage->id,
+    ]);
+
+    $this->get(route('backups', ['server' => $this->server]))
+        ->assertSuccessful();
+});
+
+test('update database backup', function () {
+    $this->actingAs($this->user);
+
+    $database = Database::factory()->create([
+        'server_id' => $this->server,
+    ]);
+
+    $storage = StorageProvider::factory()->dropbox()->create([
+        'user_id' => $this->user->id,
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'database_id' => $database->id,
+        'storage_id' => $storage->id,
+        'interval' => '0 * * * *',
+        'keep_backups' => 5,
+    ]);
+
+    $this->patch(route('backups.update', [
+        'server' => $this->server,
+        'backup' => $backup,
+    ]), [
+        'interval' => '0 0 * * *',
+        'keep' => 10,
+    ])
+        ->assertSessionDoesntHaveErrors();
+
+    $this->assertDatabaseHas('backups', [
+        'id' => $backup->id,
+        'interval' => '0 0 * * *',
+        'keep_backups' => 10,
+    ]);
+});
+
+test('delete database backup', function (string $db, string $version) {
+    vitoPestFeatureBackupTestSetupDatabase($db, $version);
+
+    $this->actingAs($this->user);
+
+    $database = Database::factory()->create([
+        'server_id' => $this->server,
+    ]);
+
+    $storage = StorageProvider::factory()->dropbox()->create([
+        'user_id' => $this->user->id,
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'database_id' => $database->id,
+        'storage_id' => $storage->id,
+    ]);
+
+    $this->delete(route('backups.destroy', ['server' => $this->server, 'backup' => $backup]))
+        ->assertSessionDoesntHaveErrors();
+
+    $this->assertDatabaseMissing('backups', [
+        'id' => $backup->id,
+    ]);
+})->with('data');
+
+test('file restore validation requires path', function () {
+    $this->expectException(ValidationException::class);
+    $this->expectExceptionMessage('The path field is required.');
+
+    app(RestoreBackup::class)->restore($this->backupFile, []);
+});
+
+test('file restore validation path must be string', function () {
+    $this->expectException(ValidationException::class);
+    $this->expectExceptionMessage('The path field must be a string.');
+
+    app(RestoreBackup::class)->restore($this->backupFile, [
+        'path' => 123,
+    ]);
+});
+
+test('file restore validation path must not be empty', function () {
+    $this->expectException(ValidationException::class);
+    $this->expectExceptionMessage('The path field is required.');
+
+    app(RestoreBackup::class)->restore($this->backupFile, [
+        'path' => '',
+    ]);
+});
+
+test('file restore sets correct status and restored to', function () {
+    Bus::fake();
+
+    app(RestoreBackup::class)->restore($this->backupFile, [
+        'path' => '/home/vito/restored-x.com',
+        'owner' => 'vito:vito',
+        'permissions' => '755',
+    ]);
+
+    $this->backupFile->refresh();
+
+    expect($this->backupFile->status)->toEqual(BackupFileStatus::RESTORING);
+    expect($this->backupFile->restored_to)->toEqual('/home/vito/restored-x.com');
+});
+
+test('file restore dispatches job', function () {
+    Bus::fake();
+
+    app(RestoreBackup::class)->restore($this->backupFile, [
+        'path' => '/home/vito/restored-x.com',
+        'owner' => 'vito:vito',
+        'permissions' => '755',
+    ]);
+
+    Bus::assertDispatched(RestoreFileJob::class);
+});
+
+test('database restore validation requires database', function () {
+    $databaseBackup = Backup::factory()->create([
+        'type' => BackupType::DATABASE,
+        'server_id' => $this->server->id,
+        'storage_id' => $this->storageProvider->id,
+        'database_id' => 1,
+        'status' => null,
+    ]);
+    $databaseBackupFile = BackupFile::factory()->create([
+        'backup_id' => $databaseBackup->id,
+        'status' => BackupFileStatus::CREATED,
+    ]);
+
+    $this->expectException(ValidationException::class);
+    $this->expectExceptionMessage('The database field is required.');
+
+    app(RestoreBackup::class)->restore($databaseBackupFile, []);
+});
+
+test('database restore validation database must exist', function () {
+    $databaseBackup = Backup::factory()->create([
+        'type' => BackupType::DATABASE,
+        'server_id' => $this->server->id,
+        'storage_id' => $this->storageProvider->id,
+        'database_id' => 1,
+        'status' => null,
+    ]);
+    $databaseBackupFile = BackupFile::factory()->create([
+        'backup_id' => $databaseBackup->id,
+        'status' => BackupFileStatus::CREATED,
+    ]);
+
+    $this->expectException(ValidationException::class);
+    $this->expectExceptionMessage('The selected database is invalid.');
+
+    app(RestoreBackup::class)->restore($databaseBackupFile, [
+        'database' => 999,
+    ]);
+});
+
+test('restore database backup', function (string $db, string $version) {
+    Http::fake([
+        '*oauth2/token' => Http::response([
+            'access_token' => 'fresh-access',
+            'expires_in' => 14400,
+        ]),
+        '*' => Http::response([], 200),
+    ]);
+    SSH::fake();
+
+    vitoPestFeatureBackupTestSetupDatabase($db, $version);
+
+    $this->actingAs($this->user);
+
+    $database = Database::factory()->create([
+        'server_id' => $this->server,
+    ]);
+
+    $storage = StorageProvider::factory()->dropbox()->create([
+        'user_id' => $this->user->id,
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'database_id' => $database->id,
+        'storage_id' => $storage->id,
+    ]);
+
+    $backupFile = app(RunBackup::class)->run($backup);
+
+    $this->post(route('backup-files.restore', [
+        'server' => $this->server,
+        'backup' => $backup,
+        'backupFile' => $backupFile,
+    ]), [
+        'database' => $database->id,
+    ])
+        ->assertSessionDoesntHaveErrors();
+
+    $this->assertDatabaseHas('backup_files', [
+        'id' => $backupFile->id,
+        'status' => BackupFileStatus::RESTORED,
+    ]);
+})->with('data');
+
+test('database backup and restore are streamed', function (string $db, string $version) {
+    Http::fake([
+        '*oauth2/token' => Http::response([
+            'access_token' => 'fresh-access',
+            'expires_in' => 14400,
+        ]),
+        '*' => Http::response([], 200),
+    ]);
+    SSH::fake();
+
+    vitoPestFeatureBackupTestSetupDatabase($db, $version);
+
+    $this->actingAs($this->user);
+
+    $database = Database::factory()->create([
+        'server_id' => $this->server,
+    ]);
+
+    $storage = StorageProvider::factory()->dropbox()->create([
+        'user_id' => $this->user->id,
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'database_id' => $database->id,
+        'storage_id' => $storage->id,
+    ]);
+
+    $backupFile = app(RunBackup::class)->run($backup);
+
+    SSH::assertExecutedContains('| ');
+    SSH::assertExecutedContains('gzip');
+    SSH::assertNotExecutedContains('unzip');
+
+    $this->post(route('backup-files.restore', [
+        'server' => $this->server,
+        'backup' => $backup,
+        'backupFile' => $backupFile,
+    ]), [
+        'database' => $database->id,
+    ])
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains('gunzip -c');
+})->with('data');
+
+test('database backup captures compressed size', function () {
+    Http::fake();
+    SSH::fake('12345');
+
+    vitoPestFeatureBackupTestSetupDatabase('mysql', '8.4');
+
+    $database = Database::factory()->create([
+        'server_id' => $this->server,
+    ]);
+
+    $storage = StorageProvider::factory()->create([
+        'user_id' => $this->user->id,
+        'provider' => Local::id(),
+        'credentials' => ['path' => '/home/vito/backups'],
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'database_id' => $database->id,
+        'storage_id' => $storage->id,
+    ]);
+
+    $backupFile = app(RunBackup::class)->run($backup);
+
+    $this->assertDatabaseHas('backup_files', [
+        'id' => $backupFile->id,
+        'status' => BackupFileStatus::CREATED,
+        'size' => 12345,
+    ]);
+});
+
+test('database backup file uses sql gz extension', function () {
+    $database = Database::factory()->create([
+        'server_id' => $this->server,
+    ]);
+
+    $storage = StorageProvider::factory()->dropbox()->create([
+        'user_id' => $this->user->id,
+    ]);
+
+    $backup = Backup::factory()->create([
+        'type' => BackupType::DATABASE,
+        'server_id' => $this->server->id,
+        'database_id' => $database->id,
+        'storage_id' => $storage->id,
+    ]);
+
+    $file = BackupFile::factory()->create([
+        'backup_id' => $backup->id,
+        'name' => 'db-20260101000000',
+    ]);
+
+    expect($file->tempPath())->toEndWith('.sql.gz');
+    expect($file->path())->toEndWith('.sql.gz');
+});
+
+test('file backup file uses tar gz extension', function () {
+    expect($this->backupFile->tempPath())->toEndWith('.tar.gz');
+});
+
+test('can disable backup', function () {
+    $this->actingAs($this->user);
+
+    $backup = Backup::factory()->create([
+        'type' => BackupType::FILE,
+        'server_id' => $this->server->id,
+        'storage_id' => $this->storageProvider->id,
+        'path' => '/home/vito/x.com',
+        'status' => null,
+        'enabled' => true,
+    ]);
+
+    $this->post(route('backups.disable', ['server' => $this->server, 'backup' => $backup]))
+        ->assertSessionDoesntHaveErrors();
+
+    $this->assertDatabaseHas('backups', [
+        'id' => $backup->id,
+        'enabled' => false,
+        'status' => null,
+    ]);
+});
+
+test('can enable backup', function () {
+    $this->actingAs($this->user);
+
+    $backup = Backup::factory()->create([
+        'type' => BackupType::FILE,
+        'server_id' => $this->server->id,
+        'storage_id' => $this->storageProvider->id,
+        'path' => '/home/vito/x.com',
+        'status' => null,
+        'enabled' => false,
+    ]);
+
+    $this->post(route('backups.enable', ['server' => $this->server, 'backup' => $backup]))
+        ->assertSessionDoesntHaveErrors();
+
+    $this->assertDatabaseHas('backups', [
+        'id' => $backup->id,
+        'enabled' => true,
+        'status' => null,
+    ]);
+});
+
+test('cannot enable a backup being deleted', function () {
+    $this->actingAs($this->user);
+
+    $backup = Backup::factory()->create([
+        'type' => BackupType::FILE,
+        'server_id' => $this->server->id,
+        'storage_id' => $this->storageProvider->id,
+        'path' => '/home/vito/x.com',
+        'status' => BackupStatus::DELETING,
+        'enabled' => false,
+    ]);
+
+    $this->post(route('backups.enable', ['server' => $this->server, 'backup' => $backup]))
+        ->assertSessionHasErrors('backup');
+
+    $this->assertDatabaseHas('backups', [
+        'id' => $backup->id,
+        'enabled' => false,
+        'status' => BackupStatus::DELETING->value,
+    ]);
+});
+
+test('delete orphaned backup file hard deletes without dispatching job', function () {
+    DB::statement('PRAGMA defer_foreign_keys = ON');
+    Bus::fake();
+
+    $backup = Backup::factory()->create([
+        'type' => BackupType::DATABASE,
+        'server_id' => 999999,
+        'storage_id' => $this->storageProvider->id,
+        'status' => null,
+    ]);
+    $file = BackupFile::factory()->create([
+        'backup_id' => $backup->id,
+        'status' => BackupFileStatus::CREATED,
+    ]);
+
+    app(ManageBackupFile::class)->delete($file);
+
+    $this->assertDatabaseMissing('backup_files', ['id' => $file->id]);
+    Bus::assertNotDispatched(DeleteFileJob::class);
+});
+
+test('deleting a server row cascades to its backups and backup files', function () {
+    $server = Server::factory()->create([
+        'project_id' => $this->user->currentProject->id,
+        'user_id' => $this->user->id,
+    ]);
+    $backup = Backup::factory()->create([
+        'type' => BackupType::FILE,
+        'server_id' => $server->id,
+        'storage_id' => $this->storageProvider->id,
+        'path' => '/home/vito/y.com',
+        'status' => null,
+    ]);
+    $file = BackupFile::factory()->create([
+        'backup_id' => $backup->id,
+        'status' => BackupFileStatus::CREATED,
+    ]);
+
+    DB::table('servers')->where('id', $server->id)->delete();
+
+    $this->assertDatabaseMissing('backups', ['id' => $backup->id]);
+    $this->assertDatabaseMissing('backup_files', ['id' => $file->id]);
+});
+
+test('see global backups list scoped to current project', function () {
+    $this->actingAs($this->user);
+
+    $secondServer = Server::factory()->create([
+        'project_id' => $this->server->project_id,
+        'user_id' => $this->user->id,
+    ]);
+    $secondBackup = Backup::factory()->create([
+        'type' => BackupType::FILE,
+        'server_id' => $secondServer->id,
+        'storage_id' => $this->storageProvider->id,
+        'path' => '/home/vito/y.com',
+        'status' => null,
+    ]);
+
+    $otherProject = Project::factory()->create();
+    $otherServer = Server::factory()->create([
+        'project_id' => $otherProject->id,
+        'user_id' => $this->user->id,
+    ]);
+    $otherBackup = Backup::factory()->create([
+        'type' => BackupType::FILE,
+        'server_id' => $otherServer->id,
+        'storage_id' => $this->storageProvider->id,
+        'path' => '/home/vito/z.com',
+        'status' => null,
+    ]);
+
+    $this->get(route('backups.all'))
+        ->assertSuccessful()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('backups/index')
+            ->where('backups.data', function ($rows) use ($secondBackup, $otherBackup): bool {
+                $ids = collect($rows)->pluck('id');
+
+                return $ids->contains($this->backup->id)
+                    && $ids->contains($secondBackup->id)
+                    && ! $ids->contains($otherBackup->id);
+            })
+        );
+});
+
+test('per server backups list is filtered to server', function () {
+    $this->actingAs($this->user);
+
+    $secondServer = Server::factory()->create([
+        'project_id' => $this->server->project_id,
+        'user_id' => $this->user->id,
+    ]);
+    $secondBackup = Backup::factory()->create([
+        'type' => BackupType::FILE,
+        'server_id' => $secondServer->id,
+        'storage_id' => $this->storageProvider->id,
+        'path' => '/home/vito/y.com',
+        'status' => null,
+    ]);
+
+    $this->get(route('backups', ['server' => $secondServer]))
+        ->assertSuccessful()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('backups/index')
+            ->where('backups.data', function ($rows) use ($secondBackup): bool {
+                $ids = collect($rows)->pluck('id');
+
+                return $ids->contains($secondBackup->id) && ! $ids->contains($this->backup->id);
+            })
+        );
+});
+
+test('backup run captures database engine and version', function () {
+    Http::fake();
+    SSH::fake('8.0.36');
+
+    vitoPestFeatureBackupTestSetupDatabase('mysql', '8.4');
+
+    $database = Database::factory()->create([
+        'server_id' => $this->server,
+    ]);
+
+    $storage = StorageProvider::factory()->create([
+        'user_id' => $this->user->id,
+        'provider' => Local::id(),
+        'credentials' => ['path' => '/home/vito/backups'],
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'database_id' => $database->id,
+        'storage_id' => $storage->id,
+    ]);
+
+    $backupFile = app(RunBackup::class)->run($backup);
+
+    $this->assertDatabaseHas('backup_files', [
+        'id' => $backupFile->id,
+        'status' => BackupFileStatus::CREATED,
+        'database_engine' => 'mysql',
+        'database_version' => '8.0.36',
+    ]);
+});
+
+test('backup run succeeds with null version when version query yields nothing', function () {
+    Http::fake();
+    SSH::fake();
+
+    vitoPestFeatureBackupTestSetupDatabase('mysql', '8.4');
+
+    $database = Database::factory()->create([
+        'server_id' => $this->server,
+    ]);
+
+    $storage = StorageProvider::factory()->create([
+        'user_id' => $this->user->id,
+        'provider' => Local::id(),
+        'credentials' => ['path' => '/home/vito/backups'],
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'database_id' => $database->id,
+        'storage_id' => $storage->id,
+    ]);
+
+    $backupFile = app(RunBackup::class)->run($backup);
+
+    $this->assertDatabaseHas('backup_files', [
+        'id' => $backupFile->id,
+        'status' => BackupFileStatus::CREATED,
+        'database_engine' => 'mysql',
+        'database_version' => null,
+    ]);
+});
+
+test('restore to database on same server without metadata is allowed', function () {
+    Bus::fake();
+
+    $this->actingAs($this->user);
+
+    $backupFile = vitoPestFeatureBackupTestDatabaseBackupFile();
+    $targetDatabase = Database::factory()->create(['server_id' => $this->server->id]);
+
+    vitoPestFeatureBackupTestPostRestore($backupFile, $targetDatabase)
+        ->assertSessionDoesntHaveErrors();
+
+    Bus::assertDispatched(RestoreDatabaseJob::class);
+});
+
+test('restore to compatible server is allowed', function () {
+    Bus::fake();
+
+    $this->actingAs($this->user);
+
+    $backupFile = vitoPestFeatureBackupTestDatabaseBackupFile(['database_engine' => 'mysql', 'database_version' => '8.0.36']);
+    $targetServer = vitoPestFeatureBackupTestCreateTargetServer('mysql', '8.4');
+    $targetDatabase = Database::factory()->create(['server_id' => $targetServer->id]);
+
+    vitoPestFeatureBackupTestPostRestore($backupFile, $targetDatabase)
+        ->assertSessionDoesntHaveErrors();
+
+    Bus::assertDispatched(RestoreDatabaseJob::class);
+
+    expect($backupFile->refresh()->restored_to)->toEqual("{$targetDatabase->name} ({$targetServer->name})");
+});
+
+test('restore to server with lower version is rejected', function () {
+    Bus::fake();
+
+    $this->actingAs($this->user);
+
+    $backupFile = vitoPestFeatureBackupTestDatabaseBackupFile(['database_engine' => 'mysql', 'database_version' => '8.0.36']);
+    $targetServer = vitoPestFeatureBackupTestCreateTargetServer('mysql', '5.7');
+    $targetDatabase = Database::factory()->create(['server_id' => $targetServer->id]);
+
+    vitoPestFeatureBackupTestPostRestore($backupFile, $targetDatabase)
+        ->assertSessionHasErrors('database');
+
+    Bus::assertNotDispatched(RestoreDatabaseJob::class);
+});
+
+test('restore to server with different engine is rejected', function () {
+    Bus::fake();
+
+    $this->actingAs($this->user);
+
+    $backupFile = vitoPestFeatureBackupTestDatabaseBackupFile(['database_engine' => 'mysql', 'database_version' => '8.0.36']);
+    $targetServer = vitoPestFeatureBackupTestCreateTargetServer('mariadb', '11.4');
+    $targetDatabase = Database::factory()->create(['server_id' => $targetServer->id]);
+
+    vitoPestFeatureBackupTestPostRestore($backupFile, $targetDatabase)
+        ->assertSessionHasErrors('database');
+
+    Bus::assertNotDispatched(RestoreDatabaseJob::class);
+});
+
+test('restore without metadata to another server is rejected', function () {
+    Bus::fake();
+
+    $this->actingAs($this->user);
+
+    $backupFile = vitoPestFeatureBackupTestDatabaseBackupFile();
+    $targetServer = vitoPestFeatureBackupTestCreateTargetServer('mysql', '8.4');
+    $targetDatabase = Database::factory()->create(['server_id' => $targetServer->id]);
+
+    vitoPestFeatureBackupTestPostRestore($backupFile, $targetDatabase)
+        ->assertSessionHasErrors('database');
+
+    Bus::assertNotDispatched(RestoreDatabaseJob::class);
+});
+
+test('restore from local storage to another server is rejected', function () {
+    Bus::fake();
+
+    $this->actingAs($this->user);
+
+    $localStorage = StorageProvider::factory()->create([
+        'user_id' => $this->user->id,
+        'provider' => Local::id(),
+        'credentials' => ['path' => '/home/vito/backups'],
+    ]);
+    $backupFile = vitoPestFeatureBackupTestDatabaseBackupFile(['database_engine' => 'mysql', 'database_version' => '8.0.36'], $localStorage);
+    $targetServer = vitoPestFeatureBackupTestCreateTargetServer('mysql', '8.4');
+    $targetDatabase = Database::factory()->create(['server_id' => $targetServer->id]);
+
+    vitoPestFeatureBackupTestPostRestore($backupFile, $targetDatabase)
+        ->assertSessionHasErrors('database');
+
+    Bus::assertNotDispatched(RestoreDatabaseJob::class);
+});
+
+test('restore to database in another project is rejected', function () {
+    Bus::fake();
+
+    $this->actingAs($this->user);
+
+    $backupFile = vitoPestFeatureBackupTestDatabaseBackupFile(['database_engine' => 'mysql', 'database_version' => '8.0.36']);
+    $otherProject = Project::factory()->create();
+    $targetServer = vitoPestFeatureBackupTestCreateTargetServer('mysql', '8.4', $otherProject->id);
+    $targetDatabase = Database::factory()->create(['server_id' => $targetServer->id]);
+
+    vitoPestFeatureBackupTestPostRestore($backupFile, $targetDatabase)
+        ->assertSessionHasErrors('database');
+
+    Bus::assertNotDispatched(RestoreDatabaseJob::class);
+});
+
+test('restore to not ready server is rejected', function () {
+    Bus::fake();
+
+    $this->actingAs($this->user);
+
+    $backupFile = vitoPestFeatureBackupTestDatabaseBackupFile(['database_engine' => 'mysql', 'database_version' => '8.0.36']);
+    $targetServer = vitoPestFeatureBackupTestCreateTargetServer('mysql', '8.4');
+    $targetServer->update(['status' => ServerStatus::INSTALLING]);
+    $targetDatabase = Database::factory()->create(['server_id' => $targetServer->id]);
+
+    vitoPestFeatureBackupTestPostRestore($backupFile, $targetDatabase)
+        ->assertSessionHasErrors('database');
+
+    Bus::assertNotDispatched(RestoreDatabaseJob::class);
+});
+
+test('restore to not ready database is rejected', function () {
+    Bus::fake();
+
+    $this->actingAs($this->user);
+
+    $backupFile = vitoPestFeatureBackupTestDatabaseBackupFile(['database_engine' => 'mysql', 'database_version' => '8.0.36']);
+    $targetServer = vitoPestFeatureBackupTestCreateTargetServer('mysql', '8.4');
+    $targetDatabase = Database::factory()->create([
+        'server_id' => $targetServer->id,
+        'status' => DatabaseStatus::DELETING,
+    ]);
+
+    vitoPestFeatureBackupTestPostRestore($backupFile, $targetDatabase)
+        ->assertSessionHasErrors('database');
+
+    Bus::assertNotDispatched(RestoreDatabaseJob::class);
+});
+
+test('restore to soft deleted database is rejected', function () {
+    Bus::fake();
+
+    $this->actingAs($this->user);
+
+    $backupFile = vitoPestFeatureBackupTestDatabaseBackupFile(['database_engine' => 'mysql', 'database_version' => '8.0.36']);
+    $targetServer = vitoPestFeatureBackupTestCreateTargetServer('mysql', '8.4');
+    $targetDatabase = Database::factory()->create(['server_id' => $targetServer->id]);
+    $targetDatabase->delete();
+
+    vitoPestFeatureBackupTestPostRestore($backupFile, $targetDatabase)
+        ->assertSessionHasErrors('database');
+
+    Bus::assertNotDispatched(RestoreDatabaseJob::class);
+});
+
+test('restore is rejected when target version cannot be determined', function () {
+    Bus::fake();
+
+    $this->actingAs($this->user);
+
+    $backupFile = vitoPestFeatureBackupTestDatabaseBackupFile(['database_engine' => 'mysql', 'database_version' => '8.0.36']);
+    $targetServer = vitoPestFeatureBackupTestCreateTargetServer('mysql', 'latest');
+    $targetDatabase = Database::factory()->create(['server_id' => $targetServer->id]);
+
+    vitoPestFeatureBackupTestPostRestore($backupFile, $targetDatabase)
+        ->assertSessionHasErrors('database');
+
+    Bus::assertNotDispatched(RestoreDatabaseJob::class);
+});
+
+test('restore allows less precise target version', function () {
+    Bus::fake();
+
+    $this->actingAs($this->user);
+
+    $backupFile = vitoPestFeatureBackupTestDatabaseBackupFile(['database_engine' => 'mysql', 'database_version' => '8.0.39']);
+    $targetServer = vitoPestFeatureBackupTestCreateTargetServer('mysql', '8.0');
+    $targetDatabase = Database::factory()->create(['server_id' => $targetServer->id]);
+
+    vitoPestFeatureBackupTestPostRestore($backupFile, $targetDatabase)
+        ->assertSessionDoesntHaveErrors();
+
+    Bus::assertDispatched(RestoreDatabaseJob::class);
+});
+
+test('restore with foreign backup file returns 404', function () {
+    Bus::fake();
+
+    $this->actingAs($this->user);
+
+    $backupFile = vitoPestFeatureBackupTestDatabaseBackupFile();
+    $foreignFile = vitoPestFeatureBackupTestDatabaseBackupFile();
+    $targetDatabase = Database::factory()->create(['server_id' => $this->server->id]);
+
+    $this->post(route('backup-files.restore', [
+        'server' => $this->server,
+        'backup' => $backupFile->backup,
+        'backupFile' => $foreignFile,
+    ]), [
+        'database' => $targetDatabase->id,
+    ])->assertNotFound();
+
+    Bus::assertNotDispatched(RestoreDatabaseJob::class);
+});
+
+test('delete with foreign backup file returns 404', function () {
+    $this->actingAs($this->user);
+
+    $backupFile = vitoPestFeatureBackupTestDatabaseBackupFile();
+    $foreignFile = vitoPestFeatureBackupTestDatabaseBackupFile();
+
+    $this->delete(route('backup-files.destroy', [
+        'server' => $this->server,
+        'backup' => $backupFile->backup,
+        'backupFile' => $foreignFile,
+    ]))->assertNotFound();
+
+    $this->assertDatabaseHas('backup_files', [
+        'id' => $foreignFile->id,
+        'status' => BackupFileStatus::CREATED,
+    ]);
+});
+
+test('restore backup on another server', function () {
+    Http::fake([
+        '*oauth2/token' => Http::response([
+            'access_token' => 'fresh-access',
+            'expires_in' => 14400,
+        ]),
+        '*' => Http::response([], 200),
+    ]);
+    SSH::fake();
+
+    $this->actingAs($this->user);
+
+    $backupFile = vitoPestFeatureBackupTestDatabaseBackupFile(['database_engine' => 'mysql', 'database_version' => '8.0.36']);
+    $targetServer = vitoPestFeatureBackupTestCreateTargetServer('mysql', '8.4');
+    $targetDatabase = Database::factory()->create(['server_id' => $targetServer->id]);
+
+    vitoPestFeatureBackupTestPostRestore($backupFile, $targetDatabase)
+        ->assertSessionDoesntHaveErrors();
+
+    $backupFile->refresh();
+
+    expect($backupFile->status)->toEqual(BackupFileStatus::RESTORED);
+    expect($backupFile->restored_to)->toEqual("{$targetDatabase->name} ({$targetServer->name})");
+});
+
+test('temp path uses target server ssh user', function () {
+    $targetServer = Server::factory()->create([
+        'project_id' => $this->server->project_id,
+        'user_id' => $this->user->id,
+        'ssh_user' => 'other-user',
+    ]);
+
+    expect($this->backupFile->tempPath())->toStartWith('/home/vito/');
+    expect($this->backupFile->tempPath($targetServer))->toStartWith('/home/other-user/');
+});
+
+test('version gte', function (string $target, string $source, bool $expected) {
+    expect(BackupFile::versionGte($target, $source))->toBe($expected);
+})->with('versionComparisons');
+
+/**
+ * @return array<int, array<int, string|bool>>
+ */
+dataset('versionComparisons', function () {
+    return [
+        ['8.4', '8.0.36', true],
+        ['8.0', '8.0.39', true],
+        ['16', '16.4', true],
+        ['15', '16.1', false],
+        ['5.7', '8.0.36', false],
+        ['10.11.6', '10.11.6', true],
+        ['11.4', '10.11.6', true],
+    ];
+});
+
+test('normalize version', function () {
+    expect(BackupFile::normalizeVersion("8.0.42\n0.24.04"))->toBe('8.0.42');
+    expect(BackupFile::normalizeVersion('16'))->toBe('16');
+    expect(BackupFile::normalizeVersion('10.11.6-MariaDB'))->toBe('10.11.6');
+    expect(BackupFile::normalizeVersion('latest'))->toBeNull();
+    expect(BackupFile::normalizeVersion(''))->toBeNull();
+    expect(BackupFile::normalizeVersion(null))->toBeNull();
+});
+
+/**
+ * @param  array<string, mixed>  $fileAttributes
+ */
+function vitoPestFeatureBackupTestDatabaseBackupFile(array $fileAttributes = [], ?StorageProvider $storage = null): BackupFile
 {
-    use RefreshDatabase;
-
-    protected User $user;
-
-    protected Server $server;
-
-    protected StorageProvider $storageProvider;
-
-    protected Backup $backup;
-
-    protected BackupFile $backupFile;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        // Additional setup for file restore tests
-        $this->storageProvider = StorageProvider::factory()->create([
-            'user_id' => $this->user->id,
-        ]);
-        $this->backup = Backup::factory()->create([
-            'type' => BackupType::FILE,
-            'server_id' => $this->server->id,
-            'storage_id' => $this->storageProvider->id,
-            'path' => '/home/vito/x.com',
-            'status' => BackupStatus::RUNNING,
-        ]);
-        $this->backupFile = BackupFile::factory()->create([
-            'backup_id' => $this->backup->id,
-            'status' => BackupFileStatus::CREATED,
-        ]);
-    }
-
-    public function test_backup_model_can_have_path_field(): void
-    {
-        $server = Server::factory()->create();
-        $storage = StorageProvider::factory()->create();
-
-        $backup = Backup::create([
-            'type' => BackupType::FILE,
-            'server_id' => $server->id,
-            'storage_id' => $storage->id,
-            'path' => '/var/www/html',
-            'interval' => '0 0 * * *',
-            'keep_backups' => 5,
-            'status' => 'running',
-        ]);
-
-        $this->assertInstanceOf(Backup::class, $backup);
-        $this->assertEquals(BackupType::FILE, $backup->type);
-        $this->assertEquals('/var/www/html', $backup->path);
-        $this->assertNull($backup->database_id);
-        $this->assertEquals($storage->id, $backup->storage_id);
-    }
-
-    public function test_backup_model_can_have_database_field(): void
-    {
-        $server = Server::factory()->create();
-        $storage = StorageProvider::factory()->create();
-        $database = $server->databases()->create([
-            'name' => 'test_db',
-            'status' => 'ready',
-        ]);
-
-        $backup = Backup::create([
-            'type' => BackupType::DATABASE,
-            'server_id' => $server->id,
-            'storage_id' => $storage->id,
-            'database_id' => $database->id,
-            'interval' => '0 0 * * *',
-            'keep_backups' => 5,
-            'status' => 'running',
-        ]);
-
-        $this->assertInstanceOf(Backup::class, $backup);
-        $this->assertEquals(BackupType::DATABASE, $backup->type);
-        $this->assertEquals($database->id, $backup->database_id);
-        $this->assertNull($backup->path);
-        $this->assertEquals($storage->id, $backup->storage_id);
-    }
-
-    #[DataProvider('data')]
-    public function test_create_database_backup(string $db, string $version): void
-    {
-        SSH::fake();
-        Http::fake();
-
-        $this->setupDatabase($db, $version);
-
-        $this->actingAs($this->user);
-
-        $database = Database::factory()->create([
-            'server_id' => $this->server,
-        ]);
-
-        $storage = StorageProvider::factory()->create([
-            'user_id' => $this->user->id,
-            'provider' => Dropbox::id(),
-        ]);
-
-        $this->post(route('backups.store', [
-            'server' => $this->server,
-        ]), [
-            'type' => 'database',
-            'database' => $database->id,
-            'storage' => $storage->id,
-            'interval' => '0 * * * *',
-            'keep' => '10',
-        ])
-            ->assertSessionDoesntHaveErrors();
-
-        $this->assertDatabaseHas('backups', [
-            'status' => BackupStatus::RUNNING,
-        ]);
-
-        $this->assertDatabaseHas('backup_files', [
-            'status' => BackupFileStatus::CREATED,
-        ]);
-    }
-
-    public function test_create_custom_interval_database_backup(): void
-    {
-        Bus::fake();
-
-        $this->actingAs($this->user);
-
-        $database = Database::factory()->create([
-            'server_id' => $this->server,
-        ]);
-
-        $storage = StorageProvider::factory()->create([
-            'user_id' => $this->user->id,
-            'provider' => Dropbox::id(),
-        ]);
-
-        $this->post(route('backups.store', ['server' => $this->server]), [
-            'type' => 'database',
-            'database' => $database->id,
-            'storage' => $storage->id,
-            'interval' => 'custom',
-            'custom_interval' => '* * * * *',
-            'keep' => '10',
-        ])
-            ->assertSessionDoesntHaveErrors();
-
-        $this->assertDatabaseHas('backups', [
-            'status' => BackupStatus::RUNNING,
-        ]);
-    }
-
-    public function test_see_database_backups_list(): void
-    {
-        $this->actingAs($this->user);
-
-        $database = Database::factory()->create([
-            'server_id' => $this->server,
-        ]);
-
-        $storage = StorageProvider::factory()->create([
-            'user_id' => $this->user->id,
-            'provider' => Dropbox::id(),
-        ]);
-
-        Backup::factory()->create([
-            'server_id' => $this->server->id,
-            'database_id' => $database->id,
-            'storage_id' => $storage->id,
-        ]);
-
-        $this->get(route('backups', ['server' => $this->server]))
-            ->assertSuccessful();
-    }
-
-    public function test_update_database_backup(): void
-    {
-        $this->actingAs($this->user);
-
-        $database = Database::factory()->create([
-            'server_id' => $this->server,
-        ]);
-
-        $storage = StorageProvider::factory()->create([
-            'user_id' => $this->user->id,
-            'provider' => Dropbox::id(),
-        ]);
-
-        $backup = Backup::factory()->create([
-            'server_id' => $this->server->id,
-            'database_id' => $database->id,
-            'storage_id' => $storage->id,
-            'interval' => '0 * * * *',
-            'keep_backups' => 5,
-        ]);
-
-        $this->patch(route('backups.update', [
-            'server' => $this->server,
-            'backup' => $backup,
-        ]), [
-            'interval' => '0 0 * * *',
-            'keep' => 10,
-        ])
-            ->assertSessionDoesntHaveErrors();
-
-        $this->assertDatabaseHas('backups', [
-            'id' => $backup->id,
-            'interval' => '0 0 * * *',
-            'keep_backups' => 10,
-        ]);
-    }
-
-    #[DataProvider('data')]
-    public function test_delete_database_backup(string $db, string $version): void
-    {
-        $this->setupDatabase($db, $version);
-
-        $this->actingAs($this->user);
-
-        $database = Database::factory()->create([
-            'server_id' => $this->server,
-        ]);
-
-        $storage = StorageProvider::factory()->create([
-            'user_id' => $this->user->id,
-            'provider' => Dropbox::id(),
-        ]);
-
-        $backup = Backup::factory()->create([
-            'server_id' => $this->server->id,
-            'database_id' => $database->id,
-            'storage_id' => $storage->id,
-        ]);
-
-        $this->delete(route('backups.destroy', ['server' => $this->server, 'backup' => $backup]))
-            ->assertSessionDoesntHaveErrors();
-
-        $this->assertDatabaseMissing('backups', [
-            'id' => $backup->id,
-        ]);
-    }
-
-    public function test_file_restore_validation_requires_path(): void
-    {
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('The path field is required.');
-
-        app(RestoreBackup::class)->restore($this->backupFile, []);
-    }
-
-    public function test_file_restore_validation_path_must_be_string(): void
-    {
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('The path field must be a string.');
-
-        app(RestoreBackup::class)->restore($this->backupFile, [
-            'path' => 123,
-        ]);
-    }
-
-    public function test_file_restore_validation_path_must_not_be_empty(): void
-    {
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('The path field is required.');
-
-        app(RestoreBackup::class)->restore($this->backupFile, [
-            'path' => '',
-        ]);
-    }
-
-    public function test_file_restore_sets_correct_status_and_restored_to(): void
-    {
-        Bus::fake();
-
-        app(RestoreBackup::class)->restore($this->backupFile, [
-            'path' => '/home/vito/restored-x.com',
-            'owner' => 'vito:vito',
-            'permissions' => '755',
-        ]);
-
-        $this->backupFile->refresh();
-
-        $this->assertEquals(BackupFileStatus::RESTORING, $this->backupFile->status);
-        $this->assertEquals('/home/vito/restored-x.com', $this->backupFile->restored_to);
-    }
-
-    public function test_file_restore_dispatches_job(): void
-    {
-        Bus::fake();
-
-        app(RestoreBackup::class)->restore($this->backupFile, [
-            'path' => '/home/vito/restored-x.com',
-            'owner' => 'vito:vito',
-            'permissions' => '755',
-        ]);
-
-        // The job dispatch is tested by checking that the status is set correctly
-        // and the restored_to field is populated
-        $this->backupFile->refresh();
-        $this->assertEquals(BackupFileStatus::RESTORING, $this->backupFile->status);
-        $this->assertEquals('/home/vito/restored-x.com', $this->backupFile->restored_to);
-    }
-
-    public function test_database_restore_validation_requires_database(): void
-    {
-        // Create a database backup instead
-        $databaseBackup = Backup::factory()->create([
-            'type' => BackupType::DATABASE,
-            'server_id' => $this->server->id,
-            'storage_id' => $this->storageProvider->id,
-            'database_id' => 1,
-            'status' => BackupStatus::RUNNING,
-        ]);
-        $databaseBackupFile = BackupFile::factory()->create([
-            'backup_id' => $databaseBackup->id,
-            'status' => BackupFileStatus::CREATED,
-        ]);
-
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('The database field is required.');
-
-        app(RestoreBackup::class)->restore($databaseBackupFile, []);
-    }
-
-    public function test_database_restore_validation_database_must_exist(): void
-    {
-        // Create a database backup instead
-        $databaseBackup = Backup::factory()->create([
-            'type' => BackupType::DATABASE,
-            'server_id' => $this->server->id,
-            'storage_id' => $this->storageProvider->id,
-            'database_id' => 1,
-            'status' => BackupStatus::RUNNING,
-        ]);
-        $databaseBackupFile = BackupFile::factory()->create([
-            'backup_id' => $databaseBackup->id,
-            'status' => BackupFileStatus::CREATED,
-        ]);
-
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('The selected database is invalid.');
-
-        app(RestoreBackup::class)->restore($databaseBackupFile, [
-            'database' => 999, // Non-existent database
-        ]);
-    }
-
-    #[DataProvider('data')]
-    public function test_restore_database_backup(string $db, string $version): void
-    {
-        Http::fake();
-        SSH::fake();
-
-        $this->setupDatabase($db, $version);
-
-        $this->actingAs($this->user);
-
-        $database = Database::factory()->create([
-            'server_id' => $this->server,
-        ]);
-
-        $storage = StorageProvider::factory()->create([
-            'user_id' => $this->user->id,
-            'provider' => Dropbox::id(),
-        ]);
-
-        $backup = Backup::factory()->create([
-            'server_id' => $this->server->id,
-            'database_id' => $database->id,
-            'storage_id' => $storage->id,
-        ]);
-
-        $backupFile = app(RunBackup::class)->run($backup);
-
-        $this->post(route('backup-files.restore', [
-            'server' => $this->server,
-            'backup' => $backup,
-            'backupFile' => $backupFile,
-        ]), [
-            'database' => $database->id,
-        ])
-            ->assertSessionDoesntHaveErrors();
-
-        $this->assertDatabaseHas('backup_files', [
-            'id' => $backupFile->id,
-            'status' => BackupFileStatus::RESTORED,
-        ]);
-    }
-
-    private function setupDatabase(string $database, string $version): void
-    {
-        $this->server->services()->where('type', 'database')->delete();
-
-        $this->server->services()->create([
-            'type' => 'database',
-            'name' => $database,
-            'version' => $version,
-        ]);
-    }
-
-    /**
-     * @return array<int, array<int, string>>
-     */
-    public static function data(): array
-    {
-        return [
-            ['mysql', '8.4'],
-            ['mariadb', '10.4'],
-            ['postgresql', '16'],
-        ];
-    }
+    $database = Database::factory()->create(['server_id' => test()->server->id]);
+    $backup = Backup::factory()->create([
+        'type' => BackupType::DATABASE,
+        'server_id' => test()->server->id,
+        'database_id' => $database->id,
+        'storage_id' => ($storage ?? StorageProvider::factory()->dropbox()->create(['user_id' => test()->user->id]))->id,
+        'status' => null,
+    ]);
+
+    return BackupFile::factory()->create([
+        'backup_id' => $backup->id,
+        'status' => BackupFileStatus::CREATED,
+        ...$fileAttributes,
+    ]);
 }
+
+function vitoPestFeatureBackupTestCreateTargetServer(string $engine, string $version, ?int $projectId = null): Server
+{
+    $server = Server::factory()->create([
+        'project_id' => $projectId ?? test()->server->project_id,
+        'user_id' => test()->user->id,
+    ]);
+    $server->services()->create([
+        'type' => 'database',
+        'name' => $engine,
+        'version' => $version,
+    ]);
+
+    return $server;
+}
+
+function vitoPestFeatureBackupTestPostRestore(BackupFile $backupFile, Database $targetDatabase): TestResponse
+{
+    return test()->post(route('backup-files.restore', [
+        'server' => $backupFile->backup->server_id,
+        'backup' => $backupFile->backup_id,
+        'backupFile' => $backupFile,
+    ]), [
+        'database' => $targetDatabase->id,
+    ]);
+}
+
+function vitoPestFeatureBackupTestSetupDatabase(string $database, string $version): void
+{
+    test()->server->services()->where('type', 'database')->delete();
+
+    test()->server->services()->create([
+        'type' => 'database',
+        'name' => $database,
+        'version' => $version,
+    ]);
+}
+
+/**
+ * @return array<int, array<int, string>>
+ */
+dataset('data', function () {
+    return [
+        ['mysql', '8.4'],
+        ['mariadb', '10.11'],
+        ['postgresql', '16'],
+    ];
+});
+
+test('retention does not re-dispatch deletion for files already being deleted', function () {
+    Bus::fake();
+
+    $backup = Backup::factory()->create([
+        'type' => BackupType::FILE,
+        'server_id' => $this->server->id,
+        'storage_id' => $this->storageProvider->id,
+        'path' => '/home/vito/example.com',
+        'status' => null,
+        'keep_backups' => 1,
+    ]);
+
+    $old = BackupFile::factory()->create([
+        'backup_id' => $backup->id,
+        'status' => BackupFileStatus::CREATED,
+    ]);
+    BackupFile::factory()->create([
+        'backup_id' => $backup->id,
+        'status' => BackupFileStatus::CREATED,
+    ]);
+
+    expect($old->refresh()->status)->toBe(BackupFileStatus::DELETING);
+    Bus::assertDispatchedTimes(DeleteFileJob::class, 1);
+
+    BackupFile::factory()->create([
+        'backup_id' => $backup->id,
+        'status' => BackupFileStatus::CREATED,
+    ]);
+
+    Bus::assertDispatchedTimes(DeleteFileJob::class, 2);
+});
+
+test('retention neither re-dispatches nor counts failed files toward the keep limit', function () {
+    Bus::fake();
+
+    $this->backup->update(['keep_backups' => 2]);
+    $failed = BackupFile::factory()->create([
+        'backup_id' => $this->backup->id,
+        'status' => BackupFileStatus::DELETE_FAILED,
+    ]);
+
+    BackupFile::factory()->create([
+        'backup_id' => $this->backup->id,
+        'status' => BackupFileStatus::CREATED,
+    ]);
+
+    $this->assertDatabaseHas('backup_files', [
+        'id' => $this->backupFile->id,
+        'status' => BackupFileStatus::CREATED->value,
+    ]);
+    $this->assertDatabaseHas('backup_files', [
+        'id' => $failed->id,
+        'status' => BackupFileStatus::DELETE_FAILED->value,
+    ]);
+    Bus::assertNotDispatched(DeleteFileJob::class);
+});
+
+test('delete backup file is claimed once when called with a stale model', function () {
+    Bus::fake();
+
+    $staleFile = $this->backupFile->fresh();
+
+    app(ManageBackupFile::class)->delete($this->backupFile);
+    app(ManageBackupFile::class)->delete($staleFile);
+
+    expect($staleFile->status)->toBe(BackupFileStatus::CREATED);
+    Bus::assertDispatchedTimes(DeleteFileJob::class, 1);
+});
+
+test('extract archive defaults owner to the server ssh user', function () {
+    SSH::fake();
+    $this->server->update(['ssh_user' => 'ubuntu']);
+
+    $this->server->os()->extractArchive('/tmp/backup.tar.gz', '/home/ubuntu/restored');
+
+    SSH::assertExecutedContains("chown -R -- 'ubuntu:ubuntu'");
+    SSH::assertNotExecutedContains('vito:vito');
+});
+
+test('extract archive keeps an explicit owner', function () {
+    SSH::fake();
+    $this->server->update(['ssh_user' => 'ubuntu']);
+
+    $this->server->os()->extractArchive('/tmp/backup.tar.gz', '/home/ubuntu/restored', 'ubuntu:www');
+
+    SSH::assertExecutedContains("chown -R -- 'ubuntu:www'");
+});
+
+test('extract archive extracts once into a temporary directory beside the downloaded archive', function () {
+    SSH::fake();
+
+    $this->server->os()->extractArchive('/tmp/backup.tar.gz', '/home/vito/example.com-restore');
+
+    $script = SSH::getExecutedCommands()[0];
+    expect(substr_count($script, 'tar -xzf'))->toBe(1);
+    SSH::assertExecutedContains("sudo mktemp -d \"\$(dirname '/tmp/backup.tar.gz')/.vito-restore.XXXXXX\")");
+    SSH::assertExecutedContains("sudo tar -xzf '/tmp/backup.tar.gz' -C \"\$TEMP_DIR/new\"");
+    SSH::assertExecutedContains('Archive must contain exactly one top-level item');
+    SSH::assertNotExecutedContains('-C "$DEST_DIR"');
+});
+
+test('extract archive cleans up the temporary directory on exit unless a swap is pending', function () {
+    SSH::fake();
+
+    $this->server->os()->extractArchive('/tmp/backup.tar.gz', '/home/vito/example.com-restore');
+
+    SSH::assertExecutedContains("trap 'if [ -z \"\$SWAP_PENDING\" ]; then sudo rm -rf --one-file-system \"\$TEMP_DIR\" || true; fi' EXIT");
+});
+
+test('extract archive swaps the restore path only after preparing the restored files', function () {
+    SSH::fake();
+
+    $this->server->os()->extractArchive('/tmp/backup.tar.gz', '/home/vito/example.com-restore');
+
+    $script = SSH::getExecutedCommands()[0];
+    $extract = strpos($script, 'sudo tar -xzf');
+    $chown = strpos($script, 'sudo chown -R');
+    $moveAside = strpos($script, "sudo mv -T '/home/vito/example.com-restore' \"\$TEMP_DIR/old\"");
+    $moveIn = strpos($script, "sudo mv -T \"\$RESTORED\" '/home/vito/example.com-restore'");
+
+    expect($extract)->not->toBeFalse()
+        ->and($chown)->not->toBeFalse()
+        ->and($moveAside)->not->toBeFalse()
+        ->and($moveIn)->not->toBeFalse()
+        ->and($chown)->toBeGreaterThan($extract)
+        ->and($moveAside)->toBeGreaterThan($chown)
+        ->and($moveIn)->toBeGreaterThan($moveAside);
+    SSH::assertExecutedContains("sudo test -e '/home/vito/example.com-restore'");
+    SSH::assertExecutedContains("sudo mv -T \"\$TEMP_DIR/old\" '/home/vito/example.com-restore'");
+    SSH::assertExecutedContains('Failed to move existing restore path aside, the previous content may be kept at $TEMP_DIR/old');
+    SSH::assertNotExecutedContains("rm -rf '/home/vito/example.com-restore'");
+});

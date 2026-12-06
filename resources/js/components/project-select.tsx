@@ -40,7 +40,7 @@ export function ProjectSelect({
   const { data, isFetching, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery<Project[]>({
     queryKey: ['projects', query],
     queryFn: async ({ pageParam = 1 }) => {
-      const response = await axios.get(route('projects.json', { query: query || '', page: pageParam }));
+      const response = await axios.get('/settings/projects/json', { params: { query: query || '', page: pageParam } });
       return response.data;
     },
     enabled: open,
@@ -125,7 +125,7 @@ export function ProjectSelect({
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>{trigger || defaultTrigger}</PopoverTrigger>
-      <PopoverContent className="flex max-h-[400px] w-56 flex-col p-0" align="start">
+      <PopoverContent className="flex max-h-[400px] w-(--radix-popover-trigger-width) min-w-56 flex-col p-0" align="start">
         <Command shouldFilter={false} className="flex flex-col overflow-hidden">
           <CommandInput placeholder="Search project..." value={query} onValueChange={setQuery} />
           <CommandList className="min-h-0 flex-1 overflow-y-auto" onWheel={(e) => e.stopPropagation()}>

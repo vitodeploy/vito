@@ -3,6 +3,8 @@
 namespace App\Services\PHP;
 
 use App\DTOs\ServiceLog;
+use App\Enums\ComponentType;
+use App\Enums\WebMode;
 use App\Exceptions\SSHCommandError;
 use App\Exceptions\SSHError;
 use App\Services\AbstractService;
@@ -52,6 +54,9 @@ class PHP extends AbstractService implements HasLogs
                     if ($hasSite) {
                         $fail('Some sites are using this PHP version.');
                     }
+                    if ($this->service->server->componentsUsing($this->service)->isNotEmpty()) {
+                        $fail('Some components are using this PHP version.');
+                    }
                 },
             ],
         ];
@@ -69,10 +74,10 @@ class PHP extends AbstractService implements HasLogs
                 view('ssh.services.php.install-php', [
                     'version' => $this->service->version,
                     'user' => $server->getSshUser(),
+                    'useSury' => $this->usesSuryRepository(),
                 ]),
                 'install-php-'.$this->service->version
             );
-        $this->installComposer();
         event('service.installed', $this->service);
         $this->service->server->os()->cleanup();
     }
@@ -130,17 +135,6 @@ class PHP extends AbstractService implements HasLogs
     /**
      * @throws SSHError
      */
-    public function installComposer(): void
-    {
-        $this->service->server->ssh('root')->exec(
-            view('ssh.services.php.install-composer'),
-            'install-composer'
-        );
-    }
-
-    /**
-     * @throws SSHError
-     */
     public function getPHPIni(string $type): string
     {
         return $this->service->server->os()->readFile(
@@ -158,11 +152,18 @@ class PHP extends AbstractService implements HasLogs
             view('ssh.services.php.fpm-pool', [
                 'user' => $user,
                 'version' => $version,
+                'sshUser' => $this->service->server->getSshUser(),
             ]),
             'root'
         );
 
-        $this->service->server->systemd()->restart($this->unit());
+        try {
+            $this->service->server->systemd()->restart('php'.$version.'-fpm');
+        } catch (SSHError $e) {
+            $this->removeFpmPool($user, $version, null);
+
+            throw $e;
+        }
     }
 
     /**
@@ -180,17 +181,22 @@ class PHP extends AbstractService implements HasLogs
         );
     }
 
-    public function version(): string
+    public function versionCommand(): ?string
     {
-        $version = $this->service->server->ssh()->exec(
-            '/usr/bin/php'.$this->service->version.' -r \'echo PHP_VERSION;\' 2>/dev/null'
+        return sprintf(
+            '/usr/bin/php%s -r %s 2>/dev/null',
+            escapeshellarg($this->service->version),
+            escapeshellarg('echo PHP_VERSION;')
         );
+    }
 
-        if (preg_match('/(\d+\.\d+\.\d+)/', $version, $matches)) {
+    public function parseVersionOutput(string $output): ?string
+    {
+        if (preg_match('/(\d+\.\d+\.\d+)/', $output, $matches)) {
             return $matches[1];
         }
 
-        return trim($version);
+        return null;
     }
 
     public function logs(): array
@@ -225,6 +231,16 @@ class PHP extends AbstractService implements HasLogs
             $domainsByUser[$user][] = $site->domain;
         }
 
+        $this->service->server->loadMissing('components.environment.application');
+        foreach ($this->service->server->components->sortBy('id') as $component) {
+            if ($component->type !== ComponentType::APP
+                || ! in_array($version, [$component->environment->runtime_version, $component->installed_runtime_version], true)
+                || $component->environment->application->presetOrNull()?->webMode() !== WebMode::FPM) {
+                continue;
+            }
+            $domainsByUser[$component->user][] = $component->name.' (component #'.$component->id.')';
+        }
+
         foreach ($domainsByUser as $user => $domains) {
             $logs[] = new ServiceLog(
                 key: 'php:'.$version.':user:'.$user,
@@ -232,9 +248,17 @@ class PHP extends AbstractService implements HasLogs
                 label: 'FPM pool '.$user.' ('.implode(', ', $domains).')',
                 source: ServiceLog::SOURCE_FILE,
                 target: '/home/'.$user.'/.logs/php_errors.log',
+                user: $user,
             );
         }
 
         return $logs;
+    }
+
+    private function usesSuryRepository(): bool
+    {
+        $os = $this->service->server->os;
+
+        return $os->isDebian() || version_compare($os->getVersion(), '26.04', '>=');
     }
 }

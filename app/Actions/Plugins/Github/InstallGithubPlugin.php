@@ -6,6 +6,7 @@ use App\Actions\Plugins\InstallPlugin;
 use App\Models\Plugin;
 use Exception;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
 
 final readonly class InstallGithubPlugin
 {
@@ -21,6 +22,10 @@ final readonly class InstallGithubPlugin
      */
     public function handle(string $url, ?Plugin $plugin = null): Plugin
     {
+        if (config('app.demo')) {
+            throw new Exception('Plugins are disabled in demo mode.');
+        }
+
         if (str_contains($url, 'https://api.github.com/repos')) {
             $url = str_replace('https://api.github.com/repos', 'https://github.com', $url);
         }
@@ -93,7 +98,7 @@ final readonly class InstallGithubPlugin
      */
     private function parseGithubUrl(string $url): array
     {
-        $parsed = parse_url(rtrim($url, '.git'));
+        $parsed = parse_url(Str::chopEnd($url, '.git'));
         if (($parsed['host'] ?? '') !== 'github.com') {
             throw new Exception("Invalid GitHub URL provided. $url");
         }

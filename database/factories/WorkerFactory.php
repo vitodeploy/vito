@@ -24,7 +24,7 @@ class WorkerFactory extends Factory
             'numprocs' => 1,
             'environment' => null,
             'redirect_stderr' => 1,
-            'stdout_logfile' => 'file.log',
+            'stdout_logfile' => null,
             'status' => WorkerStatus::CREATING,
         ];
     }
@@ -35,7 +35,14 @@ class WorkerFactory extends Factory
     public function withEnvironment(array $environment): static
     {
         return $this->state(fn (array $attributes) => [
-            'environment' => $environment,
+            'environment' => collect($environment)
+                ->map(fn (string $value, string $key): array => [
+                    'key' => $key,
+                    'value' => $value,
+                    'is_secret' => false,
+                ])
+                ->values()
+                ->all(),
         ]);
     }
 }

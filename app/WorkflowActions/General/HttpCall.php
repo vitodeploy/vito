@@ -2,6 +2,8 @@
 
 namespace App\WorkflowActions\General;
 
+use App\DTOs\DynamicField;
+use App\ValidationRules\PublicUrlRule;
 use App\WorkflowActions\AbstractWorkflowAction;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Validator;
@@ -12,11 +14,11 @@ class HttpCall extends AbstractWorkflowAction
     public function inputs(): array
     {
         return [
-            'url' => 'The URL to make the HTTP request to',
-            'method' => 'HTTP method (GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS)',
-            'headers' => 'Optional headers as key-value pairs (JSON object)',
-            'body' => 'Optional request body/payload (JSON string or object)',
-            'timeout' => 'Request timeout in seconds (default: 30)',
+            DynamicField::make('method')->select()->label('Method')->options(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])->default('GET')->third(),
+            DynamicField::make('url')->text()->label('URL')->placeholder('https://example.com/webhook'),
+            DynamicField::make('headers')->textarea()->label('Headers')->placeholder('{"Authorization": "Bearer token"}')->description('Optional JSON object'),
+            DynamicField::make('body')->textarea()->label('Body')->placeholder('{"key": "value"}')->description('Optional JSON or text payload'),
+            DynamicField::make('timeout')->text()->label('Timeout')->placeholder('30')->description('Seconds (1-300)'),
         ];
     }
 
@@ -33,8 +35,10 @@ class HttpCall extends AbstractWorkflowAction
 
     public function run(array $input): array
     {
+        $publicUrl = config('workflow.http_call_allow_private_networks') ? null : new PublicUrlRule;
+
         Validator::make($input, [
-            'url' => ['required', 'url'],
+            'url' => array_filter(['required', 'url:http,https', $publicUrl]),
             'method' => [
                 'required',
                 'string',
@@ -49,7 +53,6 @@ class HttpCall extends AbstractWorkflowAction
         $method = strtoupper($input['method']);
         $timeout = $input['timeout'] ?? 30;
 
-        // Parse headers if provided
         $headers = [];
         if (! empty($input['headers'])) {
             $decodedHeaders = json_decode($input['headers'], true);
@@ -58,7 +61,6 @@ class HttpCall extends AbstractWorkflowAction
             }
         }
 
-        // Prepare request body
         $body = null;
         if (! empty($input['body'])) {
             if (is_string($input['body'])) {
@@ -70,28 +72,24 @@ class HttpCall extends AbstractWorkflowAction
         }
 
         try {
-            // Build HTTP client with timeout
-            $httpClient = Http::timeout($timeout);
+            $httpClient = Http::timeout($timeout)
+                ->withoutRedirecting()
+                ->withOptions($publicUrl?->options() ?? []);
 
-            // Add headers if provided
             if (! empty($headers)) {
                 $httpClient = $httpClient->withHeaders($headers);
             }
 
-            // Add body for methods that support it
             if (in_array($method, ['POST', 'PUT', 'PATCH']) && $body !== null) {
                 $httpClient = $httpClient->withBody(json_encode($body), 'application/json');
             }
 
-            // Make the request
             $response = $httpClient->send($method, $url);
 
-            // Get response data
             $statusCode = $response->status();
             $responseBody = $response->body();
             $responseHeaders = $response->headers();
 
-            // Try to decode response body as JSON
             $responseBodyJson = null;
             $decodedBody = json_decode($responseBody, true);
             if (json_last_error() === JSON_ERROR_NONE) {

@@ -9,6 +9,8 @@ use App\Jobs\Workflow\RunJob;
 use App\Models\User;
 use App\Models\Workflow;
 use App\Models\WorkflowRun;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 
 class RunWorkflow
@@ -44,13 +46,14 @@ class RunWorkflow
         return $run;
     }
 
-    public function executeAction(WorkflowRun $run, User $user, Workflow $workflow, ?WorkflowActionDTO $workflowActionDto, ?array $input): void
+    public function executeAction(WorkflowRun $run, User $user, Workflow $workflow, ?WorkflowActionDTO $workflowActionDto, ?array $input, ?int $accessTokenId = null): void
     {
         if (! $workflowActionDto) {
             return;
         }
 
-        // Merge input with $workflowActionDto->inputs and resolve placeholders
+        $this->authorizeExecution($user, $workflow, $accessTokenId);
+
         $resolvedInput = $this->resolveInputs($input ?? [], $workflowActionDto->inputs ?? []);
 
         $run->current_node_id = $workflowActionDto->id;
@@ -61,16 +64,36 @@ class RunWorkflow
 
         try {
             $output = $workflowActionDto->handler($user, $workflow)->run($resolvedInput);
-            $this->executeAction($run, $user, $workflow, $workflowActionDto->success, $output);
         } catch (\Throwable $e) {
             $run->log('Workflow action failed: '.$e->getMessage());
-            $this->executeAction($run, $user, $workflow, $workflowActionDto->failure, $input);
+            $this->executeAction($run, $user, $workflow, $workflowActionDto->failure, $input, $accessTokenId);
+
+            return;
         }
+
+        $this->executeAction($run, $user, $workflow, $workflowActionDto->success, $output, $accessTokenId);
+    }
+
+    private function authorizeExecution(User $user, Workflow $workflow, ?int $accessTokenId): void
+    {
+        if ($accessTokenId !== null) {
+            $token = $user->tokens()->find($accessTokenId);
+            $expiration = config('sanctum.expiration');
+
+            if (! $token ||
+                ($token->expires_at && $token->expires_at->isPast()) ||
+                ($expiration && $token->created_at->lte(now()->subMinutes($expiration))) ||
+                ! $token->can('write')) {
+                throw new AuthorizationException('The workflow API token is no longer valid.');
+            }
+
+            $user->withAccessToken($token);
+        }
+
+        Gate::forUser($user)->authorize('update', $workflow);
     }
 
     /**
-     * Resolve inputs by merging previous outputs with current action inputs and replacing placeholders
-     *
      * @param  array<string, mixed>  $previousOutputs
      * @param  array<string, mixed>  $actionInputs
      * @return array<string, mixed>
@@ -79,51 +102,38 @@ class RunWorkflow
     {
         $resolvedInputs = [];
 
-        // First pass: resolve exact placeholders and regular values
         foreach ($actionInputs as $key => $value) {
             if (is_string($value)) {
-                // Handle exact placeholder matches
                 if (preg_match('/^\{\{?(\w+)\}?\}$/', $value, $matches)) {
-                    // This is an exact placeholder like {server_id} or {{server_id}}
                     $placeholderKey = $matches[1];
 
                     if (array_key_exists($placeholderKey, $previousOutputs)) {
-                        // Replace placeholder with actual value from previous output
                         $resolvedInputs[$key] = $previousOutputs[$placeholderKey];
                     } else {
-                        // Placeholder not found in previous outputs, keep the placeholder as is
                         $resolvedInputs[$key] = $value;
                     }
                 } else {
-                    // This might contain interpolated placeholders, resolve later
                     $resolvedInputs[$key] = $value;
                 }
             } else {
-                // Regular input value, use as is
                 $resolvedInputs[$key] = $value;
             }
         }
 
-        // Second pass: resolve string interpolation using original previous outputs
-        // This ensures string interpolation uses the original values, not the overridden ones
         foreach ($resolvedInputs as $key => $value) {
             if (is_string($value) && ! preg_match('/^\{\{?(\w+)\}?\}$/', $value)) {
                 $resolvedInputs[$key] = $this->interpolateString($value, $previousOutputs);
             }
         }
 
-        // Return merged inputs with resolved action inputs taking priority
         return array_merge($previousOutputs, $resolvedInputs);
     }
 
     /**
-     * Interpolate placeholders within a string using previous outputs
-     *
      * @param  array<string, mixed>  $previousOutputs
      */
     private function interpolateString(string $string, array $previousOutputs): string
     {
-        // Handle both single {key} and double {{key}} placeholders
         return preg_replace_callback('/\{\{?(\w+)\}?\}/', function ($matches) use ($previousOutputs) {
             $placeholderKey = $matches[1];
 
@@ -131,7 +141,6 @@ class RunWorkflow
                 return (string) $previousOutputs[$placeholderKey];
             }
 
-            // Keep the placeholder as-is if not found in previous outputs
             return $matches[0];
         }, $string);
     }

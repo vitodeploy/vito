@@ -11,14 +11,13 @@ export default function Logs({ workflowRun }: { workflowRun: WorkflowRun }) {
   const runIdRef = useRef(workflowRun.id);
   runIdRef.current = workflowRun.id;
 
-  // Fetch initial content
   useEffect(() => {
     setIsLoading(true);
     setError(null);
     setContent('');
 
     axios
-      .get(route('workflow-runs.log', { workflow: workflowRun.workflow_id, workflowRun: workflowRun.id }))
+      .get(`/workflows/${workflowRun.workflow_id}/runs/${workflowRun.id}/log`)
       .then((response) => {
         const data = typeof response.data === 'string' ? response.data : JSON.stringify(response.data, null, 2);
         setContent(data);
@@ -35,7 +34,6 @@ export default function Logs({ workflowRun }: { workflowRun: WorkflowRun }) {
       });
   }, [workflowRun.id, workflowRun.workflow_id]);
 
-  // Listen for realtime log content appends
   useSocketListener(
     useCallback((event) => {
       if (event.type !== 'workflow-run.log-content') return;

@@ -1,110 +1,105 @@
 <?php
 
-namespace Tests\Unit\Models;
-
 use App\Enums\ServerStatus;
 use App\Facades\SSH;
 use App\Helpers\SSH as SSHHelper;
-use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use phpseclib3\Net\SSH2;
-use ReflectionProperty;
-use Tests\TestCase;
 
-class ServerModelTest extends TestCase
-{
-    use RefreshDatabase;
+uses(RefreshDatabase::class);
 
-    public function test_should_have_default_service(): void
-    {
-        $php = $this->server->defaultService('php');
-        $php->update(['is_default' => false]);
-        $this->assertNotNull($this->server->defaultService('php'));
-        $php->refresh();
-        $this->assertTrue($php->is_default);
-    }
+test('should have default service', function () {
+    $php = $this->server->defaultService('php');
+    $this->assertNotNull($php);
+    $php->update(['is_default' => false]);
+    expect($this->server->defaultService('php'))->not->toBeNull();
+    $php->refresh();
+    expect($php->is_default)->toBeTrue();
+});
 
-    public function test_check_connection_is_ready(): void
-    {
-        SSH::fake();
+test('check connection is ready', function () {
+    SSH::fake();
 
-        $this->server->update(['status' => ServerStatus::DISCONNECTED]);
+    $this->server->update(['status' => ServerStatus::DISCONNECTED]);
 
-        $this->server->checkConnection();
+    $this->server->checkConnection();
 
-        $this->assertDatabaseHas('servers', [
-            'id' => $this->server->id,
-            'status' => ServerStatus::READY,
-        ]);
-    }
+    $this->assertDatabaseHas('servers', [
+        'id' => $this->server->id,
+        'status' => ServerStatus::READY,
+    ]);
+});
 
-    public function test_connection_failed(): void
-    {
-        SSH::fake()->connectionWillFail();
+test('connection failed', function () {
+    SSH::fake()->connectionWillFail();
 
-        $this->server->update(['status' => ServerStatus::READY]);
+    $this->server->update(['status' => ServerStatus::READY]);
 
-        $this->server->checkConnection();
+    $this->server->checkConnection();
 
-        $this->assertDatabaseHas('servers', [
-            'id' => $this->server->id,
-            'status' => ServerStatus::DISCONNECTED,
-        ]);
-    }
+    $this->assertDatabaseHas('servers', [
+        'id' => $this->server->id,
+        'status' => ServerStatus::DISCONNECTED,
+    ]);
+});
 
-    public function test_exec_wraps_command_when_using_custom_user(): void
-    {
-        $ssh = (new SSHHelper)->init($this->server, 'deploy');
+test('exec keeps scripts and secrets on collision safe stdin inside the target user shell', function (string $command, bool $stream) {
+    $ssh = (new SSHHelper)->init($this->server, 'deploy');
+    $secret = "literal'\nEOF\n\$(touch /tmp/ssh-secret-escape)";
+    $ssh->variables(['GIT_HTTP_TOKEN' => $secret]);
 
-        $connection = $this->getMockBuilder(SSH2::class)
-            ->disableOriginalConstructor()
-            ->onlyMethods(['setTimeout', 'exec', 'getExitStatus', 'disconnect'])
-            ->getMock();
+    $connection = $this->getMockBuilder(SSH2::class)
+        ->disableOriginalConstructor()
+        ->onlyMethods(['setTimeout', 'exec', 'getExitStatus', 'disconnect'])
+        ->getMock();
 
-        $executedCommand = null;
+    $executedCommand = null;
 
-        $connection->expects($this->once())
-            ->method('setTimeout')
-            ->with(0);
+    $connection->expects($this->once())
+        ->method('setTimeout')
+        ->with(0);
 
-        $connection->expects($this->once())
-            ->method('exec')
-            ->with(
-                $this->isString(),
-                $this->isInstanceOf(Closure::class)
-            )
-            ->willReturnCallback(function ($command, $callback) use (&$executedCommand) {
-                $executedCommand = $command;
-                $callback('');
+    $connection->expects($this->once())
+        ->method('exec')
+        ->with(
+            $this->isString(),
+            $this->isInstanceOf(Closure::class)
+        )
+        ->willReturnCallback(function ($command, $callback) use (&$executedCommand) {
+            $executedCommand = $command;
+            $callback('');
 
-                return '';
-            });
+            return '';
+        });
 
-        $connection->expects($this->once())
-            ->method('getExitStatus')
-            ->willReturn(0);
+    $connection->expects($stream ? $this->never() : $this->once())
+        ->method('getExitStatus')
+        ->willReturn(0);
 
-        $connection->method('disconnect');
+    $connection->method('disconnect');
 
-        $reflection = new ReflectionProperty(SSHHelper::class, 'connection');
-        $reflection->setValue($ssh, $connection);
+    $reflection = new ReflectionProperty(SSHHelper::class, 'connection');
+    $reflection->setValue($ssh, $connection);
 
-        $command = <<<'BASH'
-pwd
-ls -la
-BASH;
-
-        $output = $ssh->exec($command);
+    Str::createRandomStringsUsingSequence([str_repeat('a', 32), str_repeat('b', 32)]);
+    try {
+        $output = $ssh->exec($command, stream: $stream, streamCallback: fn (string $output): bool => true);
+    } finally {
+        Str::createRandomStringsNormally();
         $ssh->disconnect();
-
-        $expected = <<<'BASH'
-sudo -u deploy bash <<'EOF'
-set -e; pwd
-ls -la
-EOF
-BASH;
-
-        $this->assertSame('', $output);
-        $this->assertSame($expected, $executedCommand);
     }
-}
+
+    $delimiter = 'VITO_SSH_'.str_repeat(str_contains($command, 'VITO_SSH_') ? 'b' : 'a', 32);
+    $expected = "sudo -u 'deploy' bash -s <<'{$delimiter}'\n"
+        ."cd ~ || { echo 'VITO_SSH_ERROR: failed to cd to home directory' >&2; exit 1; }\n"
+        .'export GIT_HTTP_TOKEN='.escapeshellarg($secret).'; set -e; '.$command."\n".$delimiter;
+
+    expect($output)->toBe('');
+    expect($executedCommand)->toBe($expected)->not->toContain('bash -c');
+    expect(strtok($executedCommand, "\n"))->not->toContain('GIT_HTTP_TOKEN', 'literal', 'touch');
+})->with([
+    "pwd\nls -la",
+    "printf '%s' 'main#\nEOF\ntouch /tmp/ssh-escape\n#'",
+    "printf '%s' 'VITO_SSH_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nEOF'",
+])->with([false, true]);

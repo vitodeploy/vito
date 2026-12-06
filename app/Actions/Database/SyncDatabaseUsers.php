@@ -28,10 +28,14 @@ class SyncDatabaseUsers
         foreach ($users as $user) {
             $databases = $user[2] != 'NULL' ? explode(',', $user[2]) : [];
 
+            $query = $server->databaseUsers()->where('username', $user[0]);
+
+            if ($user[1] !== '') {
+                $query->where('host', $user[1]);
+            }
+
             /** @var ?DatabaseUser $databaseUser */
-            $databaseUser = $server->databaseUsers()
-                ->where('username', $user[0])
-                ->first();
+            $databaseUser = $query->first();
 
             if ($databaseUser === null) {
                 $server->databaseUsers()->create([
@@ -44,8 +48,10 @@ class SyncDatabaseUsers
                 continue;
             }
 
-            $databaseUser->databases = $databases;
-            $databaseUser->save();
+            if ($databaseUser->environment_attachment_id === null) {
+                $databaseUser->databases = $databases;
+                $databaseUser->save();
+            }
         }
     }
 }

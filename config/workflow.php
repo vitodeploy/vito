@@ -2,6 +2,7 @@
 
 return [
     'actions' => [
-        // this will be automatically registered by the WorkflowServiceProvider
     ],
+
+    'http_call_allow_private_networks' => (bool) env('WORKFLOW_HTTP_ALLOW_PRIVATE_NETWORKS', false),
 ];

@@ -36,9 +36,6 @@ type CreateSiteForm = {
   repository: string;
   branch: string;
   user: string;
-  // Tooling versions land here as `{tool_id}_version` (e.g. `node_version`,
-  // `bun_version`), driven by the site type's `createTimeTools()` and the
-  // `tooling` DynamicField.
   [key: string]: string | number | boolean | string[] | undefined;
 };
 
@@ -108,7 +105,7 @@ export default function CreateSite({
   const serverId = form.data.server ? parseInt(form.data.server, 10) : 0;
   const isolatedUsersQuery = useQuery<IsolatedUserOption[]>({
     queryKey: ['isolated-users', serverId],
-    queryFn: async () => (await axios.get(route('sites.isolated-users', { server: serverId }))).data,
+    queryFn: async () => (await axios.get(`/servers/${serverId}/isolated-users`)).data,
     enabled: !!serverId,
   });
 
@@ -137,7 +134,7 @@ export default function CreateSite({
 
   const submit: FormEventHandler = (e) => {
     e.preventDefault();
-    form.post(route('sites.store', { server: form.data.server }), {
+    form.post(`/servers/${encodeURIComponent(form.data.server)}/sites`, {
       onSuccess: () => {
         queryClient.invalidateQueries({ queryKey: ['isolated-users', parseInt(form.data.server, 10)] });
       },
@@ -147,8 +144,14 @@ export default function CreateSite({
   useEffect(() => {
     const typeConfig = configs.site.types[form.data.type];
 
+    const sourceControlFields = ['source_control', 'repository', 'branch'];
+    const sourceControlOff = typeConfig?.form?.some((f) => f.name === 'use_source_control') && !form.data.use_source_control;
+
     if (typeConfig?.form) {
       typeConfig.form.forEach((field: DynamicFieldConfig) => {
+        if (sourceControlOff && sourceControlFields.includes(field.name)) {
+          return;
+        }
         if (field.default !== undefined) {
           if (form.data[field.name] === '' || form.data[field.name] === undefined) {
             form.setData(field.name, field.default);
@@ -156,7 +159,7 @@ export default function CreateSite({
         }
       });
     }
-  }, [form.data.type, form.setData, configs]);
+  }, [form.data.type, form.data.use_source_control, form.setData, configs]);
 
   const selectedIsolatedUser = useMemo<IsolatedUserOption | null>(
     () => (isolatedUsersQuery.data ?? []).find((u) => u.user === form.data.user) ?? null,
@@ -165,11 +168,6 @@ export default function CreateSite({
 
   const lockedVersions = selectedIsolatedUser?.runtime_versions ?? {};
 
-  // Tool ids participating in the current site type's form, with their kind:
-  //   - 'tooling'          → optional multi-tool field; unlock fallback = 'none'
-  //   - 'tooling-picker'   → single required tool; unlock fallback = latest version
-  //   - 'tooling-selector' → tool chosen from a list; treated like a picker for
-  //                          lock-sync purposes (version required when no overlap)
   type ActiveTool = { toolId: string; kind: 'tooling' | 'tooling-picker' | 'tooling-selector' };
   const activeTools = useMemo<ActiveTool[]>(() => {
     const typeConfig = configs.site.types[form.data.type];
@@ -183,9 +181,6 @@ export default function CreateSite({
     return result;
   }, [configs, form.data.type]);
 
-  // Tool ids that have a dedicated `toolingPicker` field on this form. Used by
-  // the `toolingSelector` render to suppress the version companion when the
-  // picked tool's version is already controlled by another field.
   const pickerToolIds = useMemo<Set<string>>(
     () => new Set(activeTools.filter((t) => t.kind === 'tooling-picker').map((t) => t.toolId)),
     [activeTools],
@@ -214,7 +209,25 @@ export default function CreateSite({
     });
   }, [activeTools, lockedVersions, form.data, form.setData, configs]);
 
+  const hasSourceControlToggle = useMemo<boolean>(
+    () => (configs.site.types[form.data.type]?.form ?? []).some((f) => f.name === 'use_source_control'),
+    [configs, form.data.type],
+  );
+  const sourceControlEnabled = !hasSourceControlToggle || !!form.data.use_source_control;
+
+  useEffect(() => {
+    if (hasSourceControlToggle && !form.data.use_source_control) {
+      if (form.data.source_control) form.setData('source_control', '');
+      if (form.data.repository) form.setData('repository', '');
+      if (form.data.branch) form.setData('branch', '');
+    }
+  }, [hasSourceControlToggle, form.data.use_source_control, form.data.source_control, form.data.repository, form.data.branch, form.setData]);
+
   const getFormField = (field: DynamicFieldConfig) => {
+    if (!sourceControlEnabled && (field.name === 'source_control' || field.name === 'repository' || field.name === 'branch')) {
+      return null;
+    }
+
     if (field.name === 'source_control') {
       return (
         <FormField key={`field-${field.name}`}>

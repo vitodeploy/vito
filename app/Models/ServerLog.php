@@ -6,6 +6,7 @@ use App\DTOs\SocketEventDTO;
 use App\Events\SocketEvent;
 use App\Http\Resources\ServerLogResource;
 use App\SSH\OS\OS;
+use Closure;
 use Database\Factories\ServerLogFactory;
 use Exception;
 use Illuminate\Database\Eloquent\Builder;
@@ -14,28 +15,34 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
+use League\Flysystem\Local\LocalFilesystemAdapter;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 /**
  * @property int $server_id
  * @property ?int $site_id
+ * @property ?int $network_id
  * @property string $type
  * @property string $name
  * @property string $disk
  * @property bool $is_remote
  * @property Server $server
  * @property ?Site $site
+ * @property ?Network $network
  */
 class ServerLog extends AbstractModel
 {
     /** @use HasFactory<ServerLogFactory> */
     use HasFactory;
 
+    private static ?int $networkContext = null;
+
     protected $fillable = [
         'server_id',
         'site_id',
+        'network_id',
         'type',
         'name',
         'disk',
@@ -45,8 +52,27 @@ class ServerLog extends AbstractModel
     protected $casts = [
         'server_id' => 'integer',
         'site_id' => 'integer',
+        'network_id' => 'integer',
         'is_remote' => 'boolean',
     ];
+
+    /**
+     * @template TReturn
+     *
+     * @param  Closure(): TReturn  $callback
+     * @return TReturn
+     */
+    public static function withNetwork(?int $networkId, Closure $callback): mixed
+    {
+        $previous = self::$networkContext;
+        self::$networkContext = $networkId;
+
+        try {
+            return $callback();
+        } finally {
+            self::$networkContext = $previous;
+        }
+    }
 
     public static function boot(): void
     {
@@ -99,6 +125,14 @@ class ServerLog extends AbstractModel
     }
 
     /**
+     * @return BelongsTo<Network, $this>
+     */
+    public function network(): BelongsTo
+    {
+        return $this->belongsTo(Network::class);
+    }
+
+    /**
      * @throws Throwable
      */
     public function download(): StreamedResponse
@@ -142,15 +176,39 @@ class ServerLog extends AbstractModel
         return $query;
     }
 
-    public function write(string $buf): void
+    public function write(string $message): void
     {
-        if (Str::contains($buf, 'VITO_SSH_ERROR')) {
-            $buf = str_replace('VITO_SSH_ERROR', '', $buf);
-        }
-        if (Storage::disk($this->disk)->exists($this->name)) {
-            Storage::disk($this->disk)->append($this->name, $buf);
+        $this->appendContent(str_ends_with($message, "\n") ? $message : $message."\n", true);
+    }
+
+    public function writeOutput(string $chunk): void
+    {
+        $this->appendContent($chunk, false);
+    }
+
+    private function appendContent(string $buf, bool $ownLine): void
+    {
+        $buf = str_replace('VITO_SSH_ERROR', '', $buf);
+        $disk = Storage::disk($this->disk);
+        if ($disk->getAdapter() instanceof LocalFilesystemAdapter) {
+            $path = $disk->path($this->name);
+            File::ensureDirectoryExists(dirname($path));
+            $handle = fopen($path, 'c+b') ?: throw new RuntimeException('Unable to open the log file.');
+            flock($handle, LOCK_EX);
+            $previous = fseek($handle, -1, SEEK_END) === 0 ? fread($handle, 1) : '';
+            if ($ownLine && $previous !== '' && $previous !== "\n") {
+                $buf = "\n".$buf;
+            }
+            fseek($handle, 0, SEEK_END);
+            fwrite($handle, $buf);
+            flock($handle, LOCK_UN);
+            fclose($handle);
         } else {
-            Storage::disk($this->disk)->put($this->name, $buf);
+            $existing = $disk->exists($this->name) ? (string) $disk->get($this->name) : '';
+            if ($ownLine && $existing !== '' && ! str_ends_with($existing, "\n")) {
+                $buf = "\n".$buf;
+            }
+            $disk->put($this->name, $existing.$buf);
         }
 
         try {
@@ -193,6 +251,7 @@ class ServerLog extends AbstractModel
         $log = new self([
             'server_id' => $server->id,
             'site_id' => $site?->id,
+            'network_id' => self::$networkContext,
             'name' => $server->id.'-'.strtotime('now').'-'.$type.'.log',
             'type' => $type,
             'disk' => config('core.logs_disk'),
@@ -207,6 +266,7 @@ class ServerLog extends AbstractModel
     {
         return new self([
             'server_id' => $server->id,
+            'network_id' => self::$networkContext,
             'name' => $server->id.'-'.strtotime('now').'-'.$type.'.log',
             'type' => $type,
             'disk' => config('core.logs_disk'),
@@ -227,14 +287,11 @@ class ServerLog extends AbstractModel
     }
 
     /**
-     * Clear the contents of a remote log file
-     *
      * @throws Throwable
      */
     public function clear(): void
     {
         if ($this->is_remote) {
-            // For remote logs, use the dedicated script that preserves permissions and ownership
             $this->server->os()->clearFile($this->name);
         }
     }

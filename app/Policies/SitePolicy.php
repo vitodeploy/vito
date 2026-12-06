@@ -2,11 +2,13 @@
 
 namespace App\Policies;
 
+use App\Models\PersonalAccessToken;
 use App\Models\Server;
 use App\Models\Site;
 use App\Models\User;
 use App\Traits\HasRolePolicies;
 use Illuminate\Auth\Access\HandlesAuthorization;
+use Laravel\Sanctum\TransientToken;
 
 class SitePolicy
 {
@@ -45,6 +47,18 @@ class SitePolicy
             && $site->server_id === $server->id
             && $siteServer->isReady()
             && $siteServer->webserver();
+    }
+
+    public function revealEnv(User $user, Site $site, Server $server): bool
+    {
+        /** @var PersonalAccessToken|TransientToken|null $token */
+        $token = $user->currentAccessToken();
+
+        if ($token !== null && ! $token->can('write')) {
+            return false;
+        }
+
+        return $this->update($user, $site, $server);
     }
 
     public function delete(User $user, Site $site, Server $server): bool

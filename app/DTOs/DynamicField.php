@@ -18,6 +18,7 @@ class DynamicField
         private ?array $link = null,
         private ?string $className = null,
         private ?array $componentProps = null,
+        private ?string $width = null,
     ) {}
 
     public static function make(string $name): self
@@ -74,9 +75,44 @@ class DynamicField
         return $this;
     }
 
+    public function tags(): self
+    {
+        $this->type = 'tags';
+
+        return $this;
+    }
+
+    public function resource(string $resource, ?string $parent = null): self
+    {
+        $this->type = 'resource';
+        $this->componentProps = array_filter(['resource' => $resource, 'parent' => $parent]);
+
+        return $this;
+    }
+
     public function alert(): self
     {
         $this->type = 'alert';
+
+        return $this;
+    }
+
+    /**
+     * @param  array<int, array{title: string, description?: string, code?: string}>  $steps
+     */
+    public function guide(array $steps): self
+    {
+        $this->type = 'guide';
+
+        return $this->withGuide($steps);
+    }
+
+    /**
+     * @param  array<int, array{title: string, description?: string, code?: string}>  $steps
+     */
+    public function withGuide(array $steps): self
+    {
+        $this->componentProps = ['steps' => $steps];
 
         return $this;
     }
@@ -111,22 +147,46 @@ class DynamicField
     /**
      * @param  array<int, class-string<ToolingInterface>>  $toolClasses
      * @param  array<class-string<ToolingInterface>, string>  $labelOverrides
+     * @param  class-string<ToolingInterface>|null  $default
      */
-    public function toolingSelector(array $toolClasses, array $labelOverrides = []): self
+    public function toolingSelector(array $toolClasses, array $labelOverrides = [], ?string $default = null, bool $allowNone = false): self
     {
         $this->type = 'tooling-selector';
         $this->options = array_map(fn (string $cls) => $cls::id(), $toolClasses);
 
-        if ($labelOverrides !== []) {
-            $this->optionLabels = [];
-            foreach ($labelOverrides as $cls => $label) {
-                $this->optionLabels[$cls::id()] = $label;
-            }
+        $labels = [];
+        foreach ($labelOverrides as $cls => $label) {
+            $labels[$cls::id()] = $label;
         }
 
-        if ($this->default === null && $this->options !== []) {
+        if ($allowNone) {
+            array_unshift($this->options, 'none');
+            $labels['none'] = 'None';
+        }
+
+        $this->optionLabels = $labels === [] ? null : $labels;
+
+        if ($default !== null) {
+            $this->default = $default::id();
+        } elseif ($allowNone) {
+            $this->default = 'none';
+        } elseif ($this->default === null && $this->options !== []) {
             $this->default = $this->options[0];
         }
+
+        return $this;
+    }
+
+    public function half(): self
+    {
+        $this->width = 'half';
+
+        return $this;
+    }
+
+    public function third(): self
+    {
+        $this->width = 'third';
 
         return $this;
     }
@@ -217,6 +277,7 @@ class DynamicField
             'link' => $this->link,
             'className' => $this->className,
             'componentProps' => $this->componentProps,
+            'width' => $this->width,
         ];
     }
 }

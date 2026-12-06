@@ -2,22 +2,19 @@
 
 namespace App\Jobs\Worker;
 
+use App\Actions\Component\ValidateComponentProcess;
 use App\Actions\Site\BroadcastSiteUpdate;
-use App\DTOs\SocketEventDTO;
-use App\Enums\WorkerStatus;
-use App\Events\SocketEvent;
-use App\Http\Resources\WorkerResource;
-use App\Models\ServerLog;
-use App\Models\Service;
+use App\Actions\Worker\InstallWorker;
 use App\Models\Worker;
-use App\Services\ProcessManager\ProcessManager;
+use App\Traits\HandlesWorkerFailure;
 use App\Traits\UniqueQueue;
-use Exception;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Throwable;
 
 class CreateJob implements ShouldQueue
 {
+    use HandlesWorkerFailure;
     use Queueable;
     use UniqueQueue;
 
@@ -26,43 +23,16 @@ class CreateJob implements ShouldQueue
     public function handle(): void
     {
         $this->run("server-{$this->worker->server_id}", function () {
-            /** @var Service $service */
-            $service = $this->worker->server->processManager();
-            /** @var ProcessManager $processManager */
-            $processManager = $service->handler();
-            $processManager->create($this->worker);
-            $this->worker->status = WorkerStatus::RUNNING;
-            $this->worker->save();
-            $this->broadcastWorkerUpdate();
-
-            if ($this->worker->site) {
-                app(BroadcastSiteUpdate::class)->broadcast($this->worker->site);
-            }
+            app(ValidateComponentProcess::class)->runQueued($this->worker->component, fn () => app(InstallWorker::class)->install($this->worker));
         });
     }
 
-    public function failed(Exception $e): void
+    public function failed(Throwable $e): void
     {
-        $projectId = $this->worker->server->project_id;
-        $workerId = $this->worker->id;
-        $this->worker->delete();
-        ServerLog::log($this->worker->server, 'create-worker-failed', $e->getMessage());
+        $this->markWorkerFailed($this->worker, $e, 'create-worker-failed');
 
-        SocketEvent::dispatch(new SocketEventDTO(
-            projectId: $projectId,
-            type: 'worker.deleted',
-            data: ['id' => $workerId],
-        ));
-    }
-
-    private function broadcastWorkerUpdate(): void
-    {
-        $this->worker->refresh();
-
-        SocketEvent::dispatch(new SocketEventDTO(
-            projectId: $this->worker->server->project_id,
-            type: 'worker.updated',
-            data: new WorkerResource($this->worker),
-        ));
+        if ($this->worker->site) {
+            app(BroadcastSiteUpdate::class)->broadcast($this->worker->site);
+        }
     }
 }

@@ -13,16 +13,34 @@ class EditDNSProvider
      *
      * @throws ValidationException
      */
-    public function edit(DNSProvider $dnsProvider, array $input): DNSProvider
+    public function edit(DNSProvider $dnsProvider, array $input, ?int $projectId): DNSProvider
     {
-        Validator::make($input, [
-            'name' => [
-                'required',
-            ],
-        ])->validate();
+        $provider = $dnsProvider->provider();
+
+        $rules = array_merge(
+            ['name' => ['required']],
+            $provider->editValidationRules($input),
+        );
+
+        Validator::make($input, $rules)->validate();
 
         $dnsProvider->name = $input['name'];
-        $dnsProvider->project_id = isset($input['global']) && $input['global'] ? null : $dnsProvider->user->currentProject?->id;
+        $dnsProvider->project_id = $projectId;
+
+        [$newCredentials, $needsReconnect] = $provider->mergeEditData($input);
+
+        if ($needsReconnect) {
+            if (! $provider->connect($newCredentials)) {
+                throw ValidationException::withMessages([
+                    'provider' => [sprintf("Couldn't connect to %s. Please check your credentials.", $dnsProvider->provider)],
+                ]);
+            }
+        }
+
+        if ($newCredentials !== $dnsProvider->credentials) {
+            $dnsProvider->credentials = $newCredentials;
+        }
+
         $dnsProvider->connected = true;
         $dnsProvider->save();
 

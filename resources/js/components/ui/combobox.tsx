@@ -9,13 +9,15 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 export function Combobox({
   items,
   value,
+  id,
   searchText = 'Search items...',
   noneFoundText = 'No items found.',
   placeholder = '',
   onValueChange,
 }: {
-  items: { value: string; label: string }[];
+  items: { value: string; label: string; keywords?: string[] }[];
   value: string;
+  id?: string;
   searchText?: string;
   noneFoundText?: string;
   placeholder?: string;
@@ -27,7 +29,7 @@ export function Combobox({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="outline" role="combobox" aria-expanded={open} className="flex-1 justify-between">
+        <Button id={id} variant="outline" role="combobox" aria-expanded={open} className="flex-1 justify-between">
           <span className={selectedLabel ? '' : 'text-muted-foreground'}>{selectedLabel || placeholder}</span>
           <ChevronsUpDown className="opacity-50" />
         </Button>
@@ -43,6 +45,7 @@ export function Combobox({
                   <CommandItem
                     key={item.value}
                     value={item.value}
+                    keywords={item.keywords}
                     onSelect={(currentValue) => {
                       value = currentValue;
                       onValueChange(value);

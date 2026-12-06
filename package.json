@@ -23,9 +23,11 @@
         "prettier-plugin-organize-imports": "^4.1.0",
         "prettier-plugin-sh": "^0.14.0",
         "prettier-plugin-tailwindcss": "^0.6.11",
-        "typescript-eslint": "^8.23.0"
+        "typescript-eslint": "^8.23.0",
+        "vite": "^8.3.5"
     },
     "dependencies": {
+        "@forjedio/inertia-table-react": "^1.2.0",
         "@headlessui/react": "^2.2.0",
         "@hookform/resolvers": "^5.0.1",
         "@inertiajs/react": "^3.0.0",
@@ -66,7 +68,6 @@
         "concurrently": "^9.0.1",
         "date-fns": "^3.6.0",
         "globals": "^15.14.0",
-        "inertia-table-react": "file:vendor/forjedio/inertia-table/react",
         "laravel-vite-plugin": "^3.0",
         "lucide-react": "^0.475.0",
         "moment": "^2.30.1",
@@ -80,7 +81,6 @@
         "tailwindcss": "^4.0.0",
         "tailwindcss-animate": "^1.0.7",
         "typescript": "^5.7.2",
-        "vite": "^8.0",
         "zustand": "^5.0.7"
     },
     "optionalDependencies": {
@@ -89,6 +89,9 @@
         "lightningcss-linux-x64-gnu": "^1.29.1"
     },
     "overrides": {
-        "dompurify": "^3.4.5"
+        "@typescript-eslint/typescript-estree": {
+            "minimatch": "^11.0.1"
+        },
+        "dompurify": "^3.4.18"
     }
 }

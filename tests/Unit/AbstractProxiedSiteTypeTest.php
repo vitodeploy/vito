@@ -1,84 +1,85 @@
 <?php
 
-namespace Tests\Unit;
-
 use App\Models\Site;
+use App\Services\ProcessManager\Supervisor;
 use App\SiteTypes\NodeSite;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Tests\TestCase;
 
-class AbstractProxiedSiteTypeTest extends TestCase
-{
-    use RefreshDatabase;
+uses(RefreshDatabase::class);
 
-    protected Site $proxiedSite;
+beforeEach(function () {
+    $this->proxiedSite = Site::factory()->create([
+        'server_id' => $this->server->id,
+        'user' => 'testuser',
+        'path' => '/home/testuser/example.com',
+        'type' => NodeSite::id(),
+        'type_data' => [
+            'node_version' => '22',
+            'package_manager' => 'npm',
+            'build_command' => 'npm run build',
+            'start_command' => 'npm run start',
+        ],
+    ]);
+    $this->siteType = new NodeSite($this->proxiedSite);
+});
 
-    protected NodeSite $siteType;
+test('start command returns type data value', function () {
+    $reflection = new ReflectionMethod($this->siteType, 'startCommand');
 
-    protected function setUp(): void
-    {
-        parent::setUp();
+    expect($reflection->invoke($this->siteType))->toEqual('npm run start');
+});
 
-        $this->proxiedSite = Site::factory()->create([
-            'server_id' => $this->server->id,
-            'user' => 'testuser',
-            'path' => '/home/testuser/example.com',
-            'type' => NodeSite::id(),
-            'type_data' => [
-                'node_version' => '22',
-                'package_manager' => 'npm',
-                'build_command' => 'npm run build',
-                'start_command' => 'npm run start',
-            ],
-        ]);
-        $this->siteType = new NodeSite($this->proxiedSite);
-    }
+test('supervisor worker template renders environment', function () {
+    $rendered = view('ssh.services.process-manager.supervisor.worker', [
+        'name' => '1',
+        'directory' => '/home/testuser/example.com',
+        'command' => 'npm run start',
+        'user' => 'testuser',
+        'autoStart' => 'true',
+        'autoRestart' => 'true',
+        'numprocs' => '1',
+        'logFile' => '/home/testuser/.logs/workers/1.log',
+        'environment' => Supervisor::formatEnvironment([
+            'PATH' => '/home/testuser/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin',
+            'NODE_ENV' => 'production',
+        ]),
+    ])->render();
 
-    public function test_start_command_returns_type_data_value(): void
-    {
-        $reflection = new \ReflectionMethod($this->siteType, 'startCommand');
+    $this->assertStringContainsString('[program:1]', $rendered);
+    $this->assertStringContainsString('command=npm run start', $rendered);
+    $this->assertStringContainsString('environment=PATH="/home/testuser/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin",NODE_ENV="production"', $rendered);
+});
 
-        $this->assertEquals('npm run start', $reflection->invoke($this->siteType));
-    }
+test('supervisor worker template without environment', function () {
+    $rendered = view('ssh.services.process-manager.supervisor.worker', [
+        'name' => '1',
+        'directory' => '/home/testuser/example.com',
+        'command' => 'php artisan queue:work',
+        'user' => 'testuser',
+        'autoStart' => 'true',
+        'autoRestart' => 'true',
+        'numprocs' => '1',
+        'logFile' => '/home/testuser/.logs/workers/1.log',
+        'environment' => Supervisor::formatEnvironment([]),
+    ])->render();
 
-    public function test_supervisor_worker_template_renders_environment(): void
-    {
-        $rendered = view('ssh.services.process-manager.supervisor.worker', [
-            'name' => '1',
-            'directory' => '/home/testuser/example.com',
-            'command' => 'npm run start',
-            'user' => 'testuser',
-            'autoStart' => 'true',
-            'autoRestart' => 'true',
-            'numprocs' => '1',
-            'logFile' => '/home/testuser/.logs/workers/1.log',
-            'environment' => [
-                'PATH' => '/home/testuser/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin',
-                'NODE_ENV' => 'production',
-            ],
-        ])->render();
+    $this->assertStringContainsString('[program:1]', $rendered);
+    $this->assertStringContainsString('command=php artisan queue:work', $rendered);
+    $this->assertStringNotContainsString('environment=', $rendered);
+});
 
-        $this->assertStringContainsString('[program:1]', $rendered);
-        $this->assertStringContainsString('command=npm run start', $rendered);
-        $this->assertStringContainsString('environment=PATH="/home/testuser/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin",NODE_ENV="production"', $rendered);
-    }
+test('format environment escapes unsafe values', function () {
+    $formatted = Supervisor::formatEnvironment([
+        'PERCENT' => 'a%b',
+        'QUOTED' => 'a"b',
+        'MULTILINE' => "a\r\nb",
+        '1INVALID' => 'dropped',
+        'NODE_ENV' => 'production',
+    ]);
 
-    public function test_supervisor_worker_template_without_environment(): void
-    {
-        $rendered = view('ssh.services.process-manager.supervisor.worker', [
-            'name' => '1',
-            'directory' => '/home/testuser/example.com',
-            'command' => 'php artisan queue:work',
-            'user' => 'testuser',
-            'autoStart' => 'true',
-            'autoRestart' => 'true',
-            'numprocs' => '1',
-            'logFile' => '/home/testuser/.logs/workers/1.log',
-            'environment' => null,
-        ])->render();
+    expect($formatted)->toBe('PERCENT="a%%b",QUOTED="ab",MULTILINE="ab",NODE_ENV="production"');
+});
 
-        $this->assertStringContainsString('[program:1]', $rendered);
-        $this->assertStringContainsString('command=php artisan queue:work', $rendered);
-        $this->assertStringNotContainsString('environment=', $rendered);
-    }
-}
+test('format environment returns empty string for empty map', function () {
+    expect(Supervisor::formatEnvironment([]))->toBe('');
+});

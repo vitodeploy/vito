@@ -11,6 +11,7 @@ use App\Models\WorkflowRun;
 use App\Tables\WorkflowRunTable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Inertia\Response;
 use Spatie\RouteAttributes\Attributes\Get;
 use Spatie\RouteAttributes\Attributes\Middleware;
@@ -49,6 +50,10 @@ class WorkflowRunController extends Controller
     {
         $this->authorize('view', $workflow);
 
+        if ($workflowRun->workflow_id !== $workflow->id) {
+            abort(404, 'Workflow run not found for this workflow');
+        }
+
         return inertia('workflow-runs/show', [
             'workflow' => WorkflowResource::make($workflow),
             'workflowRun' => WorkflowRunResource::make($workflowRun),
@@ -56,10 +61,14 @@ class WorkflowRunController extends Controller
     }
 
     #[Get('/{workflowRun}/log', name: 'workflow-runs.log')]
-    public function log(Workflow $workflow, WorkflowRun $workflowRun): string
+    public function log(Workflow $workflow, WorkflowRun $workflowRun): HttpResponse
     {
         $this->authorize('view', $workflow);
 
-        return $workflowRun->getLogContent();
+        if ($workflowRun->workflow_id !== $workflow->id) {
+            abort(404, 'Workflow run not found for this workflow');
+        }
+
+        return plain_text_response($workflowRun->getLogContent());
     }
 }

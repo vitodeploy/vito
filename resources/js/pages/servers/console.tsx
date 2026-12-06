@@ -12,7 +12,7 @@ import '@xterm/xterm/css/xterm.css';
 type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
 
 export default function Console() {
-  const { server, csrf_token } = usePage<{ server: Server; csrf_token: string }>().props;
+  const { server, ssh_users, csrf_token } = usePage<{ server: Server; ssh_users: string[]; csrf_token: string }>().props;
   const [user, setUser] = useState(server.ssh_user);
   const [status, setStatus] = useState<ConnectionStatus>('disconnected');
 
@@ -24,7 +24,7 @@ export default function Console() {
   const requestToken = useCallback(
     async (sshUser: string): Promise<{ token: string; url: string } | null> => {
       try {
-        const response = await fetch(route('console.token', { server: server.id }), {
+        const response = await fetch(`/servers/${server.id}/console/token`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -151,7 +151,6 @@ export default function Console() {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // Initialize xterm + connect on mount
   useEffect(() => {
     const container = terminalRef.current;
     if (!container || xtermRef.current) return;
@@ -186,7 +185,6 @@ export default function Console() {
       }
     });
 
-    // Connect immediately
     connect(server.ssh_user);
 
     return () => {
@@ -195,7 +193,6 @@ export default function Console() {
     };
   }, []);
 
-  // Update document title with status
   const statusLabel = status === 'connected' ? '' : ` (${status})`;
 
   const statusDot = () => {
@@ -215,7 +212,6 @@ export default function Console() {
     <div className="bg-background flex h-screen flex-col">
       <Head title={`Terminal - ${server.name}${statusLabel}`} />
 
-      {/* Toolbar */}
       <div className="border-border bg-card flex items-center justify-between border-b px-3 py-1.5">
         <div className="flex items-center gap-2">
           <span className="text-foreground text-sm font-medium">{server.name}</span>
@@ -228,7 +224,7 @@ export default function Console() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {server.ssh_users.map((sshUser) => (
+              {ssh_users.map((sshUser) => (
                 <SelectItem key={sshUser} value={sshUser}>
                   {sshUser}
                 </SelectItem>
@@ -248,7 +244,6 @@ export default function Console() {
         </div>
       </div>
 
-      {/* Terminal */}
       <div className="min-h-0 flex-1 p-1">
         <div ref={terminalRef} className="h-full w-full" />
       </div>

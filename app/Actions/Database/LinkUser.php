@@ -2,8 +2,10 @@
 
 namespace App\Actions\Database;
 
+use App\Actions\EnvironmentAttachment\ValidateEnvironmentResource;
 use App\Models\Database;
 use App\Models\DatabaseUser;
+use App\Models\EnvironmentAttachment;
 use App\Models\Server;
 use App\Models\Service;
 use Illuminate\Support\Facades\Validator;
@@ -14,12 +16,12 @@ class LinkUser
 {
     /**
      * @param  array<string, mixed>  $input
-     * @return DatabaseUser $databaseUser
      *
      * @throws ValidationException
      */
-    public function link(DatabaseUser $databaseUser, array $input): DatabaseUser
+    public function link(DatabaseUser $databaseUser, array $input, ?EnvironmentAttachment $attachment = null): DatabaseUser
     {
+        app(ValidateEnvironmentResource::class)->databaseUser($databaseUser, $attachment);
         $this->validate($databaseUser->server, $input);
 
         if (! isset($input['databases']) || ! is_array($input['databases'])) {
@@ -34,29 +36,26 @@ class LinkUser
             throw ValidationException::withMessages(['databases' => __('Databases not found!')]);
         }
 
-        $databaseUser->databases = $input['databases'];
-
         /** @var Service $service */
         $service = $databaseUser->server->database();
 
         /** @var \App\Services\Database\Database $handler */
         $handler = $service->handler();
 
-        // Unlink the user from all databases
         $handler->unlink(
             $databaseUser->username,
             $databaseUser->host
         );
 
-        // Link the user to the selected databases with the user's permission
+        $databaseUser->databases = $input['databases'];
+        $databaseUser->save();
+
         $handler->link(
             $databaseUser->username,
             $databaseUser->host,
             $databaseUser->databases,
             $databaseUser->permission->value
         );
-
-        $databaseUser->save();
 
         $databaseUser->refresh();
 

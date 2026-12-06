@@ -21,6 +21,13 @@ export interface Site {
   webserver_default_ssl_method: string;
   path: string;
   php_version: string;
+  php_settings: {
+    max_upload_size: number | null;
+    max_execution_time: number | null;
+    memory_limit: number | null;
+    max_input_vars: number | null;
+  };
+  supports_php_settings: boolean;
   repository: string;
   branch?: string;
   status: string;
@@ -39,6 +46,7 @@ export interface Site {
   has_custom_vhost_template: boolean;
   features: SiteFeature[];
   modern_deployment: boolean;
+  stats_enabled: boolean;
   is_proxied_site_type: boolean;
   available_tooling_commands: string[];
   start_command: string | null;
@@ -73,8 +81,17 @@ export type SiteWarning =
   | { key: 'pending_domains'; count: number; domains: string[] }
   | { key: 'ssl_disabled' }
   | { key: 'vhost_generation_disabled' }
+  | { key: 'php_settings_ignored' }
   | { key: 'ssl_expiring'; count: number; domains: string[]; earliest_expiry: string }
-  | { key: 'needs_first_deploy' };
+  | { key: 'needs_first_deploy' }
+  | {
+      key: 'worker_not_running';
+      worker_id: number;
+      name: string | null;
+      status: string;
+      status_color: 'gray' | 'success' | 'info' | 'warning' | 'danger';
+      error: string | null;
+    };
 
 export interface SiteFeatureAction {
   label: string;

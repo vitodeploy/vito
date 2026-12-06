@@ -4,6 +4,7 @@ namespace App\Jobs\Site;
 
 use App\DTOs\SocketEventDTO;
 use App\Enums\SiteStatus;
+use App\Events\SiteCreatedEvent;
 use App\Events\SocketEvent;
 use App\Exceptions\FailedToDeployGitKey;
 use App\Exceptions\RepositoryNotFound;
@@ -44,6 +45,7 @@ class CreateJob implements ShouldQueue
             $this->site->save();
             $this->broadcastSiteUpdate();
             Notifier::send($this->site, new SiteInstallationSucceed($this->site));
+            SiteCreatedEvent::dispatch($this->site);
 
             foreach ($this->site->hostedDomains as $hostedDomain) {
                 dispatch(new CheckDomainJob($hostedDomain))->onQueue('ssh');
@@ -103,12 +105,6 @@ class CreateJob implements ShouldQueue
         return 'Installation failed due to an unexpected error. See the site logs for full details.';
     }
 
-    /**
-     * Strip SSH public-key material from a string so provider responses can be
-     * surfaced safely. Provider error bodies sometimes echo back the submitted
-     * key — redact `ssh-rsa AAAA…`, `ssh-ed25519 AAAA…`, `ecdsa-sha2-… AAAA…`
-     * and similar patterns.
-     */
     private function redactPublicKeys(string $message): string
     {
         if ($message === '') {

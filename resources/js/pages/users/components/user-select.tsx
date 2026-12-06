@@ -24,7 +24,7 @@ export default function UserSelect({ value, onValueChange }: { value: string; on
   } = useQuery<User[]>({
     queryKey: ['users', query],
     queryFn: async () => {
-      const response = await axios.get(route('users.json', { query: query }));
+      const response = await axios.get('/admin/users/json', { params: { query } });
       return response.data;
     },
     enabled: false,
@@ -41,7 +41,7 @@ export default function UserSelect({ value, onValueChange }: { value: string; on
     if (open && query !== '') {
       const timeoutId = setTimeout(() => {
         refetch();
-      }, 300); // Debounce search
+      }, 300);
 
       return () => clearTimeout(timeoutId);
     }
@@ -57,7 +57,7 @@ export default function UserSelect({ value, onValueChange }: { value: string; on
           <ChevronsUpDownIcon className="opacity-50" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="p-0" align="start">
+      <PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
         <Command shouldFilter={false}>
           <CommandInput placeholder="Search user..." value={query} onValueChange={setQuery} />
           <CommandList>

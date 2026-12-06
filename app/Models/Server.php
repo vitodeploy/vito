@@ -2,15 +2,21 @@
 
 namespace App\Models;
 
+use App\Actions\Component\PurgeServerComponents;
+use App\Actions\Network\ResyncNetworkSiblings;
 use App\Actions\Server\CheckConnection;
+use App\Enums\ComponentType;
 use App\Enums\OperatingSystem;
+use App\Enums\SecurityControlStatus;
 use App\Enums\ServerStatus;
 use App\Enums\ServiceStatus;
+use App\Enums\WebMode;
 use App\Exceptions\SSHError;
 use App\Facades\SSH;
 use App\ServerFeatures\ActionInterface;
 use App\SSH\OS\Cron;
 use App\SSH\OS\OS;
+use App\SSH\OS\Security;
 use App\SSH\OS\Systemd;
 use App\Support\Testing\SSHFake;
 use Carbon\Carbon;
@@ -48,6 +54,7 @@ use Throwable;
  * @property string $public_key
  * @property ServerStatus $status
  * @property bool $auto_update
+ * @property ?string $auto_update_schedule
  * @property int|float $progress
  * @property ?string $progress_step
  * @property Project $project
@@ -55,16 +62,19 @@ use Throwable;
  * @property ServerProvider $serverProvider
  * @property Collection<int, ServerLog> $logs
  * @property Collection<int, Site> $sites
+ * @property Collection<int, Component> $components
  * @property Collection<int, Service> $services
  * @property Collection<int, Database> $databases
  * @property Collection<int, DatabaseUser> $databaseUsers
  * @property Collection<int, FirewallRule> $firewallRules
+ * @property Collection<int, ServerIpAddress> $ipAddresses
  * @property Collection<int, CronJob> $cronJobs
  * @property Collection<int, Worker> $queues
  * @property Collection<int, Backup> $backups
  * @property Collection<int, SshKey> $sshKeys
  * @property string $hostname
  * @property int $updates
+ * @property int $kernel_updates
  * @property ?Carbon $last_update_check
  */
 class Server extends AbstractModel
@@ -88,9 +98,11 @@ class Server extends AbstractModel
         'public_key',
         'status',
         'auto_update',
+        'auto_update_schedule',
         'progress',
         'progress_step',
         'updates',
+        'kernel_updates',
         'last_update_check',
         'feature_data',
     ];
@@ -104,6 +116,7 @@ class Server extends AbstractModel
         'auto_update' => 'boolean',
         'progress' => 'float',
         'updates' => 'integer',
+        'kernel_updates' => 'integer',
         'last_update_check' => 'datetime',
         'feature_data' => 'json',
         'os' => OperatingSystem::class,
@@ -116,48 +129,81 @@ class Server extends AbstractModel
 
     public bool $deleteFromProvider = true;
 
+    /**
+     * @var array{members: array<int, int>, networks: array<int, int>}
+     */
+    protected array $networkDeparture = ['members' => [], 'networks' => []];
+
+    /** @var array{load_balancer_servers: list<int>, environments: list<int>, keys: list<array{id: int, server_id: int, environment_id: int, deploy_key_source_control_id: ?int, deploy_key_repository: ?string, deploy_key_id: ?string, ssh_key: ?string}>} */
+    protected array $componentDeparture = ['environments' => [], 'keys' => [], 'load_balancer_servers' => []];
+
     public static function boot(): void
     {
         parent::boot();
 
         static::deleting(function (Server $server): void {
-            DB::beginTransaction();
-            try {
-                $server->sites()->each(function ($site): void {
-                    /** @var Site $site */
-                    $site->workers()->delete();
-                    $site->ssls()->delete();
-                    $site->deployments()->delete();
-                    $site->deploymentScript()->delete();
-                });
-                $server->sites()->delete();
-                $server->logs()->each(function ($log): void {
-                    /** @var ServerLog $log */
-                    $log->delete();
-                });
-                $server->services()->delete();
-                $server->databases()->delete();
-                $server->databaseUsers()->delete();
-                $server->firewallRules()->delete();
-                $server->cronJobs()->delete();
-                $server->workers()->delete();
-                $server->daemons()->delete();
-                $server->sshKeys()->detach();
-                if (File::exists($server->sshKey()['public_key_path'])) {
-                    File::delete($server->sshKey()['public_key_path']);
-                }
-                if (File::exists($server->sshKey()['private_key_path'])) {
-                    File::delete($server->sshKey()['private_key_path']);
-                }
-                if ($server->deleteFromProvider) {
-                    $server->provider()->delete();
-                }
-                DB::commit();
-            } catch (Throwable $e) {
-                DB::rollBack();
-                throw $e;
+            $server->networkDeparture = app(ResyncNetworkSiblings::class)->capture($server);
+        });
+
+        static::deleted(function (Server $server): void {
+            app(ResyncNetworkSiblings::class)->handle($server->networkDeparture);
+            app(PurgeServerComponents::class)->handle($server->componentDeparture);
+        });
+
+        static::deleting(function (Server $server): void {
+            $server->componentDeparture = app(PurgeServerComponents::class)->purge($server);
+            $server->sites()->each(function ($site): void {
+                /** @var Site $site */
+                $site->workers()->delete();
+                $site->ssls()->delete();
+                $site->deployments()->delete();
+                $site->deploymentScript()->delete();
+            });
+            $server->sites()->delete();
+            $server->logs()->each(function ($log): void {
+                /** @var ServerLog $log */
+                $log->delete();
+            });
+            $server->backups()->each(function ($backup): void {
+                /** @var Backup $backup */
+                $backup->delete();
+            });
+            $server->services()->delete();
+            $server->databases()->delete();
+            $server->databaseUsers()->delete();
+            $server->firewallRules()->delete();
+            $server->cronJobs()->delete();
+            $server->workers()->delete();
+            $server->daemons()->delete();
+            $server->sshKeys()->detach();
+            if ($server->deleteFromProvider) {
+                $server->provider()->delete();
+            }
+            if (File::exists($server->sshKey()['public_key_path'])) {
+                File::delete($server->sshKey()['public_key_path']);
+            }
+            if (File::exists($server->sshKey()['private_key_path'])) {
+                File::delete($server->sshKey()['private_key_path']);
             }
         });
+    }
+
+    public function delete(): ?bool
+    {
+        DB::beginTransaction();
+        try {
+            $deleted = parent::delete();
+            if ($deleted) {
+                DB::commit();
+            } else {
+                DB::rollBack();
+            }
+
+            return $deleted;
+        } catch (Throwable $e) {
+            DB::rollBack();
+            throw $e;
+        }
     }
 
     public function isReady(): bool
@@ -197,6 +243,60 @@ class Server extends AbstractModel
     public function serverProvider(): BelongsTo
     {
         return $this->belongsTo(ServerProvider::class, 'provider_id');
+    }
+
+    /**
+     * @return HasMany<Component, covariant $this>
+     */
+    public function components(): HasMany
+    {
+        return $this->hasMany(Component::class);
+    }
+
+    /**
+     * @return Collection<int, Component>
+     */
+    public function componentsUsing(Service $service): Collection
+    {
+        return $this->components()->with(['environment.application', 'capabilities'])->withExists('loadBalancerBackends')->get()
+            ->filter(function (Component $component) use ($service): bool {
+                if ($component->type === ComponentType::LOAD_BALANCER) {
+                    return $service->type === 'webserver';
+                }
+                if ($service->type === 'firewall' && $component->load_balancer_backends_exists) {
+                    return true;
+                }
+                $preset = $component->environment->application->presetOrNull();
+                if ($preset === null) {
+                    return true;
+                }
+                $versions = array_unique([
+                    $component->environment->runtime_version ?? '',
+                    $component->installed_runtime_version ?? $component->environment->runtime_version ?? '',
+                ]);
+                foreach ($versions as $version) {
+                    $services = $preset->requiredServices($version);
+                    if (array_key_exists($service->type, $services)
+                        && ($services[$service->type] === null || $services[$service->type] === $service->version)) {
+                        return true;
+                    }
+                }
+
+                return $component->capabilities->contains(function (ComponentCapability $capability) use ($service, $preset, $versions): bool {
+                    if (! isset(config('component.capabilities', [])[$capability->capability])) {
+                        return true;
+                    }
+                    if (! in_array($service->type, $capability->handler()->requiredServices($preset), true)) {
+                        return false;
+                    }
+
+                    if ($capability->capability === 'web' && $service->type === 'php' && $preset->webMode() === WebMode::FPM) {
+                        return in_array($service->version, $versions, true);
+                    }
+
+                    return true;
+                });
+            });
     }
 
     /**
@@ -261,6 +361,22 @@ class Server extends AbstractModel
     public function firewallRules(): HasMany
     {
         return $this->hasMany(FirewallRule::class);
+    }
+
+    /**
+     * @return HasMany<ServerNetworkRule, covariant $this>
+     */
+    public function networkRules(): HasMany
+    {
+        return $this->hasMany(ServerNetworkRule::class);
+    }
+
+    /**
+     * @return HasMany<ServerIpAddress, covariant $this>
+     */
+    public function ipAddresses(): HasMany
+    {
+        return $this->hasMany(ServerIpAddress::class);
     }
 
     /**
@@ -331,11 +447,19 @@ class Server extends AbstractModel
     }
 
     /**
-     * @deprecated Prefer `$site->isolatedUser->lock()`
+     * @deprecated
      */
     public function isolatedUserLock(string $user): Lock
     {
         return Cache::lock("isolate:{$this->id}:{$user}", 60);
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function reservedUserNames(): array
+    {
+        return array_values(array_unique([...config('core.reserved_user_names'), $this->getSshUser()]));
     }
 
     /**
@@ -348,6 +472,20 @@ class Server extends AbstractModel
         $users = array_merge($users, $this->sites()->whereNotNull('user')->pluck('user')->toArray());
 
         return array_values(array_unique($users));
+    }
+
+    /**
+     * @return array<string>
+     */
+    public function sshLoginUsers(): array
+    {
+        $users = $this->getSshUsers();
+
+        if (($this->feature_data['security']['root_login']['enabled'] ?? true) === false) {
+            $users = array_values(array_filter($users, fn (string $user): bool => $user !== 'root'));
+        }
+
+        return $users;
     }
 
     public function service(string $type, mixed $version = null): ?Service
@@ -373,7 +511,6 @@ class Server extends AbstractModel
             ->where('is_default', 1)
             ->first();
 
-        // If no default service found, get the first service with status ready or stopped
         if (! $service) {
             /** @var ?Service $service */
             $service = $this->services()
@@ -461,6 +598,11 @@ class Server extends AbstractModel
         return $this->service('firewall', $version);
     }
 
+    public function fail2ban(): ?Service
+    {
+        return $this->defaultService('fail2ban');
+    }
+
     public function processManager(?string $version = null): ?Service
     {
         if ($version === null || $version === '' || $version === '0') {
@@ -546,12 +688,71 @@ class Server extends AbstractModel
         return new Cron($this);
     }
 
+    public function security(): Security
+    {
+        return new Security($this);
+    }
+
+    /**
+     * @return array{password_authentication: array{enabled: bool, detected: ?bool, status: string}, root_login: array{enabled: bool, detected: ?bool, status: string}}
+     */
+    public function securityState(): array
+    {
+        $security = $this->feature_data['security'] ?? [];
+
+        return [
+            'password_authentication' => [
+                'enabled' => $security['password_authentication']['enabled'] ?? true,
+                'detected' => $security['password_authentication']['detected'] ?? null,
+                'status' => $security['password_authentication']['status'] ?? SecurityControlStatus::DISABLED->value,
+            ],
+            'root_login' => [
+                'enabled' => $security['root_login']['enabled'] ?? true,
+                'detected' => $security['root_login']['detected'] ?? null,
+                'status' => $security['root_login']['status'] ?? SecurityControlStatus::DISABLED->value,
+            ],
+        ];
+    }
+
+    /**
+     * @return array{score: int, passed: int, total: int, checks: array<int, array{key: string, label: string, passed: bool}>}
+     */
+    public function securityScore(): array
+    {
+        $state = $this->securityState();
+        $fail2ban = $this->fail2ban();
+        $firewall = $this->firewall();
+        $ready = SecurityControlStatus::READY->value;
+
+        $checks = [
+            ['key' => 'auto_update', 'label' => 'Automatic updates enabled', 'passed' => (bool) $this->auto_update],
+            ['key' => 'firewall', 'label' => 'Firewall installed', 'passed' => $firewall instanceof Service && $firewall->status === ServiceStatus::READY],
+            ['key' => 'fail2ban', 'label' => 'Fail2ban installed', 'passed' => $fail2ban instanceof Service && $fail2ban->status === ServiceStatus::READY],
+            ['key' => 'password_auth', 'label' => 'Password authentication disabled', 'passed' => $state['password_authentication']['enabled'] === false && $state['password_authentication']['status'] === $ready],
+        ];
+
+        if ($this->getSshUser() !== 'root') {
+            $checks[] = ['key' => 'root_login', 'label' => 'Root SSH login disabled', 'passed' => $state['root_login']['enabled'] === false && $state['root_login']['status'] === $ready];
+        }
+
+        $passed = count(array_filter($checks, fn (array $check): bool => $check['passed']));
+
+        return [
+            'score' => (int) round($passed / count($checks) * 100),
+            'passed' => $passed,
+            'total' => count($checks),
+            'checks' => $checks,
+        ];
+    }
+
     /**
      * @throws SSHError
      */
     public function checkForUpdates(): void
     {
-        $this->updates = $this->os()->availableUpdates();
+        $result = $this->os()->availableUpdates();
+        $this->updates = $result['updates'];
+        $this->kernel_updates = $result['kernel'];
         $this->last_update_check = now();
         $this->save();
     }
@@ -607,6 +808,13 @@ class Server extends AbstractModel
             $warnings[] = [
                 'key' => 'updates_available',
                 'count' => $this->updates,
+            ];
+        }
+
+        if ($this->kernel_updates > 0) {
+            $warnings[] = [
+                'key' => 'kernel_update_available',
+                'count' => $this->kernel_updates,
             ];
         }
 

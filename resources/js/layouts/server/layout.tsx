@@ -17,8 +17,10 @@ import {
   LockIcon,
   LogsIcon,
   MousePointerClickIcon,
+  NetworkIcon,
   RocketIcon,
   Settings2Icon,
+  ShieldIcon,
   SignpostIcon,
   UsersIcon,
   WrenchIcon,
@@ -31,6 +33,7 @@ import { usePage } from '@inertiajs/react';
 import { Site } from '@/types/site';
 import PHPIcon from '@/icons/php';
 import siteHelper from '@/lib/site-helper';
+import { useRealtimeRecord } from '@/hooks/use-socket-events';
 
 export default function ServerLayout({ children }: { children: ReactNode }) {
   const page = usePage<{
@@ -38,7 +41,8 @@ export default function ServerLayout({ children }: { children: ReactNode }) {
     site?: Site;
   }>();
 
-  const isMenuDisabled = page.props.server.status !== 'ready';
+  const server = useRealtimeRecord<Server>(page.props.server, 'server')!;
+  const isMenuDisabled = server.status !== 'ready';
   const storedSite = siteHelper.getStoredSite();
   const site = page.props.site || (storedSite?.server_id === page.props.server.id ? storedSite : null) || null;
 
@@ -55,39 +59,39 @@ export default function ServerLayout({ children }: { children: ReactNode }) {
   const sidebarNavItems: NavItem[] = [
     {
       title: 'Overview',
-      href: route('servers.show', { server: page.props.server.id }),
-      onlyActivePath: route('servers.show', { server: page.props.server.id }),
+      href: `/servers/${page.props.server.id}`,
+      onlyActivePath: `/servers/${page.props.server.id}`,
       icon: HomeIcon,
     },
     {
       title: 'Database',
-      href: route('databases', { server: page.props.server.id }),
+      href: `/servers/${page.props.server.id}/database`,
       icon: DatabaseIcon,
       isDisabled: isMenuDisabled,
       hidden: !page.props.server.services['database'],
       children: [
         {
           title: 'Databases',
-          href: route('databases', { server: page.props.server.id }),
-          onlyActivePath: route('databases', { server: page.props.server.id }),
+          href: `/servers/${page.props.server.id}/database`,
+          onlyActivePath: `/servers/${page.props.server.id}/database`,
           icon: DatabaseIcon,
         },
         {
           title: 'Users',
-          href: route('database-users', { server: page.props.server.id }),
+          href: `/servers/${page.props.server.id}/database/users`,
           icon: UsersIcon,
         },
       ],
     },
     {
       title: 'Backups',
-      href: route('backups', { server: page.props.server.id }),
+      href: `/servers/${page.props.server.id}/backups`,
       icon: CloudUploadIcon,
       isDisabled: isMenuDisabled,
     },
     {
       title: 'Sites',
-      href: route('sites', { server: page.props.server.id }),
+      href: `/servers/${page.props.server.id}/sites`,
       icon: MousePointerClickIcon,
       isDisabled: isMenuDisabled,
       hidden: !page.props.server.services['webserver'],
@@ -96,64 +100,71 @@ export default function ServerLayout({ children }: { children: ReactNode }) {
           ? [
               {
                 title: 'All sites',
-                href: route('sites', { server: page.props.server.id }),
-                onlyActivePath: route('sites', { server: page.props.server.id }),
+                href: `/servers/${page.props.server.id}/sites`,
+                onlyActivePath: `/servers/${page.props.server.id}/sites`,
                 icon: ListIcon,
               },
               {
                 title: 'Application',
-                href: route('application', { server: page.props.server.id, site: site.id }),
-                onlyActivePath: route('application', { server: page.props.server.id, site: site.id }),
+                href: `/servers/${page.props.server.id}/sites/${site.id}`,
+                onlyActivePath: `/servers/${page.props.server.id}/sites/${site.id}`,
                 icon: RocketIcon,
               },
               {
                 title: 'Domains',
-                href: route('hosted-domains', { server: page.props.server.id, site: site.id }),
-                onlyActivePath: route('hosted-domains', { server: page.props.server.id, site: site.id }),
+                href: `/servers/${page.props.server.id}/sites/${site.id}/domains`,
+                onlyActivePath: `/servers/${page.props.server.id}/sites/${site.id}/domains`,
                 icon: GlobeIcon,
               },
               {
                 title: 'Features',
-                href: route('site-features', { server: page.props.server.id, site: site.id }),
+                href: `/servers/${page.props.server.id}/sites/${site.id}/features`,
                 icon: BoxIcon,
               },
               {
                 title: 'Tooling',
-                href: route('site-tooling', { server: page.props.server.id, site: site.id }),
+                href: `/servers/${page.props.server.id}/sites/${site.id}/tooling`,
                 icon: WrenchIcon,
                 hidden: site.user === page.props.server.ssh_user || site.status !== 'ready',
               },
               {
                 title: 'Commands',
-                href: route('commands', { server: page.props.server.id, site: site.id }),
+                href: `/servers/${page.props.server.id}/sites/${site.id}/commands`,
                 icon: CommandIcon,
               },
               {
                 title: 'Workers',
-                href: route('workers.site', { server: page.props.server.id, site: site.id }),
+                href: `/servers/${page.props.server.id}/sites/${site.id}/workers`,
                 icon: ListEndIcon,
                 isDisabled: isMenuDisabled,
                 hidden: !page.props.server.services['process_manager'],
               },
               {
                 title: 'CronJobs',
-                href: route('cronjobs.site', { server: page.props.server.id, site: site.id }),
+                href: `/servers/${page.props.server.id}/sites/${site.id}/cronjobs`,
                 icon: ClockIcon,
                 isDisabled: isMenuDisabled,
               },
               {
                 title: 'Redirects',
-                href: route('redirects', { server: page.props.server.id, site: site.id }),
+                href: `/servers/${page.props.server.id}/sites/${site.id}/redirects`,
                 icon: SignpostIcon,
               },
               {
                 title: 'Logs',
-                href: route('sites.logs', { server: page.props.server.id, site: site.id }),
+                href: `/servers/${page.props.server.id}/sites/${site.id}/logs`,
                 icon: LogsIcon,
               },
               {
+                title: 'Stats',
+                href: `/servers/${page.props.server.id}/sites/${site.id}/stats`,
+                icon: ChartLineIcon,
+                isDisabled: isMenuDisabled,
+                hidden: !page.props.server.services['log_analysis'] || !site.stats_enabled,
+              },
+              {
                 title: 'Settings',
-                href: route('site-settings', { server: page.props.server.id, site: site.id }),
+                href: `/servers/${page.props.server.id}/sites/${site.id}/settings`,
                 icon: Settings2Icon,
               },
             ]
@@ -161,96 +172,116 @@ export default function ServerLayout({ children }: { children: ReactNode }) {
     },
     {
       title: 'PHP',
-      href: route('php', { server: page.props.server.id }),
+      href: `/servers/${page.props.server.id}/php`,
       icon: PHPIcon,
       isDisabled: isMenuDisabled,
       hidden: !page.props.server.services['php'],
     },
     {
-      title: 'Firewall',
-      href: route('firewall', { server: page.props.server.id }),
-      icon: FlameIcon,
+      title: 'Security',
+      href: `/servers/${page.props.server.id}/security`,
+      icon: ShieldIcon,
       isDisabled: isMenuDisabled,
-      hidden: !page.props.server.services['firewall'],
+      children: [
+        {
+          title: 'General',
+          href: `/servers/${page.props.server.id}/security`,
+          onlyActivePath: `/servers/${page.props.server.id}/security`,
+          icon: ShieldIcon,
+        },
+        {
+          title: 'Firewall',
+          href: `/servers/${page.props.server.id}/firewall`,
+          onlyActivePath: `/servers/${page.props.server.id}/firewall`,
+          icon: FlameIcon,
+          hidden: !page.props.server.services['firewall'],
+        },
+      ],
+    },
+    {
+      title: 'Network',
+      href: `/servers/${page.props.server.id}/network`,
+      icon: NetworkIcon,
+      isDisabled: isMenuDisabled,
     },
     {
       title: 'CronJobs',
-      href: route('cronjobs', { server: page.props.server.id }),
+      href: `/servers/${page.props.server.id}/cronjobs`,
       icon: ClockIcon,
       isDisabled: isMenuDisabled,
     },
     {
       title: 'Workers',
-      href: route('workers', { server: page.props.server.id }),
+      href: `/servers/${page.props.server.id}/workers`,
       icon: ListEndIcon,
       isDisabled: isMenuDisabled,
       hidden: !page.props.server.services['process_manager'],
     },
     {
       title: 'SSH Keys',
-      href: route('server-ssh-keys', { server: page.props.server.id }),
+      href: `/servers/${page.props.server.id}/ssh-keys`,
       icon: KeyIcon,
       isDisabled: isMenuDisabled,
     },
     {
       title: 'SSL',
-      href: route('server-ssls', { server: page.props.server.id }),
+      href: `/servers/${page.props.server.id}/ssl`,
       icon: LockIcon,
       isDisabled: isMenuDisabled,
     },
     {
       title: 'Services',
-      href: route('services', { server: page.props.server.id }),
+      href: `/servers/${page.props.server.id}/services`,
       icon: CogIcon,
       isDisabled: isMenuDisabled,
     },
     {
       title: 'Monitoring',
-      href: route('monitoring', { server: page.props.server.id }),
+      href: `/servers/${page.props.server.id}/monitoring`,
       icon: ChartLineIcon,
       isDisabled: isMenuDisabled,
     },
     {
       title: 'Logs',
-      href: route('logs', { server: page.props.server.id }),
+      href: `/servers/${page.props.server.id}/logs`,
       icon: LogsIcon,
       children: [
         {
           title: 'Server logs',
-          href: route('logs', { server: page.props.server.id }),
-          onlyActivePath: route('logs', { server: page.props.server.id }),
+          href: `/servers/${page.props.server.id}/logs`,
+          onlyActivePath: `/servers/${page.props.server.id}/logs`,
           icon: LogsIcon,
         },
         {
           title: 'Service logs',
-          href: route('logs.services', { server: page.props.server.id }),
-          onlyActivePath: route('logs.services', { server: page.props.server.id }),
+          href: `/servers/${page.props.server.id}/logs/services`,
+          onlyActivePath: `/servers/${page.props.server.id}/logs/services`,
           icon: CogIcon,
         },
         {
           title: 'Custom logs',
-          href: route('logs.remote', { server: page.props.server.id }),
-          onlyActivePath: route('logs.remote', { server: page.props.server.id }),
+          href: `/servers/${page.props.server.id}/logs/remote`,
+          onlyActivePath: `/servers/${page.props.server.id}/logs/remote`,
           icon: CloudIcon,
         },
       ],
     },
     {
       title: 'Features',
-      href: route('server-features', { server: page.props.server.id }),
+      href: `/servers/${page.props.server.id}/features`,
       icon: BoxIcon,
       isDisabled: isMenuDisabled,
     },
     {
       title: 'Settings',
-      href: route('server-settings', { server: page.props.server.id }),
+      href: `/servers/${page.props.server.id}/settings`,
       icon: Settings2Icon,
     },
   ];
 
   return (
     <Layout secondNavItems={sidebarNavItems} secondNavTitle={page.props.server.name}>
-      <ServerHeader server={page.props.server} site={page.props.site} />
+      <ServerHeader server={server} site={page.props.site} />
 
       <div>{children}</div>
     </Layout>

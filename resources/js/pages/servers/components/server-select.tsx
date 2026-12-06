@@ -14,7 +14,6 @@ interface ServerSelectProps {
   value: string;
   valueBy?: keyof Server;
   onValueChange?: (selectedServer?: Server) => void;
-  // Advanced API for server-switch usage
   onValueChangeAdvanced?: (value: string, server: Server) => void;
   id?: string;
   prefetch?: boolean;
@@ -57,7 +56,6 @@ export default function ServerSelect({
     setSelected(value);
   }, [value]);
 
-  // Debounce query input
   useEffect(() => {
     const timeoutId = setTimeout(() => {
       setDebouncedQuery(query);
@@ -69,7 +67,7 @@ export default function ServerSelect({
   const { data, isFetching, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery<Server[]>({
     queryKey: ['servers', page.props.auth.currentProject?.id, debouncedQuery],
     queryFn: async ({ pageParam = 1 }) => {
-      const response = await axios.get(route('servers.json', { query: debouncedQuery || '', page: pageParam }));
+      const response = await axios.get('/servers/json', { params: { query: debouncedQuery || '', page: pageParam } });
       return response.data;
     },
     enabled: open && prefetch !== false,
@@ -140,7 +138,6 @@ export default function ServerSelect({
     setSelected(newSelected);
     setOpen(false);
 
-    // Support both API patterns
     if (onValueChangeAdvanced) {
       onValueChangeAdvanced(newSelected, server);
     } else if (onValueChange) {
@@ -158,7 +155,7 @@ export default function ServerSelect({
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>{trigger || defaultTrigger}</PopoverTrigger>
-      <PopoverContent className="flex max-h-[400px] w-56 flex-col p-0" align="start">
+      <PopoverContent className="flex max-h-[400px] w-(--radix-popover-trigger-width) min-w-56 flex-col p-0" align="start">
         <Command shouldFilter={false} className="flex flex-col overflow-hidden">
           <CommandInput placeholder="Search server..." value={query} onValueChange={setQuery} />
           <CommandList data-slot="command-list" className="min-h-0 flex-1 overflow-y-auto" onWheel={(e) => e.stopPropagation()}>
@@ -202,5 +199,4 @@ export default function ServerSelect({
   );
 }
 
-// Named export for backward compatibility
 export { ServerSelect };

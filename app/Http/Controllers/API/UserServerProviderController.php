@@ -28,7 +28,7 @@ class UserServerProviderController extends Controller
     {
         $this->authorize('viewAny', ServerProvider::class);
 
-        $serverProviders = user()->serverProviders()->simplePaginate(25);
+        $serverProviders = ServerProvider::getByTokenProjects(user())->simplePaginate(25);
 
         return ServerProviderResource::collection($serverProviders);
     }
@@ -39,7 +39,11 @@ class UserServerProviderController extends Controller
         $this->authorize('create', ServerProvider::class);
 
         $user = user();
-        $serverProvider = app(CreateServerProvider::class)->create($user, $request->all());
+        $projectId = $request->boolean('global') ? null : $user->currentProject?->id;
+
+        $this->authorize('assignToProject', [ServerProvider::class, $projectId]);
+
+        $serverProvider = app(CreateServerProvider::class)->create($user, $request->all(), $projectId);
 
         return new ServerProviderResource($serverProvider);
     }
@@ -49,7 +53,6 @@ class UserServerProviderController extends Controller
     {
         $this->authorize('view', $serverProvider);
 
-        // Ensure the server provider belongs to the authenticated user
         if ($serverProvider->user_id !== user()->id) {
             abort(404, 'Server provider not found');
         }
@@ -62,12 +65,15 @@ class UserServerProviderController extends Controller
     {
         $this->authorize('update', $serverProvider);
 
-        // Ensure the server provider belongs to the authenticated user
         if ($serverProvider->user_id !== user()->id) {
             abort(404, 'Server provider not found');
         }
 
-        $serverProvider = app(EditServerProvider::class)->edit($serverProvider, $request->all());
+        $projectId = $request->boolean('global') ? null : user()->currentProject?->id;
+
+        $this->authorize('assignToProject', [ServerProvider::class, $projectId]);
+
+        $serverProvider = app(EditServerProvider::class)->edit($serverProvider, $request->all(), $projectId);
 
         return new ServerProviderResource($serverProvider);
     }
@@ -77,7 +83,6 @@ class UserServerProviderController extends Controller
     {
         $this->authorize('view', $serverProvider);
 
-        // Ensure the server provider belongs to the authenticated user
         if ($serverProvider->user_id !== user()->id) {
             abort(404, 'Server provider not found');
         }
@@ -90,12 +95,11 @@ class UserServerProviderController extends Controller
     {
         $this->authorize('view', $serverProvider);
 
-        // Ensure the server provider belongs to the authenticated user
         if ($serverProvider->user_id !== user()->id) {
             abort(404, 'Server provider not found');
         }
 
-        return response()->json($serverProvider->provider()->plans($region));
+        return response()->json($serverProvider->provider()->availablePlans($region));
     }
 
     #[Delete('{serverProvider}', name: 'api.user.server-providers.delete', middleware: 'ability:write')]
@@ -103,7 +107,6 @@ class UserServerProviderController extends Controller
     {
         $this->authorize('delete', $serverProvider);
 
-        // Ensure the server provider belongs to the authenticated user
         if ($serverProvider->user_id !== user()->id) {
             abort(404, 'Server provider not found');
         }

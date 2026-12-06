@@ -1,27 +1,31 @@
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog';
-import { FormEvent, ReactNode, useState } from 'react';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { FormEvent, useState } from 'react';
 import { Form, FormField, FormFields } from '@/components/ui/form';
 import { Button } from '@/components/ui/button';
 import { useForm } from '@inertiajs/react';
-import { LoaderCircleIcon } from 'lucide-react';
+import { CloudIcon, InfoIcon, LoaderCircleIcon } from 'lucide-react';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import InputError from '@/components/ui/input-error';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { FirewallRule } from '@/types/firewall';
+import axios from 'axios';
+import { toast } from 'sonner';
 
-export default function RuleForm({ serverId, firewallRule, children }: { serverId: number; firewallRule?: FirewallRule; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+export default function RuleForm({
+  open,
+  onOpenChange,
+  serverId,
+  firewallRule,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  serverId: number;
+  firewallRule?: FirewallRule;
+}) {
   const form = useForm<{
     name: string;
     type: string;
@@ -30,6 +34,7 @@ export default function RuleForm({ serverId, firewallRule, children }: { serverI
     source_any: boolean;
     source: string;
     mask: string;
+    sources: string;
   }>({
     name: firewallRule?.name || '',
     type: firewallRule?.type || '',
@@ -37,32 +42,56 @@ export default function RuleForm({ serverId, firewallRule, children }: { serverI
     port: firewallRule?.port?.toString() || '',
     source_any: !firewallRule?.source,
     source: firewallRule?.source || '',
-    mask: firewallRule?.mask?.toString() || '',
+    mask: firewallRule?.mask?.toString() || '32',
+    sources: '',
   });
+  const [loadingCloudflare, setLoadingCloudflare] = useState(false);
+
+  const addCloudflareIps = async () => {
+    setLoadingCloudflare(true);
+    try {
+      const response = await axios.get<string[]>(`/servers/${serverId}/firewall/cloudflare-ips`);
+      form.setData((prev) => {
+        const existing = prev.sources.split(/[\s,]+/).filter(Boolean);
+        return {
+          ...prev,
+          name: prev.name || 'Cloudflare',
+          sources: [...new Set([...existing, ...response.data])].join('\n'),
+        };
+      });
+    } catch {
+      toast.error('Failed to load Cloudflare IPs');
+    } finally {
+      setLoadingCloudflare(false);
+    }
+  };
+
+  const changeSource = (source: string) => {
+    const hostMask = source.includes(':') ? '128' : '32';
+
+    form.setData((prev) => ({
+      ...prev,
+      source,
+      mask: prev.mask === '' || prev.mask === '32' || prev.mask === '128' ? hostMask : prev.mask,
+    }));
+  };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (firewallRule) {
-      form.put(route('firewall.update', { server: serverId, firewallRule: firewallRule.id }), {
-        onSuccess: () => {
-          setOpen(false);
-          form.reset();
-        },
+      form.put(`/servers/${serverId}/firewall/${firewallRule.id}`, {
+        onSuccess: () => onOpenChange(false),
       });
       return;
     }
 
-    form.post(route('firewall.store', { server: serverId }), {
-      onSuccess: () => {
-        setOpen(false);
-        form.reset();
-      },
+    form.post(`/servers/${serverId}/firewall`, {
+      onSuccess: () => onOpenChange(false),
     });
   };
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>{children}</DialogTrigger>
-      <DialogContent className="sm:max-w-lg">
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-lg" onCloseAutoFocus={(e) => e.preventDefault()}>
         <DialogHeader>
           <DialogTitle>{firewallRule ? 'Edit' : 'Create'} firewall rule</DialogTitle>
           <DialogDescription className="sr-only">{firewallRule ? 'Edit' : 'Create new'} firewall rule</DialogDescription>
@@ -129,17 +158,50 @@ export default function RuleForm({ serverId, firewallRule, children }: { serverI
               </div>
             </FormField>
 
-            {!form.data.source_any && (
+            {!form.data.source_any && !firewallRule && (
+              <FormField>
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="sources">Sources</Label>
+                  <Button type="button" variant="outline" size="sm" onClick={addCloudflareIps} disabled={loadingCloudflare}>
+                    {loadingCloudflare ? <LoaderCircleIcon className="animate-spin" /> : <CloudIcon />}
+                    Add Cloudflare IPs
+                  </Button>
+                </div>
+                <Textarea
+                  id="sources"
+                  className="max-h-60 font-mono"
+                  placeholder={'203.0.113.4\n198.51.100.0/24\n2001:db8::/32'}
+                  value={form.data.sources}
+                  onChange={(e) => form.setData('sources', e.target.value)}
+                />
+                <p className="text-muted-foreground text-xs">
+                  One IP or CIDR per line (commas work too). A plain IP matches only that address. Each source is saved as its own rule.
+                </p>
+                <InputError message={form.errors.sources} />
+              </FormField>
+            )}
+
+            {!form.data.source_any && firewallRule && (
               <>
                 <FormField>
                   <Label htmlFor="source">Source</Label>
-                  <Input type="text" id="source" value={form.data.source} onChange={(e) => form.setData('source', e.target.value)} />
+                  <Input type="text" id="source" value={form.data.source} onChange={(e) => changeSource(e.target.value)} />
                   <InputError message={form.errors.source} />
                 </FormField>
 
                 <FormField>
                   <Label htmlFor="mask">Mask</Label>
                   <Input type="text" id="mask" value={form.data.mask} onChange={(e) => form.setData('mask', e.target.value)} />
+                  <Alert>
+                    <InfoIcon />
+                    <AlertDescription>
+                      <p>
+                        The mask sets how many IP addresses this rule covers. Use <code>{form.data.source.includes(':') ? '128' : '32'}</code> for
+                        just this one IP, <code>{form.data.source.includes(':') ? '64' : '24'}</code> for its whole local network, and smaller numbers
+                        to cover even more. Lower number = wider range.
+                      </p>
+                    </AlertDescription>
+                  </Alert>
                   <InputError message={form.errors.mask} />
                 </FormField>
               </>

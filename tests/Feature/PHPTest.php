@@ -1,150 +1,247 @@
 <?php
 
-namespace Tests\Feature;
-
+use App\Enums\OperatingSystem;
 use App\Enums\PHPIniType;
 use App\Enums\ServiceStatus;
+use App\Exceptions\SSHCommandError;
 use App\Facades\SSH;
+use App\Models\Server;
 use App\Models\Service;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
-use PHPUnit\Framework\Attributes\DataProvider;
-use Tests\TestCase;
+use Illuminate\Support\Facades\Queue;
 
-class PHPTest extends TestCase
-{
-    use RefreshDatabase;
+uses(RefreshDatabase::class);
 
-    public function test_change_default_php_cli(): void
-    {
-        SSH::fake();
+test('install does not install global composer', function () {
+    SSH::fake();
+    Event::fake();
 
-        $this->actingAs($this->user);
+    $php = Service::factory()->create([
+        'server_id' => $this->server->id,
+        'type' => 'php',
+        'type_data' => [
+            'extensions' => [],
+        ],
+        'name' => 'php',
+        'version' => '8.3',
+        'status' => ServiceStatus::READY,
+    ]);
 
-        $php = Service::factory()->create([
-            'server_id' => $this->server->id,
-            'type' => 'php',
-            'type_data' => [
-                'extensions' => [],
-            ],
-            'name' => 'php',
-            'version' => '8.1',
-            'status' => ServiceStatus::READY,
-            'is_default' => false,
-        ]);
+    $php->handler()->install();
 
-        $this->post(route('php.default-cli', [
-            'server' => $this->server,
-            'service' => $php->id,
-        ]), [
-            'version' => '8.1',
-        ])
-            ->assertSessionDoesntHaveErrors();
+    Event::assertDispatched('service.installed');
+    SSH::assertNotExecutedContains('getcomposer.org');
+});
 
-        $php->refresh();
+test('install uses the php repository for the server os', function (OperatingSystem $os, string $repository, string $otherRepository) {
+    SSH::fake();
+    Event::fake();
 
-        $this->assertTrue($php->is_default);
-    }
+    $this->server->update(['os' => $os]);
 
-    public function test_extensions_validation_array_extension(): void
-    {
-        SSH::fake('output... [PHP Modules] grcp');
+    $php = Service::factory()->create([
+        'server_id' => $this->server->id,
+        'type' => 'php',
+        'type_data' => [
+            'extensions' => [],
+        ],
+        'name' => 'php',
+        'version' => '8.4',
+        'status' => ServiceStatus::READY,
+    ]);
 
-        $this->actingAs($this->user);
+    $php->handler()->install();
 
-        $php = $this->server->php('8.2');
+    SSH::assertExecutedContains($repository);
+    SSH::assertNotExecutedContains($otherRepository);
+})->with([
+    'ubuntu 24' => [OperatingSystem::UBUNTU24, 'ppa:ondrej/php', 'packages.sury.org'],
+    'ubuntu 26' => [OperatingSystem::UBUNTU26, 'https://packages.sury.org/php/', 'ppa:ondrej/php'],
+    'debian 12' => [OperatingSystem::DEBIAN12, 'https://packages.sury.org/php/', 'ppa:ondrej/php'],
+    'debian 13' => [OperatingSystem::DEBIAN13, 'https://packages.sury.org/php/', 'ppa:ondrej/php'],
+]);
 
-        $php->type_data = [
-            'available_extensions' => ['grcp'],
-        ];
-        $php->save();
+test('change default php cli', function () {
+    SSH::fake();
 
-        Event::listen('php.extensions.list', function (Service $service, array $availableExtensions) {
-            return [
-                'service' => $service,
-                'available_extensions' => $service->type_data['available_extensions'] ?? $availableExtensions,
-            ];
-        });
+    $this->actingAs($this->user);
 
-        $this->post(route('php.install-extension', [
-            'server' => $this->server,
-            'service' => $php->id,
-        ]), [
-            'version' => '8.2',
-            'extension' => 'grcp',
-        ])
-            ->assertSessionDoesntHaveErrors();
+    $php = Service::factory()->create([
+        'server_id' => $this->server->id,
+        'type' => 'php',
+        'type_data' => [
+            'extensions' => [],
+        ],
+        'name' => 'php',
+        'version' => '8.1',
+        'status' => ServiceStatus::READY,
+        'is_default' => false,
+    ]);
 
-        $this->assertContains('grcp', $php->refresh()->type_data['extensions']);
-    }
+    $this->post(route('php.default-cli', [
+        'server' => $this->server,
+        'service' => $php->id,
+    ]), [
+        'version' => '8.1',
+    ])
+        ->assertSessionDoesntHaveErrors();
 
-    public function test_invalid_extension_validation(): void
-    {
-        SSH::fake('output... [PHP Modules] invalid');
+    $php->refresh();
 
-        $this->actingAs($this->user);
+    expect($php->is_default)->toBeTrue();
+});
 
-        $php = $this->server->php('8.2');
+test('extensions validation array extension', function () {
+    SSH::fake('output... [PHP Modules] grcp');
 
-        $this->post(route('php.install-extension', [
-            'server' => $this->server,
-            'service' => $php->id,
-        ]), [
-            'version' => '8.2',
-            'extension' => 'invalid',
-        ])
-            ->assertSessionHasErrors([
-                'extension' => 'The selected extension is invalid.',
-            ]);
+    $this->actingAs($this->user);
 
-    }
+    $php = $this->server->php('8.2');
 
-    public function test_install_extension(): void
-    {
-        SSH::fake('output... [PHP Modules] gmp');
+    $php->type_data = [
+        'available_extensions' => ['grcp'],
+    ];
+    $php->save();
 
-        $this->actingAs($this->user);
-
-        $php = $this->server->php('8.2');
-
-        $this->post(route('php.install-extension', [
-            'server' => $this->server,
-            'service' => $php->id,
-        ]), [
-            'version' => '8.2',
-            'extension' => 'gmp',
-        ])
-            ->assertSessionDoesntHaveErrors();
-
-        $this->assertContains('gmp', $php->refresh()->type_data['extensions']);
-    }
-
-    #[DataProvider('php_ini_data')]
-    public function test_get_php_ini(string $version, PHPIniType $type): void
-    {
-        SSH::fake('[PHP ini]');
-
-        $this->actingAs($this->user);
-
-        $php = $this->server->php('8.2');
-
-        $this->get(route('php.ini', [
-            'server' => $this->server,
-            'service' => $php->id,
-            'version' => '8.2',
-            'type' => $type->value,
-        ]))
-            ->assertSessionDoesntHaveErrors();
-    }
-
-    /**
-     * @return array<array<int, string>>
-     */
-    public static function php_ini_data(): array
-    {
+    Event::listen('php.extensions.list', function (Service $service, array $availableExtensions) {
         return [
-            ['8.2', PHPIniType::FPM],
-            ['8.2', PHPIniType::CLI],
+            'service' => $service,
+            'available_extensions' => $service->type_data['available_extensions'] ?? $availableExtensions,
         ];
-    }
-}
+    });
+
+    $this->post(route('php.install-extension', [
+        'server' => $this->server,
+        'service' => $php->id,
+    ]), [
+        'version' => '8.2',
+        'extension' => 'grcp',
+    ])
+        ->assertSessionDoesntHaveErrors();
+
+    expect($php->refresh()->type_data['extensions'])->toContain('grcp');
+});
+
+test('invalid extension validation', function () {
+    SSH::fake('output... [PHP Modules] invalid');
+
+    $this->actingAs($this->user);
+
+    $php = $this->server->php('8.2');
+
+    $this->post(route('php.install-extension', [
+        'server' => $this->server,
+        'service' => $php->id,
+    ]), [
+        'version' => '8.2',
+        'extension' => 'invalid',
+    ])
+        ->assertSessionHasErrors([
+            'extension' => 'The selected extension is invalid.',
+        ]);
+});
+
+test('install extension', function () {
+    SSH::fake('output... [PHP Modules] gmp');
+
+    $this->actingAs($this->user);
+
+    $php = $this->server->php('8.2');
+
+    $this->post(route('php.install-extension', [
+        'server' => $this->server,
+        'service' => $php->id,
+    ]), [
+        'version' => '8.2',
+        'extension' => 'gmp',
+    ])
+        ->assertSessionDoesntHaveErrors();
+
+    expect($php->refresh()->type_data['extensions'])->toContain('gmp');
+});
+
+test('get php ini', function (string $version, PHPIniType $type) {
+    SSH::fake('[PHP ini]');
+
+    $this->actingAs($this->user);
+
+    $php = $this->server->php($version);
+
+    $this->get(route('php.ini', [
+        'server' => $this->server,
+        'service' => $php->id,
+        'version' => $version,
+        'type' => $type->value,
+    ]))
+        ->assertSessionDoesntHaveErrors();
+})->with('php_ini_data');
+
+dataset('php_ini_data', /** @return array<int, array{0: string, 1: PHPIniType}> */ function (): array {
+    return [
+        ['8.2', PHPIniType::FPM],
+        ['8.2', PHPIniType::CLI],
+    ];
+});
+
+test('php routes reject a service from another server', function (string $method, string $route) {
+    $ssh = SSH::fake();
+    Queue::fake();
+
+    $otherServer = Server::factory()->create([
+        'user_id' => $this->user->id,
+        'project_id' => $this->server->project_id,
+    ]);
+    $service = $this->server->php('8.2');
+    $attributes = $service->refresh()->getAttributes();
+    $targetService = $service->replicate();
+    $targetService->server_id = $otherServer->id;
+    $targetService->is_default = false;
+    $targetService->save();
+    $targetAttributes = $targetService->refresh()->getAttributes();
+
+    $this->actingAs($this->user)->json($method, route($route, [
+        'server' => $otherServer,
+        'service' => $service,
+    ]), [
+        'version' => '8.2',
+        'type' => PHPIniType::CLI->value,
+        'ini' => '[PHP]',
+        'extension' => 'gmp',
+    ])->assertForbidden();
+
+    expect($service->refresh()->getAttributes())->toBe($attributes);
+    expect($targetService->refresh()->getAttributes())->toBe($targetAttributes);
+    expect($ssh->getExecutedCommands())->toBeEmpty();
+    expect($ssh->getUploadedContent())->toBeEmpty();
+    Queue::assertNothingPushed();
+})->with([
+    ['GET', 'php.ini'],
+    ['PATCH', 'php.ini.update'],
+    ['POST', 'php.install-extension'],
+    ['POST', 'php.default-cli'],
+]);
+
+test('fpm pool listen owner uses the server ssh user', function () {
+    $ssh = SSH::fake();
+    $this->server->update(['ssh_user' => 'ubuntu']);
+
+    $this->server->php('8.2')->handler()->createFpmPool('isolated', '8.2');
+
+    expect($ssh->getUploadedContent())
+        ->toContain('user = isolated')
+        ->toContain('listen.owner = ubuntu')
+        ->toContain('listen.group = ubuntu')
+        ->not->toContain('vito');
+});
+
+test('fpm pool is removed when the fpm restart fails', function () {
+    $ssh = SSH::fake();
+    $ssh->execWillFail('systemctl restart php8.2-fpm');
+
+    expect(fn () => $this->server->php('8.2')->handler()->createFpmPool('isolated', '8.2'))
+        ->toThrow(SSHCommandError::class);
+
+    SSH::assertExecutedContains('systemctl restart php8.2-fpm');
+    SSH::assertExecutedContains('rm -f /etc/php/8.2/fpm/pool.d/isolated.conf');
+});

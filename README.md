@@ -37,13 +37,12 @@ bash <(curl -Ls https://raw.githubusercontent.com/vitodeploy/vito/4.x/scripts/in
 
 ## Useful Links
 
-- [Documentation](https://vitodeploy.com)
-- [Demo Website](https://demo.vitodeploy.com)
-- [Install on Server](https://vitodeploy.com/getting-started/installation.html#install-on-vps)
-- [Install via Docker](https://vitodeploy.com/getting-started/installation.html#install-via-docker)
+- [Documentation](https://vitodeploy.com/docs)
+- [Install on Server](https://vitodeploy.com/docs/getting-started/installation#install-on-vps)
+- [Install via Docker](https://vitodeploy.com/docs/getting-started/installation#install-via-docker)
 - [Roadmap](https://github.com/orgs/vitodeploy/projects/5)
 - [Discord](https://discord.gg/uZeeHZZnm5)
-- [Contribution](https://vitodeploy.com/prologue/contribution-guide.html)
+- [Contribution](https://vitodeploy.com/docs/prologue/contribution-guide)
 - [Security](/SECURITY.md)
 
 ## Credits
@@ -53,10 +52,15 @@ bash <(curl -Ls https://raw.githubusercontent.com/vitodeploy/vito/4.x/scripts/in
 - ReactJS
 - Shadcn UI
 - PHPSecLib
-- PHPUnit
+- Pest
 - Tailwindcss
 - Vite
 - Prettier
 - Spatie
 - Opcodesio log viewer
 - Tightenco
+- InertiaTables (Forjedio)
+
+## Powered by
+
+[![JetBrains logo.](https://resources.jetbrains.com/storage/products/company/brand/logos/jetbrains.svg)](https://jb.gg/OpenSource)
