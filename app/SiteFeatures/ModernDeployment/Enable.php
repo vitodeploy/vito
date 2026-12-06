@@ -95,7 +95,6 @@ class Enable extends Action
     {
         return self::normalizeSharedResources($resources)
             ->reject(fn (string $resource): bool => self::isUnsafeSharedResource($resource))
-            ->map(fn (string $resource): string => rtrim($resource, '/'))
             ->values()
             ->all();
     }
@@ -134,12 +133,13 @@ class Enable extends Action
     {
         return collect($resources)
             ->map(fn (mixed $resource): string => trim((string) $resource))
+            ->map(fn (string $resource): string => (str_starts_with($resource, '/') ? '/' : '').implode('/', array_diff(explode('/', $resource), ['', '.'])))
             ->reject(fn (string $resource): bool => $resource === '');
     }
 
     private static function isUnsafeSharedResource(string $resource): bool
     {
-        return str_starts_with($resource, '/') || array_intersect(['.', '..'], explode('/', $resource)) !== [];
+        return str_starts_with($resource, '/') || in_array('..', explode('/', $resource), true);
     }
 
     private function validate(Request $request): void
