@@ -8,7 +8,7 @@ Choose a ready server, Linux user and capabilities. Required server services mus
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/applications/application-environment.dark.webp" />
-  <img src="../images/applications/application-environment.light.webp" alt="An application environment" width="1392" height="900" loading="lazy" />
+  <img src="../images/applications/application-environment.light.webp" alt="An application environment" width="1392" height="624" loading="lazy" />
 </picture>
 
 Runtime versions managed through Mise are selected per component directory, not globally for the Linux user. PHP and Laravel components install their own compatible Composer 2 executable and select the environment's PHP CLI through a component-local executable path for deployments, workers and cron jobs. Two environments can share a Linux user without forcing the same Node or PHP CLI version, or replacing each other's Composer installation. For stronger filesystem isolation, use separate users. A user's PHP-FPM pools and Site tooling may still be shared; Vito prevents removing infrastructure that another owner needs.

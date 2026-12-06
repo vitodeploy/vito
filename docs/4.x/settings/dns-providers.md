@@ -6,7 +6,7 @@ Vito provides integration with DNS providers to manage your domains' DNS records
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/settings/settings-dns-providers.dark.webp" />
-  <img src="../images/settings/settings-dns-providers.light.webp" alt="DNS providers" width="1024" height="266" loading="lazy" />
+  <img src="../images/settings/settings-dns-providers.light.webp" alt="DNS providers" width="1024" height="265" loading="lazy" />
 </picture>
 
 <picture>

@@ -7,7 +7,7 @@ menu.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/sites/sites-list.dark.webp" />
-  <img src="../images/sites/sites-list.light.webp" alt="Sites on a server" width="1024" height="318" loading="lazy" />
+  <img src="../images/sites/sites-list.light.webp" alt="Sites on a server" width="1024" height="317" loading="lazy" />
 </picture>
 
 <picture>

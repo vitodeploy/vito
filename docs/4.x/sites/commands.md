@@ -8,7 +8,7 @@ without having to open a terminal each time.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/sites/site-commands.dark.webp" />
-  <img src="../images/sites/site-commands.light.webp" alt="Commands of a site" width="1024" height="380" loading="lazy" />
+  <img src="../images/sites/site-commands.light.webp" alt="Commands of a site" width="1024" height="379" loading="lazy" />
 </picture>
 
 <picture>

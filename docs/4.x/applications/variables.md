@@ -8,7 +8,7 @@ Keys use uppercase letters, digits and underscores, cannot start with a digit, a
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/applications/application-variables.dark.webp" />
-  <img src="../images/applications/application-variables.light.webp" alt="Variables of an environment" width="768" height="900" loading="lazy" />
+  <img src="../images/applications/application-variables.light.webp" alt="Variables of an environment" width="768" height="495" loading="lazy" />
 </picture>
 
 Mark sensitive values as secret. Stored values are encrypted, and secret values are not returned to the page. Editing a secret lets you keep the existing value or explicitly replace it, including with an empty string. Making a secret public requires a replacement value; it does not reveal the old one.

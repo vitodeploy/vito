@@ -7,7 +7,7 @@ create, edit, and delete users, and assign each a role.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/admin/admin-users.dark.webp" />
-  <img src="../images/admin/admin-users.light.webp" alt="Users" width="1024" height="266" loading="lazy" />
+  <img src="../images/admin/admin-users.light.webp" alt="Users" width="1024" height="265" loading="lazy" />
 </picture>
 
 <picture>

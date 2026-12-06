@@ -11,7 +11,7 @@ One of the most frequent actions you need to do when deploying a new website on 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/domains/domains.dark.webp" />
-  <img src="images/domains/domains.light.webp" alt="Domains" width="1024" height="318" loading="lazy" />
+  <img src="images/domains/domains.light.webp" alt="Domains" width="1024" height="317" loading="lazy" />
 </picture>
 
 <picture>

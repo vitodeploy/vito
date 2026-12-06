@@ -7,7 +7,7 @@ your account or project.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/settings/settings-notification-channels.dark.webp" />
-  <img src="../images/settings/settings-notification-channels.light.webp" alt="Notification channels" width="1024" height="437" loading="lazy" />
+  <img src="../images/settings/settings-notification-channels.light.webp" alt="Notification channels" width="1024" height="436" loading="lazy" />
 </picture>
 
 <picture>

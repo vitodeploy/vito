@@ -6,7 +6,7 @@ The **Network** section of a server lets you view and manage the server's IP add
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-network.dark.webp" />
-  <img src="../images/servers/server-network.light.webp" alt="IP addresses of a server" width="1024" height="323" loading="lazy" />
+  <img src="../images/servers/server-network.light.webp" alt="IP addresses of a server" width="1024" height="322" loading="lazy" />
 </picture>
 
 <picture>

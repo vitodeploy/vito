@@ -6,7 +6,7 @@ Workflows are a powerful way to automate repetitive tasks and streamline your pr
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/workflows/workflows.dark.webp" />
-  <img src="images/workflows/workflows.light.webp" alt="Workflows" width="1024" height="323" loading="lazy" />
+  <img src="images/workflows/workflows.light.webp" alt="Workflows" width="1024" height="322" loading="lazy" />
 </picture>
 
 <picture>

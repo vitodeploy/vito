@@ -8,7 +8,7 @@ The resource and app servers must belong to the application's project. Same-serv
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/applications/application-environment.dark.webp" />
-  <img src="../images/applications/application-environment.light.webp" alt="An application environment" width="1392" height="900" loading="lazy" />
+  <img src="../images/applications/application-environment.light.webp" alt="An application environment" width="1392" height="624" loading="lazy" />
 </picture>
 
 ::: warning Strict remote access

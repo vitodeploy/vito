@@ -7,7 +7,7 @@ deployments.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/settings/settings-source-controls.dark.webp" />
-  <img src="../images/settings/settings-source-controls.light.webp" alt="Source controls" width="1024" height="380" loading="lazy" />
+  <img src="../images/settings/settings-source-controls.light.webp" alt="Source controls" width="1024" height="379" loading="lazy" />
 </picture>
 
 <picture>

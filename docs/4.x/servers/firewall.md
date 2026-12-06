@@ -7,7 +7,7 @@ powerful interface to manage your server's firewall.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-firewall.dark.webp" />
-  <img src="../images/servers/server-firewall.light.webp" alt="Firewall rules of a server" width="1024" height="380" loading="lazy" />
+  <img src="../images/servers/server-firewall.light.webp" alt="Firewall rules of a server" width="1024" height="379" loading="lazy" />
 </picture>
 
 <picture>

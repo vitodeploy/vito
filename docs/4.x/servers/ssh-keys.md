@@ -7,7 +7,7 @@ can deploy them to the servers. Also, users can deploy a new SSH Key to the serv
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-ssh-keys.dark.webp" />
-  <img src="../images/servers/server-ssh-keys.light.webp" alt="SSH keys deployed to a server" width="1024" height="266" loading="lazy" />
+  <img src="../images/servers/server-ssh-keys.light.webp" alt="SSH keys deployed to a server" width="1024" height="265" loading="lazy" />
 </picture>
 
 <picture>

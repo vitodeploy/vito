@@ -6,7 +6,7 @@ In the Application page you can manage your app and deployments.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/sites/site-application.dark.webp" />
-  <img src="../images/sites/site-application.light.webp" alt="The site application page with recent deployments" width="1024" height="380" loading="lazy" />
+  <img src="../images/sites/site-application.light.webp" alt="The site application page with recent deployments" width="1024" height="379" loading="lazy" />
 </picture>
 
 ## Site alerts

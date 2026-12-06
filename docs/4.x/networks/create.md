@@ -6,7 +6,7 @@ Click **Create** on the Networks page to create a network. You can create **Wire
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/networks/networks.dark.webp" />
-  <img src="../images/networks/networks.light.webp" alt="Networks" width="1024" height="318" loading="lazy" />
+  <img src="../images/networks/networks.light.webp" alt="Networks" width="1024" height="317" loading="lazy" />
 </picture>
 
 <picture>

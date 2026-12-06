@@ -17,7 +17,7 @@ point of view.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-services.dark.webp" />
-  <img src="../images/servers/server-services.light.webp" alt="Services installed on a server" width="1024" height="660" loading="lazy" />
+  <img src="../images/servers/server-services.light.webp" alt="Services installed on a server" width="1024" height="659" loading="lazy" />
 </picture>
 
 :::info

@@ -6,7 +6,7 @@ Vito exposes a REST API that lets you interact with your Vito instance programma
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/settings/settings-api-keys.dark.webp" />
-  <img src="../images/settings/settings-api-keys.light.webp" alt="API keys" width="1024" height="323" loading="lazy" />
+  <img src="../images/settings/settings-api-keys.light.webp" alt="API keys" width="1024" height="322" loading="lazy" />
 </picture>
 
 <picture>

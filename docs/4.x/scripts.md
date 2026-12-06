@@ -6,12 +6,12 @@ Scripts allows you to create bash scripts and execute them on your servers any t
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/scripts/scripts.dark.webp" />
-  <img src="images/scripts/scripts.light.webp" alt="Scripts" width="1024" height="323" loading="lazy" />
+  <img src="images/scripts/scripts.light.webp" alt="Scripts" width="1024" height="322" loading="lazy" />
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/scripts/scripts-create.dark.webp" />
-  <img src="images/scripts/scripts-create.light.webp" alt="The create script form" width="1024" height="1100" loading="lazy" />
+  <img src="images/scripts/scripts-create.light.webp" alt="The create script form" width="1024" height="810" loading="lazy" />
 </picture>
 
 :::info

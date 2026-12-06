@@ -8,7 +8,7 @@ link users to databases.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-databases.dark.webp" />
-  <img src="../images/servers/server-databases.light.webp" alt="Databases of a server" width="1024" height="266" loading="lazy" />
+  <img src="../images/servers/server-databases.light.webp" alt="Databases of a server" width="1024" height="265" loading="lazy" />
 </picture>
 
 <picture>
@@ -18,7 +18,7 @@ link users to databases.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-database-users.dark.webp" />
-  <img src="../images/servers/server-database-users.light.webp" alt="Database users of a server" width="1024" height="266" loading="lazy" />
+  <img src="../images/servers/server-database-users.light.webp" alt="Database users of a server" width="1024" height="265" loading="lazy" />
 </picture>
 
 <picture>

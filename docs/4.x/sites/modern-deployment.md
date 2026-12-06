@@ -10,7 +10,7 @@ Modern deployment is a site feature that basically enables you to deploy your si
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/sites/site-application.dark.webp" />
-  <img src="../images/sites/site-application.light.webp" alt="The site application page with recent deployments" width="1024" height="380" loading="lazy" />
+  <img src="../images/sites/site-application.light.webp" alt="The site application page with recent deployments" width="1024" height="379" loading="lazy" />
 </picture>
 
 ## How Modern Deployment Works

@@ -6,7 +6,7 @@ Vito provides a simple interface so you can backup your server's files, director
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-backups.dark.webp" />
-  <img src="../images/servers/server-backups.light.webp" alt="Database backups of a server" width="1024" height="266" loading="lazy" />
+  <img src="../images/servers/server-backups.light.webp" alt="Database backups of a server" width="1024" height="265" loading="lazy" />
 </picture>
 
 <picture>

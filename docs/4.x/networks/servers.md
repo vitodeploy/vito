@@ -6,7 +6,7 @@ The **Servers** tab lists the servers that belong to a network, the address each
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/networks/network-servers.dark.webp" />
-  <img src="../images/networks/network-servers.light.webp" alt="Servers in a network" width="1024" height="380" loading="lazy" />
+  <img src="../images/networks/network-servers.light.webp" alt="Servers in a network" width="1024" height="379" loading="lazy" />
 </picture>
 
 <picture>

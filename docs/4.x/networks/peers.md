@@ -6,7 +6,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/networks/network-peers.dark.webp" />
-  <img src="../images/networks/network-peers.light.webp" alt="Peers of a network" width="1024" height="323" loading="lazy" />
+  <img src="../images/networks/network-peers.light.webp" alt="Peers of a network" width="1024" height="322" loading="lazy" />
 </picture>
 
 <picture>

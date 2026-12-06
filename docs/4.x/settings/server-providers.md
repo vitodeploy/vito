@@ -6,7 +6,7 @@ Vito provides integration with multiple server providers to deploy your servers 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/settings/settings-server-providers.dark.webp" />
-  <img src="../images/settings/settings-server-providers.light.webp" alt="Server providers" width="1024" height="494" loading="lazy" />
+  <img src="../images/settings/settings-server-providers.light.webp" alt="Server providers" width="1024" height="493" loading="lazy" />
 </picture>
 
 <picture>

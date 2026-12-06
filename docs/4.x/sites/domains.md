@@ -13,7 +13,7 @@ site at any time, either as aliases or as redirects.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/sites/site-domains.dark.webp" />
-  <img src="../images/sites/site-domains.light.webp" alt="Domains of a site" width="1024" height="323" loading="lazy" />
+  <img src="../images/sites/site-domains.light.webp" alt="Domains of a site" width="1024" height="322" loading="lazy" />
 </picture>
 
 <picture>

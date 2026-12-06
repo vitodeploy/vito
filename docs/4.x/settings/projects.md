@@ -6,7 +6,7 @@ Vito enables you to handle your different projects.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/settings/settings-projects.dark.webp" />
-  <img src="../images/settings/settings-projects.light.webp" alt="Projects" width="1024" height="266" loading="lazy" />
+  <img src="../images/settings/settings-projects.light.webp" alt="Projects" width="1024" height="265" loading="lazy" />
 </picture>
 
 <picture>

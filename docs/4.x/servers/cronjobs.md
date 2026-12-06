@@ -6,7 +6,7 @@ Vito makes managing CronJobs painless! It interacts directly with your server's 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-cronjobs.dark.webp" />
-  <img src="../images/servers/server-cronjobs.light.webp" alt="Cron jobs of a server" width="1024" height="266" loading="lazy" />
+  <img src="../images/servers/server-cronjobs.light.webp" alt="Cron jobs of a server" width="1024" height="265" loading="lazy" />
 </picture>
 
 <picture>

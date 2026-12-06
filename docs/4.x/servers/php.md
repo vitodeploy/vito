@@ -7,7 +7,7 @@ server creation in the `PHP` menu in the server page or in the [Services](./serv
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-php.dark.webp" />
-  <img src="../images/servers/server-php.light.webp" alt="Installed PHP versions" width="1024" height="266" loading="lazy" />
+  <img src="../images/servers/server-php.light.webp" alt="Installed PHP versions" width="1024" height="265" loading="lazy" />
 </picture>
 
 <picture>

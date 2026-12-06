@@ -6,7 +6,7 @@ Vito installs [Supervisor](http://supervisord.org/) on your server and uses it t
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-workers.dark.webp" />
-  <img src="../images/servers/server-workers.light.webp" alt="Workers running on a server" width="1024" height="266" loading="lazy" />
+  <img src="../images/servers/server-workers.light.webp" alt="Workers running on a server" width="1024" height="265" loading="lazy" />
 </picture>
 
 <picture>

@@ -8,7 +8,7 @@ service (Proxy mode).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/sites/site-redirects.dark.webp" />
-  <img src="../images/sites/site-redirects.light.webp" alt="Redirects of a site" width="1024" height="323" loading="lazy" />
+  <img src="../images/sites/site-redirects.light.webp" alt="Redirects of a site" width="1024" height="322" loading="lazy" />
 </picture>
 
 <picture>

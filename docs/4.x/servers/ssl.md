@@ -6,12 +6,12 @@ The server's **SSL** section manages server-level certificates. These are certif
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-ssl.dark.webp" />
-  <img src="../images/servers/server-ssl.light.webp" alt="SSL certificates on a server" width="1024" height="266" loading="lazy" />
+  <img src="../images/servers/server-ssl.light.webp" alt="SSL certificates on a server" width="1024" height="265" loading="lazy" />
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-ssl-create.dark.webp" />
-  <img src="../images/servers/server-ssl-create.light.webp" alt="The add SSL certificate form" width="512" height="360" loading="lazy" />
+  <img src="../images/servers/server-ssl-create.light.webp" alt="The add SSL certificate form" width="512" height="225" loading="lazy" />
 </picture>
 
 :::info

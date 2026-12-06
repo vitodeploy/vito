@@ -6,7 +6,7 @@ A network's **Firewall** tab controls what traffic is allowed between its member
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/networks/network-firewall.dark.webp" />
-  <img src="../images/networks/network-firewall.light.webp" alt="Firewall of a network" width="1024" height="323" loading="lazy" />
+  <img src="../images/networks/network-firewall.light.webp" alt="Firewall of a network" width="1024" height="322" loading="lazy" />
 </picture>
 
 <picture>
