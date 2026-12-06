@@ -83,11 +83,16 @@ test('SFTP download streams chunks and detects incomplete transfers', function (
 })->with([[true, 11], [false, 11], [true, 20]]);
 
 test('SFTP download preflight checks a regular file and its current size', function (bool $exists, int|false $size, ?int $expected) {
+    config()->set('core.backup_download_read_timeout', 45);
+
     $connection = Mockery::mock(SFTP::class);
+    $connection->shouldReceive('setTimeout')->once()->with(45);
     $connection->shouldReceive('clearStatCache')->once();
     $connection->shouldReceive('is_file')->once()->with('/backup.tar.gz')->andReturn($exists);
     if ($exists) {
         $connection->shouldReceive('filesize')->once()->with('/backup.tar.gz')->andReturn($size);
+    } else {
+        $connection->shouldReceive('isTimeout')->once()->andReturnFalse();
     }
     $connection->shouldReceive('disconnect')->once();
     $ssh = new SSHClient;
@@ -96,6 +101,20 @@ test('SFTP download preflight checks a regular file and its current size', funct
     expect($ssh->fileSize('/backup.tar.gz'))->toBe($expected);
     $ssh->disconnect();
 })->with([[true, 123, 123], [true, 0, 0], [true, false, null], [false, false, null]]);
+
+test('SFTP download preflight reports a timeout instead of a missing file', function () {
+    $connection = Mockery::mock(SFTP::class);
+    $connection->shouldReceive('setTimeout')->once();
+    $connection->shouldReceive('clearStatCache')->once();
+    $connection->shouldReceive('is_file')->once()->with('/backup.tar.gz')->andReturnFalse();
+    $connection->shouldReceive('isTimeout')->once()->andReturnTrue();
+    $connection->shouldReceive('disconnect')->once();
+    $ssh = new SSHClient;
+    (new ReflectionProperty(SSHClient::class, 'connection'))->setValue($ssh, $connection);
+
+    expect(fn () => $ssh->fileSize('/backup.tar.gz'))->toThrow(SSHError::class, 'Timed out while checking the backup file.');
+    $ssh->disconnect();
+});
 
 function vitoPestUnitHelpersSSHTestClient(SSH2 $connection): SSHClient
 {
