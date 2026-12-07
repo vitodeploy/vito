@@ -5,7 +5,7 @@
 
 if [ -L {!! escapeshellarg($currentPath) !!} ] && [ -d {!! escapeshellarg($currentPath) !!} ]; then
     RELEASE_PATH=$(readlink -f {!! escapeshellarg($currentPath) !!})
-    if [ -e {!! escapeshellarg($tmpPath) !!} ]; then
+    if [ -e {!! escapeshellarg($tmpPath) !!} ] || [ -L {!! escapeshellarg($tmpPath) !!} ]; then
         printf '%s\n' {!! escapeshellarg('VITO_SSH_ERROR: '.$tmpPath.' already exists. Move it out of the way and try again.') !!}
         exit 1
     fi
@@ -18,7 +18,7 @@ else
 fi
 
 @foreach ($sharedResources as $resource)
-if [ -L "$RELEASE_PATH"/{!! escapeshellarg($resource) !!} ]; then
+if [ -L "$RELEASE_PATH"/{!! escapeshellarg($resource) !!} ] && [ ! -e "$RELEASE_PATH"/{!! escapeshellarg($resource) !!} ]; then
     rm -f "$RELEASE_PATH"/{!! escapeshellarg($resource) !!}
 fi
 if [ -e {!! escapeshellarg($sourcePath.'/'.$resource) !!} ] || [ -L {!! escapeshellarg($sourcePath.'/'.$resource) !!} ]; then

@@ -404,13 +404,22 @@ class Site extends AbstractModel
 
     /**
      * @return list<string>
+     *
+     * @throws ValidationException
      */
     public function modernDeploymentSharedResources(): array
     {
-        return array_values(array_filter(
-            self::parseSharedResources(implode(',', (array) ($this->type_data['modern_deployment_shared_resources'] ?? []))),
-            self::isValidSharedResource(...),
-        ));
+        $resources = self::parseSharedResources(implode(',', (array) ($this->type_data['modern_deployment_shared_resources'] ?? [])));
+
+        foreach ($resources as $resource) {
+            if (! self::isValidSharedResource($resource)) {
+                throw ValidationException::withMessages([
+                    'shared_resources' => "The shared resource \"{$resource}\" must be a relative path inside the site. Fix it in Modern Deployment > Configuration and try again.",
+                ]);
+            }
+        }
+
+        return $resources;
     }
 
     /**
@@ -418,13 +427,28 @@ class Site extends AbstractModel
      */
     public static function parseSharedResources(?string $input): array
     {
-        return array_values(array_filter(
-            array_map(
-                fn (string $resource): string => (string) preg_replace('#\A(\./)+|/+\z#', '', trim($resource)),
-                explode(',', (string) $input),
-            ),
+        $resources = array_values(array_unique(array_filter(
+            array_map(self::normaliseSharedResource(...), explode(',', (string) $input)),
             fn (string $resource): bool => $resource !== '',
+        )));
+
+        return array_values(array_filter(
+            $resources,
+            fn (string $resource): bool => ! array_any($resources, fn (string $other): bool => str_starts_with($resource, $other.'/')),
         ));
+    }
+
+    private static function normaliseSharedResource(string $resource): string
+    {
+        $resource = trim($resource);
+
+        if ($resource === '' || str_starts_with($resource, '/')) {
+            return $resource;
+        }
+
+        $segments = array_filter(explode('/', $resource), fn (string $segment): bool => $segment !== '' && $segment !== '.');
+
+        return $segments === [] ? $resource : implode('/', $segments);
     }
 
     public static function isValidSharedResource(string $resource): bool

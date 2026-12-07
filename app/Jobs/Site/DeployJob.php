@@ -115,6 +115,8 @@ class DeployJob implements ShouldQueue
 
     private function handleModernDeployment($site, $log): void
     {
+        $sharedResources = $site->modernDeploymentSharedResources();
+
         app(Git::class)->clone($site, $this->deployment->path(), $this->checkoutCommit);
 
         $site->server->os()->runScript(
@@ -134,6 +136,7 @@ class DeployJob implements ShouldQueue
             ->exec(
                 view('ssh.modern-deployment.link-resources', [
                     'site' => $site,
+                    'sharedResources' => $sharedResources,
                     'releasePath' => $this->deployment->path(),
                 ]),
                 'link-resources',
