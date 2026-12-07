@@ -10,6 +10,7 @@ types for provide more features out of the box for some specific PHP application
 - PHP (Any other PHP applications)
 - PHP Blank
 - Laravel
+- Laravel Rust
 - Node.js
 - Bun
 - Blank (Reverse Proxy)
@@ -43,6 +44,27 @@ pick a pacakge manager, by default, Laravel uses NPM (Node), but you can select 
 pnpm or Yarn during site creation.
 
 Additional tooling can always be installed via the [Site Tooling](./site-tooling.md) menu post site creation if needed. 
+
+### Laravel Rust
+
+Deploys a [Laravel Rust](https://laravel.com/rust/docs) application as a reverse proxy site. You pick the Rust and
+Node.js versions, the port, and the repository. Install a webserver and Supervisor on the server first; PHP is not
+needed. Vito installs the Rust toolchain and Node.js with [Site Tooling](./site-tooling.md) and creates `.env` from
+`.env.example` when the site has none.
+
+The default deployment script builds the binary with `cargo build --release --locked`, builds the frontend with
+`npm ci` and `npm run build`, generates `APP_KEY` when `.env` has none, and runs
+`./target/release/app migrate --force`. The start command is
+`env SERVER_HOST=127.0.0.1 SERVER_PORT=<port> ./target/release/app`.
+
+- Review `.env` before the first deploy. It starts as a copy of `.env.example`, so set `APP_ENV=production`,
+  `APP_DEBUG=false`, `APP_URL` and `DATABASE_URL`.
+- The binary is named after the Cargo package (`app` in the starter). If yours differs, edit the deployment script and
+  start command.
+- If you change the site's port, update `SERVER_PORT` in the start command too.
+- For queues, add a worker that runs `./target/release/app queue:work`. For scheduled tasks, add a cron job that runs
+  `cd /home/<user>/<domain> && ./target/release/app schedule:run` every minute.
+- Builds run on the server, so it needs enough memory and disk for a Rust release build.
 
 ### Node.js & Bun
 

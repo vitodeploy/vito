@@ -46,6 +46,9 @@ class Rust extends AbstractRuntimePreset
 
         $file = $files->has('rust-toolchain') ? 'rust-toolchain' : 'rust-toolchain.toml';
         $constraint = $files->tomlString($file, 'toolchain', 'channel') ?? ($file === 'rust-toolchain' ? $files->get($file) : null);
+        if (! $constraint && ($minimum = $files->tomlString('Cargo.toml', 'package', 'rust-version'))) {
+            $constraint = '>='.$minimum;
+        }
 
         return $this->compatibleVersions($constraint);
     }

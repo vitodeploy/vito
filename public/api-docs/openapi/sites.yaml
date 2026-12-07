@@ -176,6 +176,11 @@ paths:
                   enum: ['none', '1.0', '1.1', '1.2']
                   description: 'Bun runtime version to install via mise on the isolated user. `none` skips installation. Defaults to `none` for `php`, `php-blank`, and `laravel`. Locked to the existing version if any sibling site under the same isolated user already has Bun configured.'
                   example: 'none'
+                rust_version:
+                  type: string
+                  enum: ['1.97', '1.98', '1.99']
+                  description: 'Rust toolchain version to install via mise on the isolated user. Required for `laravel-rust`.'
+                  example: '1.99'
             example:
               type: 'laravel'
               domain: 'example.com'
