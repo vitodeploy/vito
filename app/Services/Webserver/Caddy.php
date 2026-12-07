@@ -236,11 +236,6 @@ class Caddy extends AbstractWebserver implements HasLogs
         return $logs;
     }
 
-    public function resolvesReleaseSymlinks(): bool
-    {
-        return true;
-    }
-
     public function supportsBasicAuth(): bool
     {
         return true;

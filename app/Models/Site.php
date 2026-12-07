@@ -378,6 +378,7 @@ class Site extends AbstractModel
                     'content' => '',
                     'configs' => [
                         'restart_workers' => $this->deploymentScript?->shouldRestartWorkers() ?? false,
+                        'reload_php_fpm' => $this->deploymentScript?->shouldReloadPhpFpm() ?? true,
                     ],
                 ]);
                 $created = true;

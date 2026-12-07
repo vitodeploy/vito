@@ -16,7 +16,7 @@ use Throwable;
 
 class InviteToProject
 {
-    public function invite(Project $project, array $input): void
+    public function invite(Project $project, array $input): UserProject
     {
         $this->validate($project, $input);
 
@@ -39,6 +39,8 @@ class InviteToProject
                 'email' => __("Couldn't send the invitation email. Check the mail settings and try again."),
             ]);
         }
+
+        return $invitation;
     }
 
     public static function hashToken(string $token): string

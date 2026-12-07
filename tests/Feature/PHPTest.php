@@ -34,6 +34,27 @@ test('install does not install global composer', function () {
     SSH::assertNotExecutedContains('getcomposer.org');
 });
 
+test('install gives php fpm a graceful reload timeout unless one is set', function () {
+    SSH::fake();
+    Event::fake();
+
+    $php = Service::factory()->create([
+        'server_id' => $this->server->id,
+        'type' => 'php',
+        'type_data' => [
+            'extensions' => [],
+        ],
+        'name' => 'php',
+        'version' => '8.3',
+        'status' => ServiceStatus::READY,
+    ]);
+
+    $php->handler()->install();
+
+    SSH::assertExecutedContains("if ! sudo grep -Eq '^\\s*process_control_timeout\\s*=' '/etc/php/8.3/fpm/php-fpm.conf'; then");
+    SSH::assertExecutedContains("sudo sed -i '/^\\[global\\]/a process_control_timeout = 10s' '/etc/php/8.3/fpm/php-fpm.conf'");
+});
+
 test('install uses the php repository for the server os', function (OperatingSystem $os, string $repository, string $otherRepository) {
     SSH::fake();
     Event::fake();

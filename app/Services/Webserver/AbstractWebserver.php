@@ -95,11 +95,6 @@ abstract class AbstractWebserver extends AbstractService implements Webserver
         throw ValidationException::withMessages(['template' => 'The '.static::id().' webserver does not support vhost templates.']);
     }
 
-    public function resolvesReleaseSymlinks(): bool
-    {
-        return false;
-    }
-
     public function supportsBasicAuth(): bool
     {
         return false;

@@ -8,6 +8,7 @@ use App\Exceptions\SSHError;
 use App\Helpers\SSH;
 use App\SiteFeatures\Action;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 class Disable extends Action
 {
@@ -38,9 +39,17 @@ class Disable extends Action
      */
     public function handle(Request $request): void
     {
+        $storedResources = data_get($this->site->type_data, 'modern_deployment_shared_resources', []);
+
+        if (Enable::hasUnsafeSharedResources($storedResources)) {
+            throw ValidationException::withMessages([
+                'shared_resources' => __('Fix the shared resources in the modern deployment configuration before disabling it.'),
+            ]);
+        }
+
         $this->ssh = $this->site->server->ssh($this->site->user);
 
-        $sharedResources = data_get($this->site->type_data, 'modern_deployment_shared_resources', []);
+        $sharedResources = Enable::sharedResources($storedResources);
 
         $this->ssh->exec(view('ssh.modern-deployment.disable', [
             'site' => $this->site,

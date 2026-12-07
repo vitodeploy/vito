@@ -42,8 +42,6 @@ interface Webserver extends ServiceInterface
 
     public function defaultSslMethod(): SslMethod;
 
-    public function resolvesReleaseSymlinks(): bool;
-
     public function supportsBasicAuth(): bool;
 
     public function supportsComponents(): bool;

@@ -3,7 +3,7 @@
 namespace App\Jobs\Site;
 
 use App\Actions\Site\BroadcastSiteUpdate;
-use App\Actions\Site\ReloadPhpAfterRelease;
+use App\Actions\Site\ReloadSitePhpFpm;
 use App\Actions\Worker\RestartSiteWorkers;
 use App\DTOs\SocketEventDTO;
 use App\Enums\DeploymentStatus;
@@ -13,6 +13,7 @@ use App\Http\Resources\DeploymentResource;
 use App\Models\Deployment;
 use App\Models\ServerLog;
 use App\Notifications\DeploymentCompleted;
+use App\SiteFeatures\ModernDeployment\Enable;
 use App\SSH\OS\Git;
 use App\Traits\UniqueQueue;
 use Exception;
@@ -80,7 +81,6 @@ class DeployJob implements ShouldQueue
                 $site->id
             );
             $current->activate();
-            app(ReloadPhpAfterRelease::class)->handle($site, $this->deployment->log);
         }
     }
 
@@ -137,6 +137,7 @@ class DeployJob implements ShouldQueue
                 view('ssh.modern-deployment.link-resources', [
                     'site' => $site,
                     'releasePath' => $this->deployment->path(),
+                    'sharedResources' => Enable::sharedResources(data_get($site->type_data, 'modern_deployment_shared_resources', [])),
                 ]),
                 'link-resources',
                 $site->id
@@ -162,7 +163,10 @@ class DeployJob implements ShouldQueue
             'release',
             $site->id
         );
-        app(ReloadPhpAfterRelease::class)->handle($site, $log);
+
+        if ($site->deploymentScriptFor(true)?->shouldReloadPhpFpm()) {
+            app(ReloadSitePhpFpm::class)->reload($site, $log);
+        }
 
         if ($site->deploymentScriptFor(true)?->shouldRestartWorkers()) {
             app(RestartSiteWorkers::class)->restart($site, $log);

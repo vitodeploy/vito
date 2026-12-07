@@ -3,7 +3,6 @@
 use App\Enums\DeploymentStatus;
 use App\Facades\SSH;
 use App\Jobs\Site\DeployJob;
-use App\Jobs\Site\RollbackJob;
 use App\Models\Deployment;
 use App\Models\Site;
 use App\SiteTypes\Laravel;
@@ -264,7 +263,12 @@ test('deployment scripts receive the pinned commit and modern builds check it ou
     SSH::fake();
     Sanctum::actingAs($this->user, ['read', 'write']);
     $commit = str_repeat('a', 40);
-    $this->site->update(['type' => Laravel::id(), 'type_data' => ['modern_deployment' => $modern]]);
+    $branch = $modern ? 'feat/it\'s-$x' : 'main';
+    $this->site->update([
+        'type' => Laravel::id(),
+        'branch' => $branch,
+        'type_data' => ['modern_deployment' => $modern, 'modern_deployment_shared_resources' => ["storage/it's here"]],
+    ]);
     $this->site->deploymentScript->update(['content' => 'echo "Deploying $COMMIT_ID"']);
     if ($modern) {
         $this->site->buildScript()->create(['name' => 'build', 'content' => 'echo build-release-marker']);
@@ -291,7 +295,7 @@ test('deployment scripts receive the pinned commit and modern builds check it ou
     SSH::assertExecutedContains("export COMMIT_ID='".$commit."'");
     if ($modern) {
         $commands = collect(SSH::getExecutedCommands());
-        $cloneIndex = $commands->search(fn (string $command) => str_contains($command, "clone -b 'main'"));
+        $cloneIndex = $commands->search(fn (string $command) => str_contains($command, 'clone -b '.escapeshellarg($branch)));
         $checkoutIndex = $commands->search(fn (string $command) => str_contains($command, "git checkout -f '".$commit."'"));
         $buildIndex = $commands->search(fn (string $command) => str_contains($command, 'echo build-release-marker'));
         expect($cloneIndex)->not->toBeFalse();
@@ -300,6 +304,9 @@ test('deployment scripts receive the pinned commit and modern builds check it ou
         expect($cloneIndex)->toBeLessThan($checkoutIndex);
         SSH::assertExecutedContains("git cat-file -e '".$commit."'^{commit} 2>/dev/null && ! git fetch origin '".$commit."'");
         expect($checkoutIndex)->toBeLessThan($buildIndex);
+        SSH::assertExecutedContains('git pull origin '.escapeshellarg($branch));
+        SSH::assertExecutedContains('ln -sfn '.escapeshellarg($this->site->basePath()."/source/storage/it's here"));
+        SSH::assertNotExecutedContains('&#039;');
     }
 })->with([false, true]);
 
@@ -335,44 +342,3 @@ test('modern deployments without a requested commit keep the branch checkout', f
     SSH::assertExecutedContains("clone -b 'main'");
     SSH::assertNotExecutedContains('git checkout -f');
 })->with([false, true]);
-
-test('modern deployments reload php fpm when the webserver keeps symlinked paths', function (string $webserver, bool $reloads) {
-    SSH::fake();
-    Sanctum::actingAs($this->user, ['read', 'write']);
-    $this->server->webserver()->update(['name' => $webserver]);
-    $this->site->update(['type' => Laravel::id(), 'type_data' => ['modern_deployment' => true]]);
-    $commit = str_repeat('b', 40);
-    Http::fake([
-        'https://api.github.com/repos/organization/repository/commits/'.$commit => Http::response([
-            'sha' => $commit,
-            'commit' => ['message' => 'Release'],
-        ]),
-        'https://api.github.com/repos/organization/repository' => Http::response([]),
-    ]);
-
-    $this->postJson(route('api.projects.servers.sites.deployments.store', [
-        'project' => $this->server->project,
-        'server' => $this->server,
-        'site' => $this->site,
-    ]), ['commit_hash' => $commit])->assertSuccessful();
-
-    $reload = 'sudo systemctl reload '.escapeshellarg($this->site->php()->handler()->unit());
-    $reloads ? SSH::assertExecutedContains($reload) : SSH::assertNotExecutedContains($reload);
-})->with([['apache', true], ['nginx', false], ['caddy', false]]);
-
-test('site rollbacks reload php fpm when the webserver keeps symlinked paths', function () {
-    SSH::fake();
-    $this->server->webserver()->update(['name' => 'apache']);
-    $this->site->update(['type' => Laravel::id(), 'type_data' => ['modern_deployment' => true]]);
-    $deployment = Deployment::factory()->create([
-        'site_id' => $this->site->id,
-        'release' => '20260101000000',
-        'status' => DeploymentStatus::FINISHED,
-    ]);
-
-    dispatch_sync(new RollbackJob($deployment));
-
-    SSH::assertExecutedContains('sudo systemctl reload '.escapeshellarg($this->site->php()->handler()->unit()));
-    SSH::assertExecutedContains("sudo sed -i '/^\\[global\\]/a process_control_timeout = 30s'");
-    expect($deployment->refresh()->active)->toBeTrue();
-});

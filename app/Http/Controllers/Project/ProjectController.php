@@ -34,7 +34,7 @@ class ProjectController extends Controller
             'projects' => ProjectResource::collection(
                 user()
                     ->allProjects()
-                    ->with(['users'])
+                    ->with(['users.user'])
                     ->simplePaginate(20)
             ),
         ]);

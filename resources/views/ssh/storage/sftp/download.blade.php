@@ -1,1 +1,1 @@
-curl -k -u "{{ $username }}:{{ $password }}" sftp://{{ $host }}:{{ $port }}/{{ $src }} -o "{{ $dest }}"
+curl -k -u {!! escapeshellarg($auth) !!} {!! escapeshellarg($url) !!} -o {!! escapeshellarg($dest) !!}

@@ -44,7 +44,7 @@ class Configuration extends Action
     {
         $this->validate($request);
 
-        $sharedResources = explode(',', trim($request->input('shared_resources')));
+        $sharedResources = Enable::sharedResources(explode(',', (string) $request->input('shared_resources')));
 
         $typeData = $this->site->type_data;
         $typeData['modern_deployment_shared_resources'] = $sharedResources;
@@ -58,7 +58,7 @@ class Configuration extends Action
     private function validate(Request $request): void
     {
         Validator::make($request->all(), [
-            'shared_resources' => ['string', 'nullable'],
+            'shared_resources' => ['bail', 'string', 'nullable', Enable::validateSharedResources(...)],
             'history' => ['required', 'integer', 'min:1'],
         ])->validate();
     }
