@@ -148,9 +148,11 @@ data config.
 Capability methods were added so core code no longer checks web server names. `AbstractWebserver`
 gives each a safe default, so extending it is the recommended path; classes that implement the
 interface directly must add them: `deploySplash()`, `configGenerator()`, `basicAuthDir()`,
-`supportsBasicAuth()`, `supportsComponents()`, `supportsWeightedBackends()`, `configTestCommand()`
+`supportsBasicAuth()`, `supportsComponents()`, `supportsWeightedBackends()`, `loadBalancerMethods()`, `resolvesReleaseSymlinks()`, `configTestCommand()`
 and `siteAccessLog()`. `deleteSite()`, `setupSSL()` and `removeSSL()` are now implemented on
-`AbstractWebserver` and look up their SSH views under `ssh.services.webserver.{id}`.
+`AbstractWebserver`. A webserver that relies on them must provide the
+`ssh.services.webserver.{id}.delete-site` view, and `ssh.services.webserver.{id}.create-letsencrypt-ssl` unless it
+overrides `letsEncryptCommand()`.
 
 ### Source Control Providers
 

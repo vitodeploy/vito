@@ -42,6 +42,13 @@ interface Webserver extends ServiceInterface
 
     public function defaultSslMethod(): SslMethod;
 
+    public function resolvesReleaseSymlinks(): bool;
+
+    /**
+     * @return list<string>
+     */
+    public function loadBalancerMethods(): array;
+
     public function supportsBasicAuth(): bool;
 
     public function supportsComponents(): bool;

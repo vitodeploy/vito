@@ -8,6 +8,14 @@ use App\Models\Site;
 
 class ReloadSitePhpFpm
 {
+    public function reloadAfterRelease(Site $site, ?ServerLog $log = null): void
+    {
+        if ($site->deploymentScriptFor(true)?->shouldReloadPhpFpm()
+            || ! ($site->server->webserverHandler()?->resolvesReleaseSymlinks() ?? true)) {
+            $this->reload($site, $log);
+        }
+    }
+
     public function reload(Site $site, ?ServerLog $log = null): void
     {
         if (! $this->servedByFpm($site)) {

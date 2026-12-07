@@ -3,6 +3,7 @@
 namespace App\Services\Webserver;
 
 use App\Actions\Webserver\AbstractGenerateConfig;
+use App\Enums\LoadBalancerMethod;
 use App\Enums\SslMethod;
 use App\Exceptions\SSHError;
 use App\Exceptions\SSLCreationException;
@@ -93,6 +94,19 @@ abstract class AbstractWebserver extends AbstractService implements Webserver
     public function configGenerator(): AbstractGenerateConfig
     {
         throw ValidationException::withMessages(['template' => 'The '.static::id().' webserver does not support vhost templates.']);
+    }
+
+    public function resolvesReleaseSymlinks(): bool
+    {
+        return false;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function loadBalancerMethods(): array
+    {
+        return array_values(LoadBalancerMethod::all());
     }
 
     public function supportsBasicAuth(): bool

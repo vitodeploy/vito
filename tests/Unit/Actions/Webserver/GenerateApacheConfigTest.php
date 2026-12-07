@@ -184,11 +184,11 @@ test('redirects render as rewrite rules ahead of the front controller', function
     $frontController = strpos($vhost, 'RewriteRule ^ /index.php [L]');
 
     $rules = [
-        "RewriteCond %{HTTP:Upgrade} =websocket [NC]\n    RewriteCond %{REQUEST_URI} !^/\\.well-known/(acme-challenge|vito)/\n    RewriteRule ^/ws(/.*)?$ ws://127.0.0.1:6001$1 \"[P,L,B=?#%]\"",
-        'RewriteRule ^/ws(/.*)?$ http://127.0.0.1:6001$1 "[P,L,B=?#%]"',
+        "RewriteCond %{HTTP:Upgrade} =websocket [NC]\n    RewriteCond %{REQUEST_URI} !^/\\.well-known/(acme-challenge|vito)/\n    RewriteRule \"^/ws(/.*)?$\" ws://127.0.0.1:6001$1 \"[P,L,B=?#%]\"",
+        'RewriteRule "^/ws(/.*)?$" http://127.0.0.1:6001$1 "[P,L,B=?#%]"',
         'ProxyPassReverse "/ws/" "http://127.0.0.1:6001/"',
-        'RewriteRule ^/api(/.*)?$ http://127.0.0.1:7000$1 "[P,L,B=?#%]"',
-        'RewriteRule ^/old$ https://example.com/new [R=301,L,NE]',
+        'RewriteRule "^/api(/.*)?$" http://127.0.0.1:7000$1 "[P,L,B=?#%]"',
+        'RewriteRule "^/old$" https://example.com/new [R=301,L,NE]',
     ];
 
     expect($frontController)->not->toBeFalse();
@@ -198,7 +198,7 @@ test('redirects render as rewrite rules ahead of the front controller', function
     }
 
     $this->assertStringContainsString('SSLProxyEngine On', $vhost);
-    $this->assertStringNotContainsString('RewriteRule ^/api(/.*)?$ ws://', $vhost);
+    $this->assertStringNotContainsString('RewriteRule "^/api(/.*)?$" ws://', $vhost);
     $this->assertStringContainsString("<LocationMatch \"^/api(/.*)?$\">\n        ProxyPreserveHost Off", $vhost);
     $this->assertStringNotContainsString('ProxyPass "/', $vhost);
     $this->assertStringNotContainsString('Redirect 301', $vhost);
@@ -223,9 +223,9 @@ test('redirect paths are regex quoted and targets are escaped for mod_rewrite', 
 
     $vhost = $this->site->webserver()->generateVhost($this->site);
 
-    $this->assertStringContainsString("RewriteCond %{REQUEST_URI} !^/\\.well-known/(acme-challenge|vito)/\n    RewriteRule ^/feed\\.xml$", $vhost);
-    $this->assertStringContainsString('RewriteRule ^/feed\.xml$ https://example.com/a\%20b\$1#install [R=302,L,NE]', $vhost);
-    $this->assertStringContainsString('RewriteRule ^/app(/.*)?$ http://127.0.0.1:8080$1 "[P,L,B=?#%]"', $vhost);
+    $this->assertStringContainsString("RewriteCond %{REQUEST_URI} !^/\\.well-known/(acme-challenge|vito)/\n    RewriteRule \"^/feed\\.xml$\"", $vhost);
+    $this->assertStringContainsString('RewriteRule "^/feed\.xml$" https://example.com/a\%20b\$1#install [R=302,L,NE]', $vhost);
+    $this->assertStringContainsString('RewriteRule "^/app(/.*)?$" http://127.0.0.1:8080$1 "[P,L,B=?#%]"', $vhost);
 });
 
 test('every vhost serves the acme challenge from the shared acme webroot', function () {
@@ -258,20 +258,105 @@ test('every vhost serves the acme challenge from the shared acme webroot', funct
     $this->assertStringContainsString("RewriteCond %{REQUEST_URI} !^/\\.well-known/acme-challenge/\n    RewriteCond %{REQUEST_URI} !^/\\.well-known/vito/\n    RewriteRule ^ - [R=404,L]", $vhost);
 });
 
-test('load balancer members honour weight backup and sticky ip hash', function () {
-    $this->site->update(['type' => 'load-balancer', 'type_data' => ['method' => 'ip-hash']]);
+test('load balancer members honour weight and backup', function () {
+    $this->site->update(['type' => 'load-balancer', 'type_data' => ['method' => 'least-connections']]);
     $this->site->loadBalancerServers()->create(['ip' => '10.0.0.1', 'port' => 80, 'weight' => 5, 'backup' => false]);
     $this->site->loadBalancerServers()->create(['ip' => '10.0.0.2', 'port' => 80, 'weight' => null, 'backup' => true]);
     $this->site->refresh();
 
     $vhost = $this->site->webserver()->generateVhost($this->site);
 
-    [$first, $second] = $this->site->loadBalancerServers->pluck('id')->all();
-    $this->assertStringContainsString('BalancerMember "http://10.0.0.1:80" route=node'.$first.' loadfactor=5', $vhost);
-    $this->assertStringContainsString('BalancerMember "http://10.0.0.2:80" route=node'.$second.' status=+H', $vhost);
-    $this->assertStringContainsString('stickysession=ROUTEID', $vhost);
-    $this->assertStringContainsString('Header add Set-Cookie "ROUTEID=.%{BALANCER_WORKER_ROUTE}e; path=/" env=BALANCER_ROUTE_CHANGED', $vhost);
+    $this->assertStringContainsString('BalancerMember "http://10.0.0.1:80" loadfactor=5', $vhost);
+    $this->assertStringContainsString('BalancerMember "http://10.0.0.2:80" status=+H', $vhost);
+    $this->assertStringContainsString('ProxySet lbmethod=bybusyness', $vhost);
 });
+
+test('proxy redirect targets keep their query after the forwarded path', function () {
+    Redirect::factory()->create([
+        'site_id' => $this->site->id,
+        'from' => '/api',
+        'to' => 'http://127.0.0.1:7000/base?token=x',
+        'mode' => Redirect::MODE_PROXY,
+        'websocket' => true,
+    ]);
+    $this->site->refresh();
+
+    $vhost = $this->site->webserver()->generateVhost($this->site);
+
+    $this->assertStringContainsString('RewriteRule "^/api(/.*)?$" http://127.0.0.1:7000/base$1?token=x "[P,L,QSA,B=?#%]"', $vhost);
+    $this->assertStringContainsString('RewriteRule "^/api(/.*)?$" ws://127.0.0.1:7000/base$1?token=x "[P,L,QSA,B=?#%]"', $vhost);
+    $this->assertStringContainsString('ProxyPassReverse "/api/" "http://127.0.0.1:7000/base/"', $vhost);
+});
+
+test('nginx style regex redirect paths become apache rewrite conditions', function () {
+    Redirect::factory()->create([
+        'site_id' => $this->site->id,
+        'from' => '~ ^/app(s)?/',
+        'to' => 'http://0.0.0.0:8089',
+        'mode' => Redirect::MODE_PROXY,
+        'websocket' => true,
+    ]);
+    $this->site->refresh();
+
+    $vhost = $this->site->webserver()->generateVhost($this->site);
+
+    expect($vhost)->toContain("RewriteCond %{REQUEST_URI} \"^/app(s)?/\"\n    RewriteRule \"^(.*)$\" ws://0.0.0.0:8089$1 \"[P,L,B=?#%]\"")
+        ->toContain("RewriteCond %{REQUEST_URI} \"^/app(s)?/\"\n    RewriteRule \"^(.*)$\" http://0.0.0.0:8089$1 \"[P,L,B=?#%]\"")
+        ->toContain('<LocationMatch "^/app(s)?/">')
+        ->toContain('ProxyPassReverse "/" "http://0.0.0.0:8089/"');
+});
+
+test('case insensitive regex redirects match without case', function () {
+    Redirect::factory()->create([
+        'site_id' => $this->site->id,
+        'from' => '~* ^/Legacy\\.html$',
+        'to' => 'https://example.com/new',
+        'mode' => 301,
+    ]);
+    $this->site->refresh();
+
+    $vhost = $this->site->webserver()->generateVhost($this->site);
+
+    expect($vhost)->toContain("RewriteCond %{REQUEST_URI} \"^/Legacy\\.html$\" [NC]\n    RewriteRule \"^(.*)$\" https://example.com/new [R=301,L,NE]");
+});
+
+test('isolated sites cannot override apache config from htaccess', function (bool $isolated, string $override, string $symlinks) {
+    $this->site->update(['user' => $isolated ? 'isolated' : $this->server->getSshUser()]);
+    $this->site->refresh();
+
+    $vhost = $this->site->webserver()->generateVhost($this->site);
+
+    expect($this->site->isIsolated())->toBe($isolated);
+    $this->assertStringContainsString("Options -Indexes {$symlinks}\n        AllowOverride {$override}", $vhost);
+})->with([[true, 'None', '-FollowSymLinks +SymLinksIfOwnerMatch'], [false, 'All', '+FollowSymLinks']]);
+
+test('proxy redirects reverse map locations with matching slashes', function (string $from, string $to, string $reverse) {
+    Redirect::factory()->create([
+        'site_id' => $this->site->id,
+        'from' => $from,
+        'to' => $to,
+        'mode' => Redirect::MODE_PROXY,
+        'websocket' => false,
+    ]);
+    $this->site->refresh();
+
+    $vhost = $this->site->webserver()->generateVhost($this->site);
+
+    $this->assertStringContainsString($reverse, $vhost);
+})->with([
+    ['/api', 'http://127.0.0.1:7000/', 'ProxyPassReverse "/api/" "http://127.0.0.1:7000/"'],
+    ['/', 'http://127.0.0.1:3000', 'ProxyPassReverse "/" "http://127.0.0.1:3000/"'],
+    ['/api/', 'http://x.test', 'ProxyPassReverse "/api/" "http://x.test/"'],
+]);
+
+test('octane and reverse proxy rules keep encoded path characters', function (string $type, array $typeData) {
+    $this->site->update(['type' => $type, 'port' => 3000, 'type_data' => $typeData]);
+    $this->site->refresh();
+
+    $vhost = $this->site->webserver()->generateVhost($this->site);
+
+    expect($vhost)->toContain('"[P,L,B=?#%]"')->not->toContain('[P,L]');
+})->with([['laravel', ['octane' => true, 'octane_port' => 8000]], ['nodejs', []]]);
 
 test('vhost denies dotfiles forwards the scheme and raises the fcgi timeout', function () {
     $this->site->update(['type_data' => array_replace($this->site->type_data ?? [], ['php' => ['max_execution_time' => 900, 'max_upload_size' => 4096]])]);
@@ -311,26 +396,18 @@ test('apache vhost updates are staged enabled config tested and restored on fail
         ->and($script)->toMatch('#sudo mv -f \''.preg_quote($path, '#').'\.vito-staged-[a-z0-9]{12}\' \''.preg_quote($path, '#').'\'#')
         ->and($script)->toContain('sudo a2ensite '.escapeshellarg($this->site->domain.'.conf'))
         ->and($script)->toContain('trap restore ERR')
+        ->and($script)->toContain('if [ "$was_enabled" = 0 ]; then')
+        ->and($script)->toContain('if [ "$was_active" = 1 ] && ! sudo systemctl is-active --quiet apache2; then')
         ->and($script)->toContain("sudo apachectl configtest\nsudo systemctl reload apache2\nsleep 2\nsudo systemctl is-active --quiet apache2")
         ->and($script)->toMatch('#sudo mv -f \''.preg_quote($path, '#').'\.vito-backup-[a-z0-9]{12}\' \''.preg_quote($path, '#').'\'#');
     expect(SSH::getUploadedContent())->toContain('custom vhost');
 });
 
-test('isolated sites cannot override apache config from htaccess', function (bool $isolated, string $override, string $symlinks) {
-    $this->site->update(['user' => $isolated ? 'isolated' : $this->server->getSshUser()]);
-    $this->site->refresh();
-
-    $vhost = $this->site->webserver()->generateVhost($this->site);
-
-    expect($this->site->isIsolated())->toBe($isolated);
-    $this->assertStringContainsString("Options -Indexes +{$symlinks}\n        AllowOverride {$override}", $vhost);
-})->with([[true, 'None', 'SymLinksIfOwnerMatch'], [false, 'All', 'FollowSymLinks']]);
-
-test('proxy redirects reverse map locations with matching slashes', function (string $from, string $to, string $reverse) {
+test('backslashes in literal redirect paths survive apache quoted arguments', function () {
     Redirect::factory()->create([
         'site_id' => $this->site->id,
-        'from' => $from,
-        'to' => $to,
+        'from' => '/a\\b',
+        'to' => 'http://127.0.0.1:8080',
         'mode' => Redirect::MODE_PROXY,
         'websocket' => false,
     ]);
@@ -338,18 +415,32 @@ test('proxy redirects reverse map locations with matching slashes', function (st
 
     $vhost = $this->site->webserver()->generateVhost($this->site);
 
-    $this->assertStringContainsString($reverse, $vhost);
-})->with([
-    ['/api', 'http://127.0.0.1:7000/', 'ProxyPassReverse "/api/" "http://127.0.0.1:7000/"'],
-    ['/', 'http://127.0.0.1:3000', 'ProxyPassReverse "/" "http://127.0.0.1:3000/"'],
-    ['/api/', 'http://x.test', 'ProxyPassReverse "/api/" "http://x.test/"'],
-]);
+    expect($vhost)->toContain('RewriteRule "^/a\\\\b(/.*)?$"')
+        ->toContain('<LocationMatch "^/a\\\\\\\\b(/.*)?$">');
+});
 
-test('octane and reverse proxy rules keep encoded path characters', function (string $type, array $typeData) {
-    $this->site->update(['type' => $type, 'port' => 3000, 'type_data' => $typeData]);
+test('octane sites proxy php files instead of serving their source', function () {
+    $this->site->update(['type' => 'laravel', 'type_data' => ['octane' => true, 'octane_port' => 8000]]);
     $this->site->refresh();
 
     $vhost = $this->site->webserver()->generateVhost($this->site);
 
-    expect($vhost)->toContain('"[P,L,B=?#%]"')->not->toContain('[P,L]');
-})->with([['laravel', ['octane' => true, 'octane_port' => 8000]], ['nodejs', []]]);
+    expect($vhost)->toContain("RewriteCond %{REQUEST_URI} \\.php$ [OR]\n    RewriteCond %{DOCUMENT_ROOT}%{REQUEST_URI} !-f");
+});
+
+test('apache redirects follow nginx location precedence', function () {
+    foreach ([['/api', 'http://127.0.0.1:7000', Redirect::MODE_PROXY], ['~ ^/api/v[0-9]+/', 'http://127.0.0.1:7200', Redirect::MODE_PROXY], ['/api/v2', 'http://127.0.0.1:7100', Redirect::MODE_PROXY], ['/api/old', 'https://example.com/new', 301]] as [$from, $to, $mode]) {
+        Redirect::factory()->create(['site_id' => $this->site->id, 'from' => $from, 'to' => $to, 'mode' => $mode, 'websocket' => false]);
+    }
+    $this->site->refresh();
+
+    $vhost = $this->site->webserver()->generateVhost($this->site);
+
+    $exact = strpos($vhost, 'RewriteRule "^/api/old$"');
+    $regex = strpos($vhost, 'RewriteRule "^(.*)$" http://127.0.0.1:7200');
+    $longer = strpos($vhost, 'RewriteRule "^/api/v2(/.*)?$"');
+    $shorter = strpos($vhost, 'RewriteRule "^/api(/.*)?$"');
+    expect($exact)->toBeLessThan($regex)
+        ->and($regex)->toBeLessThan($longer)
+        ->and($longer)->toBeLessThan($shorter);
+});

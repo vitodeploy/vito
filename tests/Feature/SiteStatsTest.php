@@ -19,6 +19,7 @@ use App\Listeners\HandleSiteCreatedStats;
 use App\Listeners\HandleSiteDeletedStats;
 use App\Models\Service;
 use App\Services\LogAnalysis\GoAccess\GoAccess;
+use App\Services\Webserver\Webserver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
@@ -371,4 +372,18 @@ test('stats cron is subject to crontab sync', function () {
     app(SyncCronJobs::class)->sync($this->server);
 
     expect($cron->refresh()->status)->toBe(CronjobStatus::DISABLED);
+});
+
+test('conf renderer shell quotes access log paths', function () {
+    $webserver = Mockery::mock(Webserver::class);
+    $webserver->shouldReceive('siteAccessLog')->andReturn([
+        'format' => 'COMBINED',
+        'path' => "/var/log/customer's/access.log",
+        'glob' => "/var/log/customer's/access.log*",
+    ]);
+
+    $conf = app(RenderSiteStatsConf::class)->render($this->site, $webserver);
+
+    expect($conf)->toContain("LIVE_LOG='/var/log/customer'\\''s/access.log'")
+        ->toContain("LOG_GLOB='/var/log/customer'\\''s/access.log*'");
 });

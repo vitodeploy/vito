@@ -104,9 +104,11 @@ export default function LoadBalancer() {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectGroup>
-                        <SelectItem value="round-robin">round-robin</SelectItem>
-                        <SelectItem value="least-connections">least-connections</SelectItem>
-                        <SelectItem value="ip-hash">ip-hash</SelectItem>
+                        {page.props.site.webserver_load_balancer_methods.map((method) => (
+                          <SelectItem key={method} value={method}>
+                            {method}
+                          </SelectItem>
+                        ))}
                       </SelectGroup>
                     </SelectContent>
                   </Select>

@@ -29,7 +29,7 @@ class RenderSiteStatsConf
 
         $lines = [];
         foreach ($vars as $key => $value) {
-            $lines[] = $key."='".$value."'";
+            $lines[] = $key.'='.escapeshellarg($value);
         }
 
         return implode("\n", $lines)."\n";

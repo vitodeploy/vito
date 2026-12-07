@@ -107,3 +107,10 @@ test('custom ssl private keys are only readable by root', function () {
     SSH::assertExecutedContains("sudo install -d -m 700 '/etc/ssl/{$ssl->id}'");
     SSH::assertExecutedContains("sudo chmod 600 '/etc/ssl/{$ssl->id}/privkey.pem'");
 });
+
+test('apache install disables the status page and global icons alias', function () {
+    $script = view('ssh.services.webserver.apache.install-apache', ['user' => 'vito'])->render();
+
+    expect($script)->toContain('sudo a2dismod -f status autoindex')
+        ->toContain("sudo sed -i 's|^\\(\\s*Alias /icons/\\)|#\\1|' /etc/apache2/mods-available/alias.conf");
+});

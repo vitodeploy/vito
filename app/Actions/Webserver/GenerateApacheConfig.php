@@ -48,7 +48,6 @@ class GenerateApacheConfig extends AbstractGenerateConfig
         $data = [
             'balancer_name' => $balancerName,
             'lb_method' => 'byrequests',
-            'lb_sticky' => false,
             'lb_servers' => [],
         ];
 
@@ -59,12 +58,10 @@ class GenerateApacheConfig extends AbstractGenerateConfig
                 default => 'byrequests',
             };
 
-            $data['lb_sticky'] = $method === LoadBalancerMethod::IP_HASH->value;
             $maxWeight = (int) $site->loadBalancerServers->max('weight');
             $scale = $maxWeight > 100 ? 100 / $maxWeight : 1;
             $data['lb_servers'] = $site->loadBalancerServers->map(fn ($s) => [
                 'address' => $s->ip.':'.$s->port,
-                'route' => 'node'.$s->id,
                 'loadfactor' => $s->weight ? max(1, (int) round($s->weight * $scale)) : null,
                 'backup' => (bool) $s->backup,
             ])->all();
@@ -73,16 +70,60 @@ class GenerateApacheConfig extends AbstractGenerateConfig
         return $data;
     }
 
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    protected function buildRedirects(Site $site): array
+    {
+        $redirects = parent::buildRedirects($site);
+
+        usort($redirects, fn (array $a, array $b): int => [$this->redirectPriority($a), $this->redirectPriority($a) === 2 ? strlen($b['from']) : 0]
+            <=> [$this->redirectPriority($b), $this->redirectPriority($b) === 2 ? strlen($a['from']) : 0]);
+
+        return $redirects;
+    }
+
+    /**
+     * @param  array<string, mixed>  $redirect
+     */
+    private function redirectPriority(array $redirect): int
+    {
+        if ($redirect['match_condition'] !== null) {
+            return 1;
+        }
+
+        return $redirect['is_proxy'] ? 2 : 0;
+    }
+
     protected function buildRedirectEntry(object $redirect, bool $isProxy): array
     {
-        $to = $isProxy ? rtrim($redirect->to, '/') : $redirect->to;
+        [$base, $query] = array_pad(explode('?', $redirect->to, 2), 2, null);
+        $to = $isProxy ? rtrim($base, '/') : $redirect->to;
+
+        if (preg_match('/^~(\*)?\s+(\S+)$/', $redirect->from, $regex) === 1) {
+            $caseless = $regex[1] === '*';
+            $match = '^(.*)$';
+            $condition = 'RewriteCond %{REQUEST_URI} "'.$regex[2].'"'.($caseless ? ' [NC]' : '');
+            $locationMatch = $this->quotedArgument(($caseless ? '(?i)' : '').$regex[2]);
+            $reverseFrom = '/';
+        } else {
+            $fromRegex = preg_quote($isProxy ? rtrim($redirect->from, '/') : $redirect->from, '#');
+            $match = $isProxy ? '^'.$fromRegex.'(/.*)?$' : '^'.$fromRegex.'$';
+            $condition = null;
+            $locationMatch = $this->quotedArgument('^'.$fromRegex.'(/.*)?$');
+            $reverseFrom = $this->quotedArgument(rtrim($redirect->from, '/').'/');
+        }
 
         return [
             'from' => $redirect->from,
-            'from_regex' => preg_quote($isProxy ? rtrim($redirect->from, '/') : $redirect->from, '#'),
+            'match' => $match,
+            'match_condition' => $condition,
+            'location_match' => $locationMatch,
             'to' => $this->escapeSubstitution($to),
-            'reverse_from' => rtrim($redirect->from, '/').'/',
-            'reverse_to' => rtrim($redirect->to, '/').'/',
+            'to_query' => $isProxy && $query !== null ? '?'.$this->escapeSubstitution($query) : '',
+            'proxy_flags' => $isProxy && $query !== null ? 'P,L,QSA,B=?#%' : 'P,L,B=?#%',
+            'reverse_from' => $reverseFrom,
+            'reverse_to' => rtrim($base, '/').'/',
             'mode' => $redirect->mode,
             'is_proxy' => $isProxy,
             'is_websocket' => $isProxy && (bool) $redirect->websocket,
@@ -95,6 +136,11 @@ class GenerateApacheConfig extends AbstractGenerateConfig
         $bytes = $megabytes * 1048576;
 
         return (string) ($bytes > 2147483647 ? 0 : $bytes);
+    }
+
+    private function quotedArgument(string $value): string
+    {
+        return str_replace('\\', '\\\\', $value);
     }
 
     private function escapeSubstitution(string $value): string
@@ -115,7 +161,6 @@ class GenerateApacheConfig extends AbstractGenerateConfig
         $block['server_aliases'] = array_map(fn (string $name) => ['name' => $name], array_slice($names, 1));
         $block['balancer_name'] = $data['balancer_name'];
         $block['lb_method'] = $data['lb_method'];
-        $block['lb_sticky'] = $data['lb_sticky'];
         $block['lb_servers'] = $data['lb_servers'];
         $block['proxy_timeout'] = $data['php_max_execution_time'] !== null && (int) $data['php_max_execution_time'] > 300
             ? (int) $data['php_max_execution_time']
@@ -180,7 +225,7 @@ class GenerateApacheConfig extends AbstractGenerateConfig
         $data['force_ssl_aliases'] = array_map(fn (string $name) => ['name' => $name], array_slice($this->forceSSLDomains, 1));
         $data['web_root'] = $site->getWebDirectoryPath();
         $data['allow_override'] = $site->isIsolated() ? 'None' : 'All';
-        $data['symlink_option'] = $site->isIsolated() ? 'SymLinksIfOwnerMatch' : 'FollowSymLinks';
+        $data['symlink_options'] = $site->isIsolated() ? '-FollowSymLinks +SymLinksIfOwnerMatch' : '+FollowSymLinks';
 
         return $data;
     }

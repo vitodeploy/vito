@@ -164,9 +164,7 @@ class DeployJob implements ShouldQueue
             $site->id
         );
 
-        if ($site->deploymentScriptFor(true)?->shouldReloadPhpFpm()) {
-            app(ReloadSitePhpFpm::class)->reload($site, $log);
-        }
+        app(ReloadSitePhpFpm::class)->reloadAfterRelease($site, $log);
 
         if ($site->deploymentScriptFor(true)?->shouldRestartWorkers()) {
             app(RestartSiteWorkers::class)->restart($site, $log);

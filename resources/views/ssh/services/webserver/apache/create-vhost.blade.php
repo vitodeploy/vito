@@ -1,3 +1,4 @@
+sudo flock -x /etc/apache2/.vito-vhost.lock bash -se <<'VITO_APACHE_VHOST'
 if ! sudo a2ensite {!! escapeshellarg($domain.'.conf') !!} > /dev/null; then
     echo 'VITO_SSH_ERROR' && exit 1
 fi
@@ -10,3 +11,4 @@ fi
 if ! sudo service apache2 reload; then
     echo 'VITO_SSH_ERROR' && exit 1
 fi
+VITO_APACHE_VHOST

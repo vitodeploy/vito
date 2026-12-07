@@ -36,6 +36,7 @@ class SiteResource extends JsonResource
             'webserver' => $webserver->id(),
             'webserver_creates_site_ssls' => $webserver->createsSiteSSLs(),
             'webserver_supports_basic_auth' => $webserver->supportsBasicAuth(),
+            'webserver_load_balancer_methods' => $webserver->loadBalancerMethods(),
             'path' => $this->path,
             'php_version' => $this->php_version,
             'php_settings' => $this->phpSettings(),

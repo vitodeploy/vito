@@ -248,7 +248,8 @@ export default function CreateServer({
   };
 
   const webservers = Object.entries(configs.service.services).filter(([, service]) => service.type === 'webserver');
-  const defaultWebserver = (webservers.find(([, service]) => service.data?.default) ?? webservers[0])?.[0];
+  const [defaultWebserver, defaultWebserverConfig] = webservers.find(([, service]) => service.data?.default) ?? webservers[0] ?? [];
+  const defaultWebserverVersion = defaultWebserverConfig?.versions.includes('latest') ? 'latest' : (defaultWebserverConfig?.versions[0] ?? 'latest');
 
   const form = useForm<Required<CreateServerForm>>({
     provider: 'custom',
@@ -260,7 +261,7 @@ export default function CreateServer({
     region: '',
     plan: '',
     services: [
-      ...(defaultWebserver ? [{ type: 'webserver', name: defaultWebserver, version: 'latest' }] : []),
+      ...(defaultWebserver ? [{ type: 'webserver', name: defaultWebserver, version: defaultWebserverVersion }] : []),
       {
         type: 'database',
         name: 'mysql',

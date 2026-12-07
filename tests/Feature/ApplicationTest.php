@@ -1727,6 +1727,19 @@ test('deploy modern does not reload php fpm when the option is off', function ()
     SSH::assertNotExecutedContains('systemctl reload');
 });
 
+test('deploy modern always reloads php fpm when the webserver does not resolve release symlinks', function () {
+    SSH::fake('fake output');
+    $this->server->webserver()->update(['name' => 'apache']);
+    vitoPestFeatureApplicationTestEnableModernDeployment($this->site);
+    $this->site->preFlightScript->update(['configs' => ['reload_php_fpm' => false]]);
+
+    $this->actingAs($this->user)
+        ->post(route('application.deploy', ['server' => $this->server, 'site' => $this->site]))
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains("sudo systemctl reload 'php8.2-fpm'");
+});
+
 test('deploy modern does not reload php fpm for octane sites', function () {
     SSH::fake('fake output');
     vitoPestFeatureApplicationTestEnableModernDeployment($this->site, ['octane' => true]);

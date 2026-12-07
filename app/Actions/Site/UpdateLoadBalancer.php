@@ -68,7 +68,7 @@ class UpdateLoadBalancer
             ],
             'method' => [
                 'required',
-                Rule::in(LoadBalancerMethod::all()),
+                Rule::in($site->server->webserverHandler()?->loadBalancerMethods() ?? LoadBalancerMethod::all()),
             ],
         ];
 

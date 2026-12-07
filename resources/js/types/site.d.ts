@@ -17,6 +17,7 @@ export interface Site {
   webserver: string;
   webserver_creates_site_ssls: boolean;
   webserver_supports_basic_auth: boolean;
+  webserver_load_balancer_methods: string[];
   can_configure_ssl: boolean;
   webserver_allowed_ssl_methods: string[] | null;
   webserver_default_ssl_method: string;

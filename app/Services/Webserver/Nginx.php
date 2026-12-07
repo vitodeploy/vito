@@ -283,4 +283,9 @@ class Nginx extends AbstractWebserver implements HasLogs
             'glob' => "/var/log/nginx/{$domain}-access.log*",
         ];
     }
+
+    public function resolvesReleaseSymlinks(): bool
+    {
+        return true;
+    }
 }

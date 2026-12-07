@@ -42,9 +42,7 @@ class RollbackJob implements ShouldQueue
                 'release',
                 $site->id
             );
-            if ($site->deploymentScriptFor(true)?->shouldReloadPhpFpm()) {
-                app(ReloadSitePhpFpm::class)->reload($site);
-            }
+            app(ReloadSitePhpFpm::class)->reloadAfterRelease($site);
             $this->deployment->activate();
             $this->deployment->status = DeploymentStatus::FINISHED;
             $this->deployment->save();

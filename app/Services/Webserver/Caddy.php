@@ -264,4 +264,9 @@ class Caddy extends AbstractWebserver implements HasLogs
     {
         return null;
     }
+
+    public function resolvesReleaseSymlinks(): bool
+    {
+        return true;
+    }
 }

@@ -83,7 +83,7 @@
     CustomLog ${APACHE_LOG_DIR}/{{primary_domain}}-access.log combined
 
     <Directory {{root}}>
-        Options -Indexes +{{symlink_option}}
+        Options -Indexes {{symlink_options}}
         AllowOverride {{allow_override}}
         Require all granted
     </Directory>
@@ -126,23 +126,32 @@
     RewriteEngine On
 {{#is_proxy}}
     SSLProxyEngine On
-    <LocationMatch "^{{from_regex}}(/.*)?$">
+    <LocationMatch "{{location_match}}">
         ProxyPreserveHost Off
     </LocationMatch>
 {{/is_proxy}}
 {{#is_websocket}}
     RewriteCond %{HTTP:Upgrade} =websocket [NC]
     RewriteCond %{REQUEST_URI} !^/\.well-known/(acme-challenge|vito)/
-    RewriteRule ^{{from_regex}}(/.*)?$ {{ws_to}}$1 "[P,L,B=?#%]"
+{{#match_condition}}
+    {{{match_condition}}}
+{{/match_condition}}
+    RewriteRule "{{match}}" {{ws_to}}$1{{to_query}} "[{{proxy_flags}}]"
 {{/is_websocket}}
 {{#is_proxy}}
     RewriteCond %{REQUEST_URI} !^/\.well-known/(acme-challenge|vito)/
-    RewriteRule ^{{from_regex}}(/.*)?$ {{to}}$1 "[P,L,B=?#%]"
+{{#match_condition}}
+    {{{match_condition}}}
+{{/match_condition}}
+    RewriteRule "{{match}}" {{to}}$1{{to_query}} "[{{proxy_flags}}]"
     ProxyPassReverse "{{reverse_from}}" "{{reverse_to}}"
 {{/is_proxy}}
 {{^is_proxy}}
     RewriteCond %{REQUEST_URI} !^/\.well-known/(acme-challenge|vito)/
-    RewriteRule ^{{from_regex}}$ {{to}} [R={{mode}},L,NE]
+{{#match_condition}}
+    {{{match_condition}}}
+{{/match_condition}}
+    RewriteRule "{{match}}" {{to}} [R={{mode}},L,NE]
 {{/is_proxy}}
 {{/redirects}}
 {{#is_php}}
@@ -179,13 +188,10 @@
 {{#is_load_balancer}}
     <Proxy "balancer://{{balancer_name}}">
 {{#lb_servers}}
-        BalancerMember "http://{{address}}"{{#lb_sticky}} route={{route}}{{/lb_sticky}}{{#loadfactor}} loadfactor={{loadfactor}}{{/loadfactor}}{{#backup}} status=+H{{/backup}}
+        BalancerMember "http://{{address}}"{{#loadfactor}} loadfactor={{loadfactor}}{{/loadfactor}}{{#backup}} status=+H{{/backup}}
 {{/lb_servers}}
-        ProxySet lbmethod={{lb_method}}{{#lb_sticky}} stickysession=ROUTEID{{/lb_sticky}}
+        ProxySet lbmethod={{lb_method}}
     </Proxy>
-{{#lb_sticky}}
-    Header add Set-Cookie "ROUTEID=.%{BALANCER_WORKER_ROUTE}e; path=/" env=BALANCER_ROUTE_CHANGED
-{{/lb_sticky}}
 
     ProxyPreserveHost On
     ProxyPass /.well-known/acme-challenge/ !
@@ -204,6 +210,7 @@
     RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
     RewriteCond %{REQUEST_URI} !^/\.well-known/vito/
     RewriteCond %{HTTP:Upgrade} !=websocket [NC]
+    RewriteCond %{REQUEST_URI} \.php$ [OR]
     RewriteCond %{DOCUMENT_ROOT}%{REQUEST_URI} !-f
     RewriteRule ^/?(.*) http://127.0.0.1:{{octane_port}}/$1 "[P,L,B=?#%]"
 

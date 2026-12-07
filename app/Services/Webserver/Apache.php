@@ -6,6 +6,7 @@ use App\Actions\Site\EnsureSiteVerificationKey;
 use App\Actions\Webserver\AbstractGenerateConfig;
 use App\Actions\Webserver\GenerateApacheConfig;
 use App\DTOs\ServiceLog;
+use App\Enums\LoadBalancerMethod;
 use App\Exceptions\SSHError;
 use App\Models\Site;
 use App\Services\HasLogs;
@@ -211,6 +212,14 @@ class Apache extends AbstractWebserver implements HasLogs
         }
 
         return $logs;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function loadBalancerMethods(): array
+    {
+        return [LoadBalancerMethod::ROUND_ROBIN->value, LoadBalancerMethod::LEAST_CONNECTIONS->value];
     }
 
     public function supportsBasicAuth(): bool

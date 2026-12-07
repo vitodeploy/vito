@@ -41,7 +41,7 @@ class CreateRedirect
                 'string',
                 'max:255',
                 'not_regex:/^http(s)?:\/\//',
-                'regex:'.Redirect::FROM_PATTERN,
+                'not_regex:'.Redirect::FROM_FORBIDDEN_PATTERN,
                 Rule::unique('redirects', 'from')->where('site_id', $site->id),
             ],
             'to' => [

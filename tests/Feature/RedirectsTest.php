@@ -242,7 +242,8 @@ test('redirects reject values that could inject webserver config', function (str
     $this->assertDatabaseHas('redirects', ['id' => $redirect->id, 'from' => '/existing']);
 })->with([
     'from newline' => ['from', "/x\nInclude /etc/passwd"],
-    'from space' => ['from', '/a b'],
+    'from tab' => ['from', "/a\tb"],
+    'from backtick' => ['from', '/a`id`'],
     'from quote' => ['from', '/a"b'],
     'from brace' => ['from', '/a{b'],
     'from semicolon' => ['from', '/a;b'],
@@ -267,4 +268,18 @@ test('legacy redirects can still be edited without changing their path', functio
     ]), ['from' => '/legacy?page', 'to' => "https://example.com/it's", 'mode' => 302])->assertSessionDoesntHaveErrors();
 
     $this->assertDatabaseHas('redirects', ['id' => $redirect->id, 'mode' => 302]);
+});
+
+test('documented nginx proxy expressions are accepted', function () {
+    SSH::fake();
+    $this->actingAs($this->user);
+
+    $this->post(route('redirects.store', ['server' => $this->server, 'site' => $this->site]), [
+        'from' => '~ ^/app(s)?/',
+        'to' => 'http://0.0.0.0:8089',
+        'mode' => Redirect::MODE_PROXY,
+        'websocket' => true,
+    ])->assertSessionDoesntHaveErrors();
+
+    $this->assertDatabaseHas('redirects', ['site_id' => $this->site->id, 'from' => '~ ^/app(s)?/']);
 });

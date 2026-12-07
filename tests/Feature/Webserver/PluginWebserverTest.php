@@ -6,6 +6,7 @@ use App\Actions\Webserver\AbstractGenerateConfig;
 use App\Enums\HostedDomainStatus;
 use App\Enums\SiteStatus;
 use App\Enums\SslMethod;
+use App\Enums\SslStatus;
 use App\Facades\SSH;
 use App\Http\Resources\SiteResource;
 use App\Models\Application;
@@ -183,7 +184,7 @@ test('plugin webserver vhost template can be read previewed and saved', function
 });
 
 test('plugin webserver issues site ssl', function () {
-    SSH::fake();
+    SSH::fake(vitoPestFeatureWebserverPluginWebserverTestCertificate(['secure.example.com', $this->site->domain]));
     $this->actingAs($this->user);
 
     $domain = HostedDomain::factory()->create([
@@ -200,6 +201,10 @@ test('plugin webserver issues site ssl', function () {
     ]))->assertSessionDoesntHaveErrors();
 
     SSH::assertExecutedContains('pluginweb-setup-ssl');
+    $domain->refresh();
+    expect($domain->ssl_id)->not->toBeNull()
+        ->and($domain->error)->toBeNull()
+        ->and($domain->ssl->status)->toBe(SslStatus::CREATED);
 });
 
 test('plugin webserver gets safe capability defaults', function () {
@@ -226,3 +231,20 @@ test('plugin webserver gets safe capability defaults', function () {
         'name' => 'Edge', 'server_id' => $this->server->id, 'type' => 'load_balancer', 'user' => 'untrusted', 'capabilities' => [],
     ]))->toThrow(ValidationException::class);
 });
+
+/**
+ * @param  list<string>  $domains
+ */
+function vitoPestFeatureWebserverPluginWebserverTestCertificate(array $domains): string
+{
+    $config = tempnam(sys_get_temp_dir(), 'openssl');
+    file_put_contents($config, "[req]\ndistinguished_name = req_dn\nreq_extensions = v3_req\n\n[req_dn]\n\n[v3_req]\nsubjectAltName = ".implode(',', array_map(fn (string $domain) => 'DNS:'.$domain, $domains))."\n");
+
+    $key = openssl_pkey_new(['private_key_bits' => 2048, 'config' => $config]);
+    $csr = openssl_csr_new(['CN' => $domains[0]], $key, ['config' => $config]);
+    $cert = openssl_csr_sign($csr, null, $key, 90, ['config' => $config, 'x509_extensions' => 'v3_req']);
+    openssl_x509_export($cert, $pem);
+    unlink($config);
+
+    return $pem;
+}

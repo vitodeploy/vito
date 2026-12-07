@@ -36,11 +36,7 @@ class LoadBalancer extends AbstractSiteType
         return [
             'method' => [
                 'required',
-                Rule::in([
-                    LoadBalancerMethod::IP_HASH->value,
-                    LoadBalancerMethod::ROUND_ROBIN->value,
-                    LoadBalancerMethod::LEAST_CONNECTIONS->value,
-                ]),
+                Rule::in($this->site->server->webserverHandler()?->loadBalancerMethods() ?? LoadBalancerMethod::all()),
             ],
         ];
     }

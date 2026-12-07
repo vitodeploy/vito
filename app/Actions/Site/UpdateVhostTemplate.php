@@ -5,6 +5,8 @@ namespace App\Actions\Site;
 use App\Exceptions\SSHConnectionError;
 use App\Exceptions\SSHError;
 use App\Models\Site;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
@@ -19,7 +21,6 @@ class UpdateVhostTemplate
             'template' => ['required', 'string', 'max:65535'],
         ])->validate();
 
-        $previous = $site->vhost_template;
         $template = $this->matchesDefault($site, $validated['template']) ? null : $validated['template'];
 
         if ($template !== null) {
@@ -30,6 +31,21 @@ class UpdateVhostTemplate
             }
         }
 
+        try {
+            Cache::lock('site-vhost-template:'.$site->id, 600)->block(30, fn () => $this->apply($site, $template));
+        } catch (LockTimeoutException) {
+            throw ValidationException::withMessages(['template' => 'Another template update on this site is in progress. Please retry.']);
+        }
+    }
+
+    /**
+     * @throws ValidationException
+     * @throws SSHError
+     */
+    private function apply(Site $site, ?string $template): void
+    {
+        $site->refresh();
+        $previous = $site->vhost_template;
         $site->vhost_template = $template;
         $site->save();
 

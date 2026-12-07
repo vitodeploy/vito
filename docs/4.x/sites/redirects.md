@@ -15,7 +15,7 @@ a redirect domain on the [Domains](./domains.md) page instead.
 :::
 
 :::warning
-Creating, editing, or deleting site redirects will regenerate the Nginx vhost file and any manual changes to the Nginx
+Creating, editing, or deleting site redirects will regenerate the site's vhost file and any manual changes to the
 vhost will be lost.
 :::
 
@@ -26,7 +26,7 @@ or delete a redirect, Vito connects to the server over SSH, regenerates the vhos
 redirect moves through a short status lifecycle (`creating` → `ready`) while this happens, and the row updates in place
 once it is applied.
 
-Both **Nginx** and **Caddy** are supported — Vito generates the appropriate directives for whichever web server your
+**Nginx**, **Caddy** and **Apache** are supported — Vito generates the appropriate directives for whichever web server your
 site uses.
 
 ## Supported Redirect Types
@@ -61,7 +61,8 @@ from the target.
 
 :::info
 In Proxy mode the **From** field is used as an Nginx `location` expression, so you can use a prefix (`/docs`) or a
-regular expression (`~ ^/app(s)?/`). The other modes use an exact match.
+regular expression (`~ ^/app(s)?/`, or `~* ` for a case-insensitive match). On Apache the regular expression becomes a
+`RewriteCond` on the request path. The other modes use an exact match.
 :::
 
 #### WebSocket support
@@ -75,7 +76,7 @@ Enable this when the target serves WebSocket traffic — for example when proxyi
 
 :::info
 WebSocket support only applies to the `Proxy` mode. Caddy proxies WebSocket connections automatically, so this option
-only affects Nginx.
+only affects Nginx and Apache.
 :::
 
 ## Create a Redirect
