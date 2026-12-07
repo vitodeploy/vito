@@ -14,6 +14,9 @@ sudo sed -i 's|^\(\s*Alias /icons/\)|#\1|' /etc/apache2/mods-available/alias.con
 
 sudo sed -i "s/^export APACHE_RUN_USER=.*/export APACHE_RUN_USER={{ $user }}/" /etc/apache2/envvars
 sudo sed -i "s/^export APACHE_RUN_GROUP=.*/export APACHE_RUN_GROUP={{ $user }}/" /etc/apache2/envvars
+if [ -d /var/lock/apache2 ]; then
+    sudo chown -R {!! escapeshellarg($user.':'.$user) !!} /var/lock/apache2
+fi
 
 echo "ServerName localhost" | sudo tee /etc/apache2/conf-available/vito.conf > /dev/null
 sudo a2enconf vito

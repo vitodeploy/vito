@@ -243,6 +243,8 @@ test('redirects reject values that could inject webserver config', function (str
 })->with([
     'from newline' => ['from', "/x\nInclude /etc/passwd"],
     'from tab' => ['from', "/a\tb"],
+    'from space' => ['from', '/private /public'],
+    'from space after regex' => ['from', '~ ^/a /b'],
     'from backtick' => ['from', '/a`id`'],
     'from quote' => ['from', '/a"b'],
     'from brace' => ['from', '/a{b'],
@@ -283,3 +285,25 @@ test('documented nginx proxy expressions are accepted', function () {
 
     $this->assertDatabaseHas('redirects', ['site_id' => $this->site->id, 'from' => '~ ^/app(s)?/']);
 });
+
+test('nginx location modifiers stay accepted', function (string $from) {
+    SSH::fake();
+    $this->actingAs($this->user);
+
+    $this->post(route('redirects.store', ['server' => $this->server, 'site' => $this->site]), [
+        'from' => $from,
+        'to' => 'http://127.0.0.1:9000',
+        'mode' => Redirect::MODE_PROXY,
+    ])->assertSessionDoesntHaveErrors();
+})->with(['= /health', '^~ /static', '~* ^/legacy']);
+
+test('location modifiers are only accepted for proxy redirects', function (string $from) {
+    SSH::fake();
+    $this->actingAs($this->user);
+
+    $this->post(route('redirects.store', ['server' => $this->server, 'site' => $this->site]), [
+        'from' => $from,
+        'to' => 'https://example.com/new',
+        'mode' => 301,
+    ])->assertSessionHasErrors('from');
+})->with(['= /old', '^~ /old', '~ ^/old']);

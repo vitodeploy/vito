@@ -1250,7 +1250,7 @@ paths:
                 method:
                   type: string
                   enum: ['round-robin', 'least-connections', 'ip-hash']
-                  description: Load balancing method
+                  description: Load balancing method. Allowed values depend on the server's webserver and are listed in the site's `webserver_load_balancer_methods` (Apache does not support `ip-hash`).
                   example: 'round-robin'
             example:
               method: 'round-robin'

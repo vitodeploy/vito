@@ -24,7 +24,11 @@
     RewriteEngine On
     RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
     RewriteCond %{REQUEST_URI} !^/\.well-known/vito/
-    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+    RewriteCond %{THE_REQUEST} "^\S+ (/[^?\s]*)"
+    RewriteRule ^ https://%{SERVER_NAME}%1 [L,R=301,NE]
+    RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
+    RewriteCond %{REQUEST_URI} !^/\.well-known/vito/
+    RewriteRule ^ https://%{SERVER_NAME}%{REQUEST_URI} [L,R=301]
 </VirtualHost>
 {{/has_force_ssl_redirect}}
 
@@ -71,7 +75,9 @@
 {{/has_ssl}}
     Header always set X-Frame-Options "SAMEORIGIN"
     Header always set X-Content-Type-Options "nosniff"
+{{#is_load_balancer}}
     RequestHeader set X-Forwarded-Proto "{{scheme}}"
+{{/is_load_balancer}}
 {{#proxy_timeout}}
     ProxyTimeout {{proxy_timeout}}
 {{/proxy_timeout}}
@@ -122,20 +128,27 @@
     </Location>
 
 {{/verification_key}}
+{{#redirect_locations}}
+    SSLProxyEngine On
+    SSLProxyVerify none
+    SSLProxyCheckPeerName off
+    SSLProxyCheckPeerExpire off
+    <LocationMatch "{{location_match}}">
+        ProxyPreserveHost {{#is_websocket}}On{{/is_websocket}}{{^is_websocket}}Off{{/is_websocket}}
+        RequestHeader set X-Forwarded-Proto "{{scheme}}"
+    </LocationMatch>
+{{/redirect_locations}}
 {{#redirects}}
     RewriteEngine On
-{{#is_proxy}}
-    SSLProxyEngine On
-    <LocationMatch "{{location_match}}">
-        ProxyPreserveHost Off
-    </LocationMatch>
-{{/is_proxy}}
 {{#is_websocket}}
     RewriteCond %{HTTP:Upgrade} =websocket [NC]
     RewriteCond %{REQUEST_URI} !^/\.well-known/(acme-challenge|vito)/
 {{#match_condition}}
     {{{match_condition}}}
 {{/match_condition}}
+{{#exclusions}}
+    RewriteCond %{REQUEST_URI} "!{{{pattern}}}"
+{{/exclusions}}
     RewriteRule "{{match}}" {{ws_to}}$1{{to_query}} "[{{proxy_flags}}]"
 {{/is_websocket}}
 {{#is_proxy}}
@@ -143,6 +156,9 @@
 {{#match_condition}}
     {{{match_condition}}}
 {{/match_condition}}
+{{#exclusions}}
+    RewriteCond %{REQUEST_URI} "!{{{pattern}}}"
+{{/exclusions}}
     RewriteRule "{{match}}" {{to}}$1{{to_query}} "[{{proxy_flags}}]"
     ProxyPassReverse "{{reverse_from}}" "{{reverse_to}}"
 {{/is_proxy}}
@@ -183,7 +199,7 @@
 
     RewriteEngine On
     RewriteCond %{HTTP:Upgrade} =websocket [NC]
-    RewriteRule ^/?(.*) ws://localhost:{{port}}/$1 "[P,L,B=?#%]"
+    RewriteRule ^/?(.*) ws://localhost:{{port}}/$1 "[P,L,B=?]"
 {{/is_reverse_proxy}}
 {{#is_load_balancer}}
     <Proxy "balancer://{{balancer_name}}">
@@ -192,6 +208,17 @@
 {{/lb_servers}}
         ProxySet lbmethod={{lb_method}}
     </Proxy>
+    <Proxy "balancer://{{balancer_name}}-ws">
+{{#lb_servers}}
+        BalancerMember "ws://{{address}}"{{#loadfactor}} loadfactor={{loadfactor}}{{/loadfactor}}{{#backup}} status=+H{{/backup}}
+{{/lb_servers}}
+        ProxySet lbmethod={{lb_method}}
+    </Proxy>
+
+    RewriteEngine On
+    RewriteCond %{HTTP:Upgrade} =websocket [NC]
+    RewriteCond %{REQUEST_URI} !^/\.well-known/(acme-challenge|vito)/
+    RewriteRule ^/?(.*) "balancer://{{balancer_name}}-ws/$1" "[P,L,B=?]"
 
     ProxyPreserveHost On
     ProxyPass /.well-known/acme-challenge/ !
@@ -206,13 +233,13 @@
 
     RewriteEngine On
     RewriteCond %{HTTP:Upgrade} =websocket [NC]
-    RewriteRule ^/?(.*) ws://127.0.0.1:{{octane_port}}/$1 "[P,L,B=?#%]"
+    RewriteRule ^/?(.*) ws://127.0.0.1:{{octane_port}}/$1 "[P,L,B=?]"
     RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
     RewriteCond %{REQUEST_URI} !^/\.well-known/vito/
     RewriteCond %{HTTP:Upgrade} !=websocket [NC]
     RewriteCond %{REQUEST_URI} \.php$ [OR]
     RewriteCond %{DOCUMENT_ROOT}%{REQUEST_URI} !-f
-    RewriteRule ^/?(.*) http://127.0.0.1:{{octane_port}}/$1 "[P,L,B=?#%]"
+    RewriteRule ^/?(.*) http://127.0.0.1:{{octane_port}}/$1 "[P,L,B=?]"
 
     ProxyPassReverse / http://127.0.0.1:{{octane_port}}/
 {{/is_octane}}
@@ -244,6 +271,10 @@
 
 {{/verification_key}}
     RewriteEngine On
+    RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
+    RewriteCond %{REQUEST_URI} !^/\.well-known/vito/
+    RewriteCond %{THE_REQUEST} "^\S+ (/[^?\s]*)"
+    RewriteRule ^ {{redirect_scheme}}://{{redirect_target}}%1 [L,R=301,NE]
     RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
     RewriteCond %{REQUEST_URI} !^/\.well-known/vito/
     RewriteRule ^ {{redirect_scheme}}://{{redirect_target}}%{REQUEST_URI} [L,R=301]

@@ -42,6 +42,8 @@ class CreateRedirect
                 'max:255',
                 'not_regex:/^http(s)?:\/\//',
                 'not_regex:'.Redirect::FROM_FORBIDDEN_PATTERN,
+                'not_regex:'.Redirect::FROM_WHITESPACE_PATTERN,
+                Rule::when((int) ($input['mode'] ?? 0) !== Redirect::MODE_PROXY, 'not_regex:'.Redirect::LOCATION_MODIFIER_PATTERN),
                 Rule::unique('redirects', 'from')->where('site_id', $site->id),
             ],
             'to' => [

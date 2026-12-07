@@ -77,10 +77,35 @@ class GenerateApacheConfig extends AbstractGenerateConfig
     {
         $redirects = parent::buildRedirects($site);
 
-        usort($redirects, fn (array $a, array $b): int => [$this->redirectPriority($a), $this->redirectPriority($a) === 2 ? strlen($b['from']) : 0]
-            <=> [$this->redirectPriority($b), $this->redirectPriority($b) === 2 ? strlen($a['from']) : 0]);
+        usort($redirects, fn (array $a, array $b): int => [$this->redirectPriority($a), $this->redirectPriority($a) === 2 ? 0 : strlen($b['path'])]
+            <=> [$this->redirectPriority($b), $this->redirectPriority($b) === 2 ? 0 : strlen($a['path'])]);
 
-        return $redirects;
+        return array_map(function (array $redirect) use ($redirects): array {
+            $exclusions = str_starts_with($redirect['from'], '^~') ? $this->longerPlainPrefixes($redirect, $redirects) : [];
+
+            if ($exclusions !== []) {
+                $redirect['location_match'] = '^(?!'.implode('|', array_map(fn (array $exclusion): string => $this->quotedArgument(substr($exclusion['pattern'], 1)), $exclusions)).')'.substr($redirect['location_match'], 1);
+            }
+
+            return $redirect + ['exclusions' => $exclusions];
+        }, $redirects);
+    }
+
+    /**
+     * @param  array<string, mixed>  $redirect
+     * @param  array<int, array<string, mixed>>  $redirects
+     * @return list<array{pattern: string}>
+     */
+    private function longerPlainPrefixes(array $redirect, array $redirects): array
+    {
+        $prefix = rtrim($redirect['path'], '/').'/';
+
+        return array_values(array_map(
+            fn (array $other): array => ['pattern' => '^'.preg_quote(rtrim($other['path'], '/'), '#').'(/|$)'],
+            array_filter($redirects, fn (array $other): bool => $other['is_proxy']
+                && $this->redirectPriority($other) === 3
+                && str_starts_with($other['path'], $prefix)),
+        ));
     }
 
     /**
@@ -88,11 +113,12 @@ class GenerateApacheConfig extends AbstractGenerateConfig
      */
     private function redirectPriority(array $redirect): int
     {
-        if ($redirect['match_condition'] !== null) {
-            return 1;
-        }
-
-        return $redirect['is_proxy'] ? 2 : 0;
+        return match (true) {
+            ! $redirect['is_proxy'] || str_starts_with($redirect['from'], '=') => 0,
+            str_starts_with($redirect['from'], '^~') => 1,
+            $redirect['match_condition'] !== null => 2,
+            default => 3,
+        };
     }
 
     protected function buildRedirectEntry(object $redirect, bool $isProxy): array
@@ -100,28 +126,38 @@ class GenerateApacheConfig extends AbstractGenerateConfig
         [$base, $query] = array_pad(explode('?', $redirect->to, 2), 2, null);
         $to = $isProxy ? rtrim($base, '/') : $redirect->to;
 
-        if (preg_match('/^~(\*)?\s+(\S+)$/', $redirect->from, $regex) === 1) {
+        $from = (string) preg_replace('/^(?:\^~|=)\s*/', '', $redirect->from);
+        $exact = str_starts_with($redirect->from, '=');
+
+        if (preg_match('/^~(\*)?\s*(\S+)$/', $from, $regex) === 1) {
             $caseless = $regex[1] === '*';
             $match = '^(.*)$';
             $condition = 'RewriteCond %{REQUEST_URI} "'.$regex[2].'"'.($caseless ? ' [NC]' : '');
             $locationMatch = $this->quotedArgument(($caseless ? '(?i)' : '').$regex[2]);
             $reverseFrom = '/';
         } else {
-            $fromRegex = preg_quote($isProxy ? rtrim($redirect->from, '/') : $redirect->from, '#');
-            $match = $isProxy ? '^'.$fromRegex.'(/.*)?$' : '^'.$fromRegex.'$';
+            $fromRegex = preg_quote($isProxy && ! $exact ? rtrim($from, '/') : $from, '#');
+            $keepsPrefix = $isProxy && in_array(parse_url($base, PHP_URL_PATH), [null, ''], true);
+            $match = match (true) {
+                $isProxy && $exact => $keepsPrefix ? '^('.$fromRegex.')$' : '^'.$fromRegex.'()$',
+                $keepsPrefix => '^('.$fromRegex.'(?:/.*)?)$',
+                $isProxy => '^'.$fromRegex.'(/.*)?$',
+                default => '^'.$fromRegex.'$',
+            };
             $condition = null;
-            $locationMatch = $this->quotedArgument('^'.$fromRegex.'(/.*)?$');
-            $reverseFrom = $this->quotedArgument(rtrim($redirect->from, '/').'/');
+            $locationMatch = $this->quotedArgument($exact ? '^'.$fromRegex.'$' : '^'.$fromRegex.'(/.*)?$');
+            $reverseFrom = $keepsPrefix ? '/' : $this->quotedArgument(rtrim($from, '/').'/');
         }
 
         return [
             'from' => $redirect->from,
+            'path' => $from,
             'match' => $match,
             'match_condition' => $condition,
             'location_match' => $locationMatch,
             'to' => $this->escapeSubstitution($to),
             'to_query' => $isProxy && $query !== null ? '?'.$this->escapeSubstitution($query) : '',
-            'proxy_flags' => $isProxy && $query !== null ? 'P,L,QSA,B=?#%' : 'P,L,B=?#%',
+            'proxy_flags' => $isProxy && $query !== null ? 'P,L,QSA,B=?' : 'P,L,B=?',
             'reverse_from' => $reverseFrom,
             'reverse_to' => rtrim($base, '/').'/',
             'mode' => $redirect->mode,
@@ -262,6 +298,8 @@ class GenerateApacheConfig extends AbstractGenerateConfig
         $vhosts = [];
 
         foreach ($blocks as $block) {
+            $block['redirect_locations'] = array_reverse(array_values(array_filter($block['redirects'] ?? [], fn (array $redirect): bool => $redirect['is_proxy'])));
+
             if ($block['listen_80'] ?? false) {
                 $vhosts[] = ['listen_port' => 80, 'has_ssl' => false, 'scheme' => 'http'] + $block;
             }

@@ -62,7 +62,8 @@ from the target.
 :::info
 In Proxy mode the **From** field is used as an Nginx `location` expression, so you can use a prefix (`/docs`) or a
 regular expression (`~ ^/app(s)?/`, or `~* ` for a case-insensitive match). On Apache the regular expression becomes a
-`RewriteCond` on the request path. The other modes use an exact match.
+`RewriteCond` on the request path, and a prefix only matches whole path segments (`/api` matches `/api/users` but not
+`/apix`). The `= /exact` and `^~ /prefix` modifiers are also supported in Proxy mode. The other modes use an exact match.
 :::
 
 #### WebSocket support

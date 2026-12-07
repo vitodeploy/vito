@@ -10,10 +10,21 @@ class ReloadSitePhpFpm
 {
     public function reloadAfterRelease(Site $site, ?ServerLog $log = null): void
     {
-        if ($site->deploymentScriptFor(true)?->shouldReloadPhpFpm()
-            || ! ($site->server->webserverHandler()?->resolvesReleaseSymlinks() ?? true)) {
+        if ($site->deploymentScriptFor(true)?->shouldReloadPhpFpm() || $this->webserverServesUnresolvedSymlinks($site)) {
             $this->reload($site, $log);
         }
+    }
+
+    public function reloadAfterRestore(Site $site, ?ServerLog $log = null): void
+    {
+        if ($this->webserverServesUnresolvedSymlinks($site)) {
+            $this->reload($site, $log);
+        }
+    }
+
+    private function webserverServesUnresolvedSymlinks(Site $site): bool
+    {
+        return ! ($site->server->webserverHandler()?->resolvesReleaseSymlinks() ?? true);
     }
 
     public function reload(Site $site, ?ServerLog $log = null): void

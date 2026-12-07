@@ -80,6 +80,7 @@ class DeployJob implements ShouldQueue
                 'release',
                 $site->id
             );
+            app(ReloadSitePhpFpm::class)->reloadAfterRestore($site, $this->deployment->log);
             $current->activate();
         }
     }

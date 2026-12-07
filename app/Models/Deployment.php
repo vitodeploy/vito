@@ -8,6 +8,7 @@ use App\Traits\HasExclusiveOwner;
 use Database\Factories\DeploymentFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\DB;
 
 /**
  * @property ?int $environment_deployment_id
@@ -202,8 +203,12 @@ class Deployment extends AbstractModel
 
     public function activate(): void
     {
-        ($this->component ?? $this->site)->deployments()->update(['active' => false]);
-        $this->active = true;
-        $this->save();
+        DB::transaction(function (): void {
+            ($this->component ?? $this->site)->deployments()->whereKeyNot($this->getKey())->update(['active' => false]);
+            $this->active = false;
+            $this->syncOriginalAttribute('active');
+            $this->active = true;
+            $this->save();
+        });
     }
 }
