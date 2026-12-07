@@ -265,6 +265,7 @@ test('modern deployment shared resources are trimmed and must stay inside the si
     'nested and duplicate entries' => ['storage/logs,storage,.env,.env', ['storage', '.env']],
     'root only' => ['.env,/', null],
     'dot slash only' => ['.env,./', null],
+    'invalid entry under a valid one' => ['storage,storage/../outside', null],
     'parent directory' => ['.env,../shared', null],
     'current directory' => ['.env,.', null],
     'absolute path' => ['/etc/passwd', null],
@@ -277,7 +278,7 @@ test('stored shared resources are normalised before they reach the server', func
     expect($site->modernDeploymentSharedResources())->toBe(['.env', 'storage', 'a/b', 'public/uploads']);
 });
 
-test('disable modern deployment refuses stored shared resources that are not inside the site', function () {
+test('disable modern deployment refuses stored shared resources that are not inside the site', function (array $stored) {
     SSH::fake();
 
     $this->site->update([
@@ -286,7 +287,7 @@ test('disable modern deployment refuses stored shared resources that are not ins
         'type_data' => [
             'modern_deployment' => true,
             'modern_deployment_history' => 10,
-            'modern_deployment_shared_resources' => ['.env', 'cache/../storage'],
+            'modern_deployment_shared_resources' => $stored,
         ],
     ]);
 
@@ -301,4 +302,7 @@ test('disable modern deployment refuses stored shared resources that are not ins
 
     expect(SSH::getExecutedCommands())->toBe([]);
     expect($this->site->refresh()->modernDeploymentEnabled())->toBeTrue();
-});
+})->with([
+    'parent directory' => [['.env', 'cache/../storage']],
+    'invalid entry under a valid one' => [['storage', 'storage/../outside']],
+]);

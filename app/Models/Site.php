@@ -434,7 +434,8 @@ class Site extends AbstractModel
 
         return array_values(array_filter(
             $resources,
-            fn (string $resource): bool => ! array_any($resources, fn (string $other): bool => str_starts_with($resource, $other.'/')),
+            fn (string $resource): bool => ! self::isValidSharedResource($resource)
+                || ! array_any($resources, fn (string $other): bool => self::isValidSharedResource($other) && str_starts_with($resource, $other.'/')),
         ));
     }
 
