@@ -881,11 +881,7 @@ class Site extends AbstractModel
 
     public function htpasswdPath(): ?string
     {
-        if (! $this->server->webserver()) {
-            return null;
-        }
-
-        $dir = $this->webserver()->basicAuthDir();
+        $dir = $this->server->webserverHandler()?->basicAuthDir();
 
         return $dir ? $dir.'/site-'.$this->id.'.htpasswd' : null;
     }

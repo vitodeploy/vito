@@ -326,3 +326,13 @@ test('apache server writes htpasswd file', function () {
 
     SSH::assertExecutedContains('/etc/apache2/auth/site-'.$this->site->id.'.htpasswd');
 });
+
+test('site resource exposes basic auth support', function (string $webserver) {
+    $this->server->webserver()->update(['name' => $webserver]);
+    $this->server->refresh();
+    $this->site->refresh();
+
+    $resource = (new SiteResource($this->site))->toArray(request());
+
+    expect($resource['webserver_supports_basic_auth'])->toBeTrue();
+})->with(['nginx', 'caddy', 'apache']);

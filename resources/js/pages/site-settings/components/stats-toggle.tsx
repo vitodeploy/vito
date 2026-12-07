@@ -14,10 +14,11 @@ import {
 import { Button } from '@/components/ui/button';
 import { LoaderCircleIcon } from 'lucide-react';
 import FormSuccessful from '@/components/form-successful';
+import InputError from '@/components/ui/input-error';
 
 export default function StatsToggle({ site, children }: { site: Site; children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const form = useForm();
+  const form = useForm<{ stats?: string }>({});
   const enabled = site.stats_enabled;
 
   const submit = () => {
@@ -46,6 +47,7 @@ export default function StatsToggle({ site, children }: { site: Site; children: 
               Statistics collection will resume for <span className="font-medium">{site.domain}</span> from now on. Previous history is not recovered.
             </p>
           )}
+          <InputError message={form.errors.stats} />
         </div>
         <DialogFooter>
           <DialogClose asChild>

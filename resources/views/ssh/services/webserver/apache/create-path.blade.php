@@ -1,5 +1,3 @@
-export DEBIAN_FRONTEND=noninteractive
+mkdir -p {!! escapeshellarg($path) !!}
 
-mkdir -p {{ $path }}
-
-chmod -R 755 {{ $path }}
+chmod -R 755 {!! escapeshellarg($path) !!}

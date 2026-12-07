@@ -3,6 +3,7 @@
 use App\Enums\DeploymentStatus;
 use App\Facades\SSH;
 use App\Jobs\Site\DeployJob;
+use App\Jobs\Site\RollbackJob;
 use App\Models\Deployment;
 use App\Models\Site;
 use App\SiteTypes\Laravel;
@@ -334,3 +335,44 @@ test('modern deployments without a requested commit keep the branch checkout', f
     SSH::assertExecutedContains("clone -b 'main'");
     SSH::assertNotExecutedContains('git checkout -f');
 })->with([false, true]);
+
+test('modern deployments reload php fpm when the webserver keeps symlinked paths', function (string $webserver, bool $reloads) {
+    SSH::fake();
+    Sanctum::actingAs($this->user, ['read', 'write']);
+    $this->server->webserver()->update(['name' => $webserver]);
+    $this->site->update(['type' => Laravel::id(), 'type_data' => ['modern_deployment' => true]]);
+    $commit = str_repeat('b', 40);
+    Http::fake([
+        'https://api.github.com/repos/organization/repository/commits/'.$commit => Http::response([
+            'sha' => $commit,
+            'commit' => ['message' => 'Release'],
+        ]),
+        'https://api.github.com/repos/organization/repository' => Http::response([]),
+    ]);
+
+    $this->postJson(route('api.projects.servers.sites.deployments.store', [
+        'project' => $this->server->project,
+        'server' => $this->server,
+        'site' => $this->site,
+    ]), ['commit_hash' => $commit])->assertSuccessful();
+
+    $reload = 'sudo systemctl reload '.escapeshellarg($this->site->php()->handler()->unit());
+    $reloads ? SSH::assertExecutedContains($reload) : SSH::assertNotExecutedContains($reload);
+})->with([['apache', true], ['nginx', false], ['caddy', false]]);
+
+test('site rollbacks reload php fpm when the webserver keeps symlinked paths', function () {
+    SSH::fake();
+    $this->server->webserver()->update(['name' => 'apache']);
+    $this->site->update(['type' => Laravel::id(), 'type_data' => ['modern_deployment' => true]]);
+    $deployment = Deployment::factory()->create([
+        'site_id' => $this->site->id,
+        'release' => '20260101000000',
+        'status' => DeploymentStatus::FINISHED,
+    ]);
+
+    dispatch_sync(new RollbackJob($deployment));
+
+    SSH::assertExecutedContains('sudo systemctl reload '.escapeshellarg($this->site->php()->handler()->unit()));
+    SSH::assertExecutedContains("sudo sed -i '/^\\[global\\]/a process_control_timeout = 30s'");
+    expect($deployment->refresh()->active)->toBeTrue();
+});

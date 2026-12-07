@@ -81,12 +81,13 @@ class UpdateLoadBalancerBackends
         $targets = $component->environment->components()->where('type', ComponentType::APP)->where('status', ComponentStatus::READY)
             ->whereHas('capabilities', fn ($query) => $query->where('capability', 'web')->where('status', ComponentStatus::READY))
             ->with('server')->get()->keyBy('id');
+        $weighted = (bool) $component->server->webserverHandler()?->supportsWeightedBackends();
         $seen = [];
         $ports = [];
         foreach ($data['backends'] as $index => &$backend) {
             $backend += ['target_component_id' => null, 'ip' => null, 'weight' => null];
-            if ($component->server->webserver()?->name === 'caddy' && ($backend['backup'] || ($backend['weight'] !== null && (int) $backend['weight'] !== 1))) {
-                throw ValidationException::withMessages(["backends.$index.weight" => 'Caddy supports equal-weight primary backends only.']);
+            if (! $weighted && ($backend['backup'] || ($backend['weight'] !== null && (int) $backend['weight'] !== 1))) {
+                throw ValidationException::withMessages(["backends.$index.weight" => 'This webserver supports equal-weight primary backends only.']);
             }
             if ($input['method'] === LoadBalancerMethod::IP_HASH->value && $backend['backup']) {
                 throw ValidationException::withMessages(["backends.$index.backup" => 'IP hash does not support backup backends.']);
@@ -94,7 +95,7 @@ class UpdateLoadBalancerBackends
             if ($backend['target_component_id'] !== null) {
                 $target = $targets->get($backend['target_component_id']);
                 if (! $target || ! $target->server->isReady() || $target->server->project_id !== $component->server->project_id
-                    || ! in_array($target->server->webserver()?->name, ['nginx', 'caddy'], true)
+                    || ! $target->server->webserverHandler()?->supportsComponents()
                     || $target->server->firewall()?->status !== ServiceStatus::READY) {
                     throw ValidationException::withMessages(["backends.$index.target_component_id" => 'Select a ready web component with a webserver and firewall in this environment.']);
                 }

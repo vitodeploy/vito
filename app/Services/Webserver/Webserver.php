@@ -24,6 +24,8 @@ interface Webserver extends ServiceInterface
 
     public function deleteSite(Site $site): void;
 
+    public function deploySplash(): void;
+
     public function setupSSL(Ssl $ssl): void;
 
     public function removeSSL(Ssl $ssl): void;
@@ -39,4 +41,17 @@ interface Webserver extends ServiceInterface
     public function allowedSslMethods(): ?array;
 
     public function defaultSslMethod(): SslMethod;
+
+    public function resolvesReleaseSymlinks(): bool;
+
+    public function supportsBasicAuth(): bool;
+
+    public function supportsComponents(): bool;
+
+    public function supportsWeightedBackends(): bool;
+
+    public function configTestCommand(): ?string;
+
+    /** @return array{format: string, path: string, glob: string}|null */
+    public function siteAccessLog(string $domain): ?array;
 }

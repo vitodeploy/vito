@@ -4,7 +4,12 @@
 {{#force_ssl_aliases}}
     ServerAlias {{name}}
 {{/force_ssl_aliases}}
-    DocumentRoot {{force_ssl_root}}
+    DocumentRoot {{web_root}}
+
+    Alias /.well-known/acme-challenge/ /var/www/vito-acme/.well-known/acme-challenge/
+    <Directory "/var/www/vito-acme/.well-known/acme-challenge">
+        Require all granted
+    </Directory>
 
 {{#verification_key}}
     Alias "/.well-known/vito/{{verification_key}}" "/var/lib/vito/verify/{{verification_key}}"
@@ -23,6 +28,33 @@
 </VirtualHost>
 {{/has_force_ssl_redirect}}
 
+{{#has_pending_verification}}
+<VirtualHost *:80>
+    ServerName {{pending_server_name}}
+{{#pending_server_aliases}}
+    ServerAlias {{name}}
+{{/pending_server_aliases}}
+
+    Alias /.well-known/acme-challenge/ /var/www/vito-acme/.well-known/acme-challenge/
+    <Directory "/var/www/vito-acme/.well-known/acme-challenge">
+        Require all granted
+    </Directory>
+
+    Alias "/.well-known/vito/{{verification_key}}" "/var/lib/vito/verify/{{verification_key}}"
+    <Directory "/var/lib/vito/verify/{{verification_key}}">
+        Options -Indexes
+        Require all granted
+        ForceType text/plain
+        Header always set Cache-Control "no-store"
+    </Directory>
+
+    RewriteEngine On
+    RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
+    RewriteCond %{REQUEST_URI} !^/\.well-known/vito/
+    RewriteRule ^ - [R=404,L]
+</VirtualHost>
+{{/has_pending_verification}}
+
 {{#vhosts}}
 <VirtualHost *:{{listen_port}}>
     ServerName {{server_name}}
@@ -39,13 +71,20 @@
 {{/has_ssl}}
     Header always set X-Frame-Options "SAMEORIGIN"
     Header always set X-Content-Type-Options "nosniff"
+    RequestHeader set X-Forwarded-Proto "{{scheme}}"
+{{#proxy_timeout}}
+    ProxyTimeout {{proxy_timeout}}
+{{/proxy_timeout}}
+{{#has_limit_request_body}}
+    LimitRequestBody {{limit_request_body}}
+{{/has_limit_request_body}}
 
     ErrorLog ${APACHE_LOG_DIR}/{{primary_domain}}-error.log
     CustomLog ${APACHE_LOG_DIR}/{{primary_domain}}-access.log combined
 
     <Directory {{root}}>
-        Options -Indexes +FollowSymLinks
-        AllowOverride All
+        Options -Indexes +{{symlink_option}}
+        AllowOverride {{allow_override}}
         Require all granted
     </Directory>
 
@@ -58,6 +97,14 @@
     </Location>
 
 {{/basic_auth_enabled}}
+    <LocationMatch "/\.(?!well-known(/|$))">
+        Require all denied
+    </LocationMatch>
+
+    Alias /.well-known/acme-challenge/ /var/www/vito-acme/.well-known/acme-challenge/
+    <Directory "/var/www/vito-acme/.well-known/acme-challenge">
+        Require all granted
+    </Directory>
     <Location "/.well-known/acme-challenge/">
         Require all granted
     </Location>
@@ -75,19 +122,46 @@
     </Location>
 
 {{/verification_key}}
+{{#redirects}}
+    RewriteEngine On
+{{#is_proxy}}
+    SSLProxyEngine On
+    <LocationMatch "^{{from_regex}}(/.*)?$">
+        ProxyPreserveHost Off
+    </LocationMatch>
+{{/is_proxy}}
+{{#is_websocket}}
+    RewriteCond %{HTTP:Upgrade} =websocket [NC]
+    RewriteCond %{REQUEST_URI} !^/\.well-known/(acme-challenge|vito)/
+    RewriteRule ^{{from_regex}}(/.*)?$ {{ws_to}}$1 "[P,L,B=?#%]"
+{{/is_websocket}}
+{{#is_proxy}}
+    RewriteCond %{REQUEST_URI} !^/\.well-known/(acme-challenge|vito)/
+    RewriteRule ^{{from_regex}}(/.*)?$ {{to}}$1 "[P,L,B=?#%]"
+    ProxyPassReverse "{{reverse_from}}" "{{reverse_to}}"
+{{/is_proxy}}
+{{^is_proxy}}
+    RewriteCond %{REQUEST_URI} !^/\.well-known/(acme-challenge|vito)/
+    RewriteRule ^{{from_regex}}$ {{to}} [R={{mode}},L,NE]
+{{/is_proxy}}
+{{/redirects}}
 {{#is_php}}
     DirectoryIndex index.php index.html
 
     <FilesMatch \.php$>
         SetHandler "proxy:{{php_socket}}"
+        CGIPassAuth On
+{{#php_value}}
+        ProxyFCGISetEnvIf "true" PHP_VALUE "@@VITO_PHP_VALUE@@"
+{{/php_value}}
     </FilesMatch>
 
     RewriteEngine On
     RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
     RewriteCond %{REQUEST_URI} !^/\.well-known/vito/
-    RewriteCond %{REQUEST_FILENAME} !-f
-    RewriteCond %{REQUEST_FILENAME} !-d
-    RewriteRule ^ index.php [L]
+    RewriteCond %{DOCUMENT_ROOT}%{REQUEST_URI} !-f
+    RewriteCond %{DOCUMENT_ROOT}%{REQUEST_URI} !-d
+    RewriteRule ^ /index.php [L]
 {{/is_php}}
 {{#is_reverse_proxy}}
     ProxyPreserveHost On
@@ -100,15 +174,18 @@
 
     RewriteEngine On
     RewriteCond %{HTTP:Upgrade} =websocket [NC]
-    RewriteRule ^/?(.*) ws://localhost:{{port}}/$1 [P,L]
+    RewriteRule ^/?(.*) ws://localhost:{{port}}/$1 "[P,L,B=?#%]"
 {{/is_reverse_proxy}}
 {{#is_load_balancer}}
     <Proxy "balancer://{{balancer_name}}">
 {{#lb_servers}}
-        BalancerMember "http://{{address}}"
+        BalancerMember "http://{{address}}"{{#lb_sticky}} route={{route}}{{/lb_sticky}}{{#loadfactor}} loadfactor={{loadfactor}}{{/loadfactor}}{{#backup}} status=+H{{/backup}}
 {{/lb_servers}}
-        ProxySet lbmethod={{lb_method}}
+        ProxySet lbmethod={{lb_method}}{{#lb_sticky}} stickysession=ROUTEID{{/lb_sticky}}
     </Proxy>
+{{#lb_sticky}}
+    Header add Set-Cookie "ROUTEID=.%{BALANCER_WORKER_ROUTE}e; path=/" env=BALANCER_ROUTE_CHANGED
+{{/lb_sticky}}
 
     ProxyPreserveHost On
     ProxyPass /.well-known/acme-challenge/ !
@@ -123,37 +200,31 @@
 
     RewriteEngine On
     RewriteCond %{HTTP:Upgrade} =websocket [NC]
-    RewriteRule ^/?(.*) ws://127.0.0.1:{{octane_port}}/$1 [P,L]
+    RewriteRule ^/?(.*) ws://127.0.0.1:{{octane_port}}/$1 "[P,L,B=?#%]"
     RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
     RewriteCond %{REQUEST_URI} !^/\.well-known/vito/
     RewriteCond %{HTTP:Upgrade} !=websocket [NC]
-    RewriteRule ^/?(.*) http://127.0.0.1:{{octane_port}}/$1 [P,L]
+    RewriteCond %{DOCUMENT_ROOT}%{REQUEST_URI} !-f
+    RewriteRule ^/?(.*) http://127.0.0.1:{{octane_port}}/$1 "[P,L,B=?#%]"
 
     ProxyPassReverse / http://127.0.0.1:{{octane_port}}/
 {{/is_octane}}
-{{#redirects}}
-{{#is_proxy}}
-    ProxyPass "{{from}}" "{{to}}"
-    ProxyPassReverse "{{from}}" "{{to}}"
-{{/is_proxy}}
-{{^is_proxy}}
-    Redirect {{mode}} {{from}} {{to}}
-{{/is_proxy}}
-{{/redirects}}
 </VirtualHost>
 
 {{/vhosts}}
 {{#redirect_vhosts}}
 <VirtualHost *:{{listen_port}}>
     ServerName {{server_name}}
+    DocumentRoot {{web_root}}
 {{#has_ssl}}
     SSLEngine on
     SSLCertificateFile {{ssl_certificate_path}}
     SSLCertificateKeyFile {{ssl_certificate_key_path}}
 {{/has_ssl}}
-    <Location "/.well-known/acme-challenge/">
+    Alias /.well-known/acme-challenge/ /var/www/vito-acme/.well-known/acme-challenge/
+    <Directory "/var/www/vito-acme/.well-known/acme-challenge">
         Require all granted
-    </Location>
+    </Directory>
 
 {{#verification_key}}
     Alias "/.well-known/vito/{{verification_key}}" "/var/lib/vito/verify/{{verification_key}}"

@@ -225,3 +225,46 @@ test('redirect listing rejects a site from another server', function () {
 
     $this->assertDatabaseHas('redirects', ['id' => $redirect->id, 'site_id' => $site->id]);
 });
+
+test('redirects reject values that could inject webserver config', function (string $field, string $value) {
+    SSH::fake();
+    $this->actingAs($this->user);
+
+    $input = array_replace(['from' => '/safe', 'to' => 'https://example.com/new', 'mode' => 301], [$field => $value]);
+    $redirect = Redirect::factory()->create(['site_id' => $this->site->id, 'from' => '/existing', 'mode' => 301]);
+
+    $this->post(route('redirects.store', ['server' => $this->server, 'site' => $this->site]), $input)
+        ->assertSessionHasErrors($field);
+    $this->put(route('redirects.update', ['server' => $this->server, 'site' => $this->site, 'redirect' => $redirect]), $input)
+        ->assertSessionHasErrors($field);
+
+    $this->assertDatabaseMissing('redirects', ['from' => $input['from']]);
+    $this->assertDatabaseHas('redirects', ['id' => $redirect->id, 'from' => '/existing']);
+})->with([
+    'from newline' => ['from', "/x\nInclude /etc/passwd"],
+    'from space' => ['from', '/a b'],
+    'from quote' => ['from', '/a"b'],
+    'from brace' => ['from', '/a{b'],
+    'from semicolon' => ['from', '/a;b'],
+    'to quote' => ['to', 'https://example.com/a"b'],
+    'to brace' => ['to', 'https://example.com/{a}'],
+]);
+
+test('legacy redirects can still be edited without changing their path', function () {
+    SSH::fake();
+    $this->actingAs($this->user);
+    $redirect = Redirect::factory()->create([
+        'site_id' => $this->site->id,
+        'from' => '/legacy?page',
+        'to' => "https://example.com/it's",
+        'mode' => 301,
+    ]);
+
+    $this->put(route('redirects.update', [
+        'server' => $this->server,
+        'site' => $this->site,
+        'redirect' => $redirect,
+    ]), ['from' => '/legacy?page', 'to' => "https://example.com/it's", 'mode' => 302])->assertSessionDoesntHaveErrors();
+
+    $this->assertDatabaseHas('redirects', ['id' => $redirect->id, 'mode' => 302]);
+});

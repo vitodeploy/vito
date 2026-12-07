@@ -78,8 +78,10 @@ test('apache deploy splash runs expected commands and writes default vhost', fun
     SSH::assertExecutedContains('sudo a2dissite 000-default default-ssl');
     SSH::assertExecutedContains('sudo mkdir -p /var/www/vito-splash');
     SSH::assertExecutedContains("> '/var/www/vito-splash/index.html'");
-    SSH::assertExecutedContains("> '/etc/apache2/sites-available/000-vito-default.conf'");
-    SSH::assertExecutedContains('sudo a2ensite 000-vito-default.conf');
+    SSH::assertExecutedContains("> '/etc/apache2/conf-available/vito-default.conf'");
+    SSH::assertExecutedContains('sudo a2enconf vito-default');
+    expect(SSH::getUploadedContent())->toContain('Alias /.well-known/vito/ /var/lib/vito/verify/');
+    expect(SSH::getUploadedContent())->toContain('Alias /.well-known/acme-challenge/ /var/www/vito-acme/.well-known/acme-challenge/');
 
     SSH::assertNotExecutedContains(
         'service apache2 reload',

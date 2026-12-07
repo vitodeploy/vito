@@ -41,11 +41,13 @@ class UpdateRedirect
                 'string',
                 'max:255',
                 'not_regex:/^http(s)?:\/\//',
+                Rule::when(($input['from'] ?? null) !== $redirect->from, 'regex:'.Redirect::FROM_PATTERN),
                 Rule::unique('redirects', 'from')->where('site_id', $site->id)->ignore($redirect->id),
             ],
             'to' => [
                 'required',
                 'url:http,https',
+                Rule::when(($input['to'] ?? null) !== $redirect->to, 'not_regex:'.Redirect::TO_FORBIDDEN_PATTERN),
             ],
             'mode' => [
                 'required',

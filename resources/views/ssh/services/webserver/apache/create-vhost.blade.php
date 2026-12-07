@@ -3,6 +3,7 @@ if ! sudo a2ensite {!! escapeshellarg($domain.'.conf') !!} > /dev/null; then
 fi
 
 if ! sudo apachectl configtest; then
+    sudo a2dissite {!! escapeshellarg($domain.'.conf') !!} > /dev/null 2>&1 || true
     echo 'VITO_SSH_ERROR' && exit 1
 fi
 

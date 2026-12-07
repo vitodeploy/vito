@@ -7,11 +7,9 @@ use App\Actions\Webserver\AbstractGenerateConfig;
 use App\Actions\Webserver\GenerateApacheConfig;
 use App\DTOs\ServiceLog;
 use App\Exceptions\SSHError;
-use App\Exceptions\SSLCreationException;
 use App\Models\Site;
-use App\Models\Ssl;
 use App\Services\HasLogs;
-use Throwable;
+use Illuminate\Support\Str;
 
 class Apache extends AbstractWebserver implements HasLogs
 {
@@ -119,19 +117,19 @@ class Apache extends AbstractWebserver implements HasLogs
             $vhost = $this->generateVhost($site);
         }
 
-        $this->service->server->ssh()->write(
-            '/etc/apache2/sites-available/'.$site->domain.'.conf',
-            $vhost,
-            'root'
-        );
+        $path = '/etc/apache2/sites-available/'.$site->domain.'.conf';
+        $suffix = Str::lower(Str::random(12));
+        $staged = $path.'.vito-staged-'.$suffix;
+        $ssh = $this->service->server->ssh();
 
-        if ($restart) {
-            $this->service->server->systemd()->restart($this->unit());
-
-            return;
-        }
-
-        $this->service->server->systemd()->reload($this->unit());
+        $ssh->write($staged, $vhost, 'root');
+        $ssh->exec(view('ssh.services.webserver.apache.update-vhost', [
+            'path' => $path,
+            'staged' => $staged,
+            'backup' => $path.'.vito-backup-'.$suffix,
+            'domain' => $site->domain,
+            'restart' => $restart,
+        ]), 'update-vhost', $site->id);
     }
 
     /**
@@ -144,84 +142,6 @@ class Apache extends AbstractWebserver implements HasLogs
                 'domain' => $site->domain,
             ]),
         );
-    }
-
-    /**
-     * @throws SSHError
-     */
-    public function deleteSite(Site $site): void
-    {
-        if (($htpasswdPath = $site->htpasswdPath()) !== null) {
-            $this->service->server->ssh()->exec(
-                view('ssh.services.webserver.shared.remove-basic-auth-file', [
-                    'path' => $htpasswdPath,
-                ]),
-                'remove-basic-auth-file',
-                $site->id
-            );
-        }
-        $this->service->server->ssh()->exec(
-            view('ssh.services.webserver.apache.delete-site', [
-                'domain' => $site->domain,
-                'path' => $site->basePath(),
-            ]),
-            'delete-vhost',
-            $site->id
-        );
-        $this->service->reload();
-    }
-
-    /**
-     * @throws SSHError
-     */
-    public function setupSSL(Ssl $ssl): void
-    {
-        $domains = '';
-        foreach ($ssl->getDomains() as $domain) {
-            $domains .= ' -d '.$domain;
-        }
-        $command = view('ssh.services.webserver.apache.create-letsencrypt-ssl', [
-            'email' => $ssl->email,
-            'name' => $ssl->id,
-            'domains' => $domains,
-            'webroot' => $ssl->site->getWebDirectoryPath(),
-        ]);
-        if ($ssl->type == 'custom') {
-            $ssl->certificate_path = '/etc/ssl/'.$ssl->id.'/cert.pem';
-            $ssl->pk_path = '/etc/ssl/'.$ssl->id.'/privkey.pem';
-            $ssl->save();
-            $command = view('ssh.services.webserver.apache.create-custom-ssl', [
-                'path' => dirname($ssl->certificate_path),
-                'certificate' => $ssl->certificate,
-                'pk' => $ssl->pk,
-                'certificatePath' => $ssl->certificate_path,
-                'pkPath' => $ssl->pk_path,
-            ]);
-        }
-        $result = $this->service->server->ssh()->setLog($ssl->log)->exec(
-            $command,
-            'create-ssl',
-            $ssl->site_id
-        );
-        if (! $ssl->validateSetup($result)) {
-            throw new SSLCreationException;
-        }
-    }
-
-    /**
-     * @throws Throwable
-     */
-    public function removeSSL(Ssl $ssl): void
-    {
-        if ($ssl->certificate_path) {
-            $this->service->server->ssh()->exec(
-                'sudo rm -rf '.dirname($ssl->certificate_path),
-                'remove-ssl',
-                $ssl->site_id
-            );
-        }
-
-        $this->updateVHost($ssl->site);
     }
 
     /**
@@ -248,24 +168,20 @@ class Apache extends AbstractWebserver implements HasLogs
         );
 
         $ssh->write(
-            '/etc/apache2/sites-available/000-vito-default.conf',
+            '/etc/apache2/conf-available/vito-default.conf',
             view('ssh.services.webserver.apache.default-vhost'),
             'root'
         );
 
         $ssh->exec(
-            'sudo a2ensite 000-vito-default.conf',
+            'sudo a2enconf vito-default',
             'enable-default-vhost'
         );
     }
 
-    public function version(): string
+    public function versionCommand(): ?string
     {
-        $version = $this->service->server->ssh()->exec(
-            'apachectl -v 2>&1 | grep -oE \'Apache/[0-9]+\.[0-9]+\.[0-9]+\' | cut -d/ -f2'
-        );
-
-        return trim($version);
+        return 'apachectl -v 2>&1 | grep -oE \'Apache/[0-9]+\.[0-9]+\.[0-9]+\' | cut -d/ -f2';
     }
 
     public function logs(): array
@@ -295,5 +211,19 @@ class Apache extends AbstractWebserver implements HasLogs
         }
 
         return $logs;
+    }
+
+    public function supportsBasicAuth(): bool
+    {
+        return true;
+    }
+
+    public function siteAccessLog(string $domain): ?array
+    {
+        return [
+            'format' => 'COMBINED',
+            'path' => "/var/log/apache2/{$domain}-access.log",
+            'glob' => "/var/log/apache2/{$domain}-access.log*",
+        ];
     }
 }

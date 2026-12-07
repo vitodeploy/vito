@@ -59,6 +59,11 @@ abstract class AbstractGenerateConfig
 
     abstract protected function buildPhpSocket(Site $site): string;
 
+    public function phpSocketAddress(string $path): string
+    {
+        return 'unix:'.$path;
+    }
+
     /**
      * @return array<string, mixed>
      */

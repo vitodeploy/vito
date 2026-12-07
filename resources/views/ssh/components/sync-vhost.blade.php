@@ -28,10 +28,8 @@ sudo rm -f "$enabled" "$available"
 sudo mv "$available.pending" "$available"
 sudo ln -sfn "$available" "$enabled"
 @endif
-@if($name === 'nginx')
-sudo nginx -t
-@else
-sudo caddy validate --config /etc/caddy/Caddyfile
+@if($testCommand)
+{!! $testCommand !!}
 @endif
 sudo service {{ $name }} reload
 sudo rm -f "$available.previous"

@@ -29,10 +29,15 @@ class GenerateApacheConfig extends AbstractGenerateConfig
     protected function buildPhpSocket(Site $site): string
     {
         if ($site->isIsolated()) {
-            return "unix:/run/php/php{$site->php_version}-fpm-{$site->user}.sock|fcgi://localhost";
+            return $this->phpSocketAddress("/run/php/php{$site->php_version}-fpm-{$site->user}.sock");
         }
 
-        return "unix:/var/run/php/php{$site->php_version}-fpm.sock|fcgi://localhost";
+        return $this->phpSocketAddress("/var/run/php/php{$site->php_version}-fpm.sock");
+    }
+
+    public function phpSocketAddress(string $path): string
+    {
+        return 'unix:'.$path.'|fcgi://localhost';
     }
 
     protected function buildLoadBalancerData(Site $site): array
@@ -43,6 +48,7 @@ class GenerateApacheConfig extends AbstractGenerateConfig
         $data = [
             'balancer_name' => $balancerName,
             'lb_method' => 'byrequests',
+            'lb_sticky' => false,
             'lb_servers' => [],
         ];
 
@@ -53,8 +59,14 @@ class GenerateApacheConfig extends AbstractGenerateConfig
                 default => 'byrequests',
             };
 
+            $data['lb_sticky'] = $method === LoadBalancerMethod::IP_HASH->value;
+            $maxWeight = (int) $site->loadBalancerServers->max('weight');
+            $scale = $maxWeight > 100 ? 100 / $maxWeight : 1;
             $data['lb_servers'] = $site->loadBalancerServers->map(fn ($s) => [
                 'address' => $s->ip.':'.$s->port,
+                'route' => 'node'.$s->id,
+                'loadfactor' => $s->weight ? max(1, (int) round($s->weight * $scale)) : null,
+                'backup' => (bool) $s->backup,
             ])->all();
         }
 
@@ -63,12 +75,31 @@ class GenerateApacheConfig extends AbstractGenerateConfig
 
     protected function buildRedirectEntry(object $redirect, bool $isProxy): array
     {
+        $to = $isProxy ? rtrim($redirect->to, '/') : $redirect->to;
+
         return [
             'from' => $redirect->from,
-            'to' => $redirect->to,
+            'from_regex' => preg_quote($isProxy ? rtrim($redirect->from, '/') : $redirect->from, '#'),
+            'to' => $this->escapeSubstitution($to),
+            'reverse_from' => rtrim($redirect->from, '/').'/',
+            'reverse_to' => rtrim($redirect->to, '/').'/',
             'mode' => $redirect->mode,
             'is_proxy' => $isProxy,
+            'is_websocket' => $isProxy && (bool) $redirect->websocket,
+            'ws_to' => $this->escapeSubstitution((string) preg_replace('#^http#', 'ws', $to)),
         ];
+    }
+
+    private function limitRequestBody(int $megabytes): string
+    {
+        $bytes = $megabytes * 1048576;
+
+        return (string) ($bytes > 2147483647 ? 0 : $bytes);
+    }
+
+    private function escapeSubstitution(string $value): string
+    {
+        return addcslashes($value, '\\$%');
     }
 
     protected function transformDomains(array $domains, bool $httpOnly): array
@@ -84,7 +115,15 @@ class GenerateApacheConfig extends AbstractGenerateConfig
         $block['server_aliases'] = array_map(fn (string $name) => ['name' => $name], array_slice($names, 1));
         $block['balancer_name'] = $data['balancer_name'];
         $block['lb_method'] = $data['lb_method'];
+        $block['lb_sticky'] = $data['lb_sticky'];
         $block['lb_servers'] = $data['lb_servers'];
+        $block['proxy_timeout'] = $data['php_max_execution_time'] !== null && (int) $data['php_max_execution_time'] > 300
+            ? (int) $data['php_max_execution_time']
+            : false;
+        $block['has_limit_request_body'] = $data['php_max_upload_size'] !== null;
+        $block['limit_request_body'] = $data['php_max_upload_size'] !== null
+            ? $this->limitRequestBody((int) $data['php_max_upload_size'])
+            : '';
 
         return $block;
     }
@@ -109,7 +148,14 @@ class GenerateApacheConfig extends AbstractGenerateConfig
     {
         $this->forceSSLDomains = [];
 
-        return parent::buildData($site);
+        $data = parent::buildData($site);
+        $data['php_value_string'] = str_replace("\n", '\n', $data['php_value_string']);
+
+        $pendingNames = array_column($data['pending_verification_domains'], 'name');
+        $data['pending_server_name'] = $pendingNames[0] ?? '';
+        $data['pending_server_aliases'] = array_map(fn (string $name) => ['name' => $name], array_slice($pendingNames, 1));
+
+        return $data;
     }
 
     protected function finalizeData(array $data, Site $site): array
@@ -132,7 +178,9 @@ class GenerateApacheConfig extends AbstractGenerateConfig
         $data['has_force_ssl_redirect'] = ! empty($this->forceSSLDomains);
         $data['force_ssl_server_name'] = $this->forceSSLDomains[0] ?? '';
         $data['force_ssl_aliases'] = array_map(fn (string $name) => ['name' => $name], array_slice($this->forceSSLDomains, 1));
-        $data['force_ssl_root'] = $site->getWebDirectoryPath();
+        $data['web_root'] = $site->getWebDirectoryPath();
+        $data['allow_override'] = $site->isIsolated() ? 'None' : 'All';
+        $data['symlink_option'] = $site->isIsolated() ? 'SymLinksIfOwnerMatch' : 'FollowSymLinks';
 
         return $data;
     }
@@ -170,11 +218,11 @@ class GenerateApacheConfig extends AbstractGenerateConfig
 
         foreach ($blocks as $block) {
             if ($block['listen_80'] ?? false) {
-                $vhosts[] = ['listen_port' => 80, 'has_ssl' => false] + $block;
+                $vhosts[] = ['listen_port' => 80, 'has_ssl' => false, 'scheme' => 'http'] + $block;
             }
 
             if ($block['listen_443'] ?? false) {
-                $vhosts[] = ['listen_port' => 443, 'has_ssl' => true] + $block;
+                $vhosts[] = ['listen_port' => 443, 'has_ssl' => true, 'scheme' => 'https'] + $block;
             }
         }
 

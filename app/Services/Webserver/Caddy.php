@@ -9,11 +9,10 @@ use App\DTOs\ServiceLog;
 use App\Enums\ComponentType;
 use App\Enums\SslMethod;
 use App\Exceptions\SSHError;
-use App\Exceptions\SSLCreationException;
 use App\Models\Site;
 use App\Models\Ssl;
 use App\Services\HasLogs;
-use Throwable;
+use Illuminate\Contracts\View\View;
 
 class Caddy extends AbstractWebserver implements HasLogs
 {
@@ -48,11 +47,6 @@ class Caddy extends AbstractWebserver implements HasLogs
     public function unit(): string
     {
         return 'caddy';
-    }
-
-    public function basicAuthDir(): ?string
-    {
-        return null;
     }
 
     /**
@@ -186,65 +180,6 @@ class Caddy extends AbstractWebserver implements HasLogs
     /**
      * @throws SSHError
      */
-    public function deleteSite(Site $site): void
-    {
-        $this->service->server->ssh()->exec(
-            view('ssh.services.webserver.caddy.delete-site', [
-                'domain' => $site->domain,
-                'path' => $site->basePath(),
-            ]),
-            'delete-vhost',
-            $site->id
-        );
-        $this->service->reload();
-    }
-
-    /**
-     * @throws SSHError
-     */
-    public function setupSSL(Ssl $ssl): void
-    {
-        if ($ssl->type == 'custom') {
-            $ssl->certificate_path = '/etc/ssl/'.$ssl->id.'/cert.pem';
-            $ssl->pk_path = '/etc/ssl/'.$ssl->id.'/privkey.pem';
-            $ssl->save();
-            $command = view('ssh.services.webserver.caddy.create-custom-ssl', [
-                'path' => dirname($ssl->certificate_path),
-                'certificate' => $ssl->certificate,
-                'pk' => $ssl->pk,
-                'certificatePath' => $ssl->certificate_path,
-                'pkPath' => $ssl->pk_path,
-            ]);
-            $result = $this->service->server->ssh()->setLog($ssl->log)->exec(
-                $command,
-                'create-ssl',
-                $ssl->site_id
-            );
-            if (! $ssl->validateSetup($result)) {
-                throw new SSLCreationException;
-            }
-        }
-    }
-
-    /**
-     * @throws Throwable
-     */
-    public function removeSSL(Ssl $ssl): void
-    {
-        if ($ssl->certificate_path) {
-            $this->service->server->ssh()->exec(
-                'sudo rm -rf '.dirname($ssl->certificate_path),
-                'remove-ssl',
-                $ssl->site_id
-            );
-        }
-
-        $this->updateVHost($ssl->site);
-    }
-
-    /**
-     * @throws SSHError
-     */
     public function deploySplash(): void
     {
         $ssh = $this->service->server->ssh();
@@ -299,5 +234,39 @@ class Caddy extends AbstractWebserver implements HasLogs
         }
 
         return $logs;
+    }
+
+    public function resolvesReleaseSymlinks(): bool
+    {
+        return true;
+    }
+
+    public function supportsBasicAuth(): bool
+    {
+        return true;
+    }
+
+    public function supportsComponents(): bool
+    {
+        return true;
+    }
+
+    public function configTestCommand(): ?string
+    {
+        return 'sudo caddy validate --config /etc/caddy/Caddyfile';
+    }
+
+    public function siteAccessLog(string $domain): ?array
+    {
+        return [
+            'format' => 'CADDY',
+            'path' => "/var/log/caddy/{$domain}-access.log",
+            'glob' => "/var/log/caddy/{$domain}-access*.log*",
+        ];
+    }
+
+    protected function letsEncryptCommand(Ssl $ssl): ?View
+    {
+        return null;
     }
 }

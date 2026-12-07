@@ -2,6 +2,7 @@
 
 namespace App\Jobs\Site;
 
+use App\Actions\Site\ReloadPhpAfterRelease;
 use App\DTOs\SocketEventDTO;
 use App\Enums\DeploymentStatus;
 use App\Events\SocketEvent;
@@ -41,6 +42,7 @@ class RollbackJob implements ShouldQueue
                 'release',
                 $site->id
             );
+            app(ReloadPhpAfterRelease::class)->handle($site, $this->deployment->log);
             $this->deployment->activate();
             $this->deployment->status = DeploymentStatus::FINISHED;
             $this->deployment->save();
@@ -68,6 +70,7 @@ class RollbackJob implements ShouldQueue
                 $site->id
             );
             $this->current->activate();
+            app(ReloadPhpAfterRelease::class)->handle($site, $this->deployment->log);
         }
     }
 

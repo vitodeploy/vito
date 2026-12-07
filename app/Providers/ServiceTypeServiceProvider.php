@@ -48,7 +48,7 @@ class ServiceTypeServiceProvider extends ServiceProvider
             ->type(Nginx::type())
             ->label('Nginx')
             ->handler(Nginx::class)
-            ->data(['creates_site_ssls' => true])
+            ->data(['creates_site_ssls' => true, 'default' => true])
             ->configPaths([
                 [
                     'name' => 'nginx.conf',

@@ -49,6 +49,10 @@ properties:
     type: boolean
     description: 'Whether the webserver provisions SSL certificates for the site.'
     example: true
+  webserver_supports_basic_auth:
+    type: boolean
+    description: 'Whether the webserver supports HTTP basic auth for the site.'
+    example: true
   path:
     type: string
     example: '/var/www/example.com'

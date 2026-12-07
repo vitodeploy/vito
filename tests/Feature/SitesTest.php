@@ -732,7 +732,7 @@ test('site deletion continues when deploy key cleanup fails without logging cred
         ->assertSessionMissing('success');
 
     $this->assertDatabaseMissing('sites', ['id' => $this->site->id]);
-    SSH::assertExecutedContains('rm -rf '.$this->site->path);
+    SSH::assertExecutedContains('rm -rf '.escapeshellarg($this->site->path));
     Log::shouldHaveReceived('warning')->once()->with('Site deploy key cleanup failed; continuing site deletion.', [
         'site_id' => $this->site->id,
         'source_control_id' => $this->site->source_control_id,

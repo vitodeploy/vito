@@ -94,6 +94,10 @@ class UpdateBasicAuth
             'users.*.password' => ['nullable', 'string', 'max:255'],
         ])->validate();
 
+        if ($input['enabled'] === true && ! $site->server->webserverHandler()?->supportsBasicAuth()) {
+            throw ValidationException::withMessages(['enabled' => 'Basic auth is not supported by this webserver.']);
+        }
+
         $existing = collect($site->type_data['basic_auth']['users'] ?? [])->keyBy('username');
         $errors = [];
         foreach ($input['users'] as $index => $u) {

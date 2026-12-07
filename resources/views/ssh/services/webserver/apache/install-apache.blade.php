@@ -1,9 +1,9 @@
 export DEBIAN_FRONTEND=noninteractive
 
-sudo apt-get install apache2 -y
+sudo DEBIAN_FRONTEND=noninteractive apt-get install apache2 -y
 
 # install certbot
-sudo apt-get install certbot python3-certbot-apache -y
+sudo DEBIAN_FRONTEND=noninteractive apt-get install certbot python3-certbot-apache -y
 
 # run PHP through PHP-FPM, not mod_php
 sudo a2dismod mpm_prefork 2>/dev/null || true
@@ -28,6 +28,8 @@ PrivateTmp=false
 ProtectHome=false
 EOF
 sudo systemctl daemon-reload
+
+sudo mkdir -p /var/www/vito-acme/.well-known/acme-challenge
 
 sudo mkdir -p /etc/apache2/sites-available
 sudo mkdir -p /etc/apache2/sites-enabled

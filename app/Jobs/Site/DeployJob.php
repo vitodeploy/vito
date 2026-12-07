@@ -3,6 +3,7 @@
 namespace App\Jobs\Site;
 
 use App\Actions\Site\BroadcastSiteUpdate;
+use App\Actions\Site\ReloadPhpAfterRelease;
 use App\Actions\Worker\RestartSiteWorkers;
 use App\DTOs\SocketEventDTO;
 use App\Enums\DeploymentStatus;
@@ -79,6 +80,7 @@ class DeployJob implements ShouldQueue
                 $site->id
             );
             $current->activate();
+            app(ReloadPhpAfterRelease::class)->handle($site, $this->deployment->log);
         }
     }
 
@@ -160,6 +162,7 @@ class DeployJob implements ShouldQueue
             'release',
             $site->id
         );
+        app(ReloadPhpAfterRelease::class)->handle($site, $log);
 
         if ($site->deploymentScriptFor(true)?->shouldRestartWorkers()) {
             app(RestartSiteWorkers::class)->restart($site, $log);

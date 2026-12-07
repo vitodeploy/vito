@@ -49,15 +49,19 @@
     try_files {path} {path}/ /index.php?{query}
     {{#is_backend}}
     php_fastcgi {{php_socket}} {
+        resolve_root_symlink
         trusted_proxies{{#trusted_proxies}} {{ip}}{{/trusted_proxies}}
         env HTTPS {{backend_https}}
         env REMOTE_ADDR {http.request.header.X-Real-IP}
     }
     {{/is_backend}}
     {{^is_backend}}
-    php_fastcgi {{php_socket}}{{#php_value}} {
+    php_fastcgi {{php_socket}} {
+        resolve_root_symlink
+{{#php_value}}
         env PHP_VALUE "@@VITO_PHP_VALUE@@"
-    }{{/php_value}}
+{{/php_value}}
+    }
     {{/is_backend}}
     file_server
     {{/is_php}}
