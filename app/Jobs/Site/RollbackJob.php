@@ -2,6 +2,7 @@
 
 namespace App\Jobs\Site;
 
+use App\Actions\Site\ReloadSitePhpFpm;
 use App\DTOs\SocketEventDTO;
 use App\Enums\DeploymentStatus;
 use App\Events\SocketEvent;
@@ -41,6 +42,9 @@ class RollbackJob implements ShouldQueue
                 'release',
                 $site->id
             );
+            if ($site->deploymentScriptFor(true)?->shouldReloadPhpFpm()) {
+                app(ReloadSitePhpFpm::class)->reload($site);
+            }
             $this->deployment->activate();
             $this->deployment->status = DeploymentStatus::FINISHED;
             $this->deployment->save();

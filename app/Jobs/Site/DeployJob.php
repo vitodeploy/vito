@@ -3,6 +3,7 @@
 namespace App\Jobs\Site;
 
 use App\Actions\Site\BroadcastSiteUpdate;
+use App\Actions\Site\ReloadSitePhpFpm;
 use App\Actions\Worker\RestartSiteWorkers;
 use App\DTOs\SocketEventDTO;
 use App\Enums\DeploymentStatus;
@@ -163,6 +164,10 @@ class DeployJob implements ShouldQueue
             'release',
             $site->id
         );
+
+        if ($site->deploymentScriptFor(true)?->shouldReloadPhpFpm()) {
+            app(ReloadSitePhpFpm::class)->reload($site, $log);
+        }
 
         if ($site->deploymentScriptFor(true)?->shouldRestartWorkers()) {
             app(RestartSiteWorkers::class)->restart($site, $log);

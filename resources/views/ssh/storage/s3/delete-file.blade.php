@@ -22,12 +22,12 @@ if ! command_exists aws; then
     exit 1
 fi
 
-export AWS_ACCESS_KEY_ID={{ $key }}
-export AWS_SECRET_ACCESS_KEY={{ $secret }}
-export AWS_DEFAULT_REGION={{ $region }}
-export AWS_ENDPOINT_URL={{ $endpoint }}
+export AWS_ACCESS_KEY_ID={!! escapeshellarg($key) !!}
+export AWS_SECRET_ACCESS_KEY={!! escapeshellarg($secret) !!}
+export AWS_DEFAULT_REGION={!! escapeshellarg($region) !!}
+export AWS_ENDPOINT_URL={!! escapeshellarg($endpoint) !!}
 
-if aws s3 rm s3://{{ $bucket }}/{{ $src }}; then
+if aws s3 rm {!! escapeshellarg('s3://'.$bucket.'/'.$src) !!}; then
     echo "Delete successful"
 else
     echo "VITO_SSH_ERROR" && exit 1

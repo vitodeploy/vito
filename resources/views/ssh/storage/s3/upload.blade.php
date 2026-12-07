@@ -24,12 +24,12 @@ fi
 
 export AWS_REQUEST_CHECKSUM_CALCULATION=when_required
 export AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
-export AWS_ACCESS_KEY_ID={{ $key }}
-export AWS_SECRET_ACCESS_KEY={{ $secret }}
-export AWS_DEFAULT_REGION={{ $region }}
-export AWS_ENDPOINT_URL={{ $endpoint }}
+export AWS_ACCESS_KEY_ID={!! escapeshellarg($key) !!}
+export AWS_SECRET_ACCESS_KEY={!! escapeshellarg($secret) !!}
+export AWS_DEFAULT_REGION={!! escapeshellarg($region) !!}
+export AWS_ENDPOINT_URL={!! escapeshellarg($endpoint) !!}
 
-aws s3 cp --no-progress "{{ $src }}" "s3://{{ $bucket }}/{{ $dest }}" &
+aws s3 cp --no-progress {!! escapeshellarg($src) !!} {!! escapeshellarg('s3://'.$bucket.'/'.$dest) !!} &
 upload_pid=$!
 
 elapsed=0

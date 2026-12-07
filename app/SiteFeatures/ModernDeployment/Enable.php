@@ -99,12 +99,22 @@ class Enable extends Action
     {
         return [
             'shared_resources' => [
+                'bail',
                 'string',
                 'nullable',
                 function (string $attribute, mixed $value, Closure $fail): void {
-                    foreach (Site::parseSharedResources(is_string($value) ? $value : null) as $resource) {
+                    $resources = Site::normaliseSharedResources(is_string($value) ? $value : null);
+
+                    foreach ($resources as $resource) {
                         if (! Site::isValidSharedResource($resource)) {
                             $fail("The shared resource \"{$resource}\" must be a relative path inside the site.");
+
+                            continue;
+                        }
+
+                        $parent = Site::parentSharedResource($resource, $resources);
+                        if ($parent !== null) {
+                            $fail("The shared resource \"{$resource}\" is inside \"{$parent}\". Shared resources cannot be nested inside each other.");
                         }
                     }
                 },

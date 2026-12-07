@@ -21,6 +21,7 @@ class DeploymentScriptResource extends JsonResource
             'content' => $this->content,
             'configs' => [
                 'restart_workers' => $this->shouldRestartWorkers(),
+                'reload_php_fpm' => $this->shouldReloadPhpFpm(),
             ],
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,

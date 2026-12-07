@@ -378,6 +378,7 @@ class Site extends AbstractModel
                     'content' => '',
                     'configs' => [
                         'restart_workers' => $this->deploymentScript?->shouldRestartWorkers() ?? false,
+                        'reload_php_fpm' => $this->deploymentScript?->shouldReloadPhpFpm() ?? true,
                     ],
                 ]);
                 $created = true;
@@ -427,16 +428,36 @@ class Site extends AbstractModel
      */
     public static function parseSharedResources(?string $input): array
     {
-        $resources = array_values(array_unique(array_filter(
-            array_map(self::normaliseSharedResource(...), explode(',', (string) $input)),
-            fn (string $resource): bool => $resource !== '',
-        )));
+        $resources = self::normaliseSharedResources($input);
 
         return array_values(array_filter(
             $resources,
             fn (string $resource): bool => ! self::isValidSharedResource($resource)
-                || ! array_any($resources, fn (string $other): bool => self::isValidSharedResource($other) && str_starts_with($resource, $other.'/')),
+                || self::parentSharedResource($resource, $resources) === null,
         ));
+    }
+
+    /**
+     * Trimmed, normalised and unique entries, nested ones included.
+     *
+     * @return list<string>
+     */
+    public static function normaliseSharedResources(?string $input): array
+    {
+        return array_values(array_unique(array_filter(
+            array_map(self::normaliseSharedResource(...), explode(',', (string) $input)),
+            fn (string $resource): bool => $resource !== '',
+        )));
+    }
+
+    /**
+     * The valid entry of $resources that $resource is nested inside, if any.
+     *
+     * @param  list<string>  $resources
+     */
+    public static function parentSharedResource(string $resource, array $resources): ?string
+    {
+        return array_find($resources, fn (string $other): bool => self::isValidSharedResource($other) && str_starts_with($resource, $other.'/'));
     }
 
     private static function normaliseSharedResource(string $resource): string
@@ -454,7 +475,8 @@ class Site extends AbstractModel
 
     public static function isValidSharedResource(string $resource): bool
     {
-        return preg_match('#\A[a-zA-Z0-9._\-/]+\z#', $resource) === 1
+        return $resource !== ''
+            && preg_match('#\p{Cc}#u', $resource) !== 1
             && ! str_starts_with($resource, '/')
             && preg_match('#(\A|/)\.{1,2}(/|\z)#', $resource) !== 1;
     }

@@ -44,6 +44,10 @@ class Deploy
 
         $site->type()->assertReadyToDeploy();
 
+        if ($modern && $site->modernDeploymentEnabled()) {
+            $site->modernDeploymentSharedResources();
+        }
+
         if ($site->sourceControl) {
             try {
                 $site->sourceControl->getRepo($site->repository);
