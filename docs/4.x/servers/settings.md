@@ -5,6 +5,11 @@
 Here you can manage your server settings such as updating the server, restarting the server, and deleting the server and
 more.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-settings.dark.webp" />
+  <img src="../images/servers/server-settings.light.webp" alt="Server settings" width="1024" height="1209" loading="lazy" />
+</picture>
+
 ## Server Details
 
 A more detailed information about your server is visible and modifiable here.

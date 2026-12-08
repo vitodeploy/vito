@@ -6,6 +6,11 @@ The Overview page is the landing page for a server. It gives you a quick health 
 any alerts that need attention, basic monitoring stats, recent activity, and the common server
 actions.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-overview.dark.webp" />
+  <img src="../images/servers/server-overview.light.webp" alt="The server overview with monitoring stats and recent logs" width="1024" height="1010" loading="lazy" />
+</picture>
+
 ## Monitoring stats
 
 At the top of the page Vito shows summary cards for the server's core resources:

@@ -6,6 +6,11 @@ Site Tooling lets you install developer runtimes and package managers, such as N
 site without baking them into the site type. Instead of a fixed runtime version, you choose which
 tools and versions a site uses, and change them whenever you need to.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/sites/site-tooling.dark.webp" />
+  <img src="../images/sites/site-tooling.light.webp" alt="Site tooling" width="1024" height="776" loading="lazy" />
+</picture>
+
 Tooling is installed for the site's [isolated user](/docs/4.x/sites/isolation) and made available on
 that user's `PATH`, so the commands it provides (for example `node`, `npm`, or `bun`) can be used in
 your deployment script and when working on the server.

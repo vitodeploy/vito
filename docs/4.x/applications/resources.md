@@ -6,6 +6,11 @@ Attach a new or existing database, or an installed Redis/Valkey service, from an
 
 The resource and app servers must belong to the application's project. Same-server access uses loopback. Remote components require a shared available private network, and the resource server needs a ready firewall with IPv4 and IPv6 enforcement.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/applications/application-attach-database.dark.webp" />
+  <img src="../images/applications/application-attach-database.light.webp" alt="Adding a database to an environment" width="512" height="616" loading="lazy" />
+</picture>
+
 ::: warning Strict remote access
 Attaching restricts the resource's service port to attached app component sources. This is **service-port-wide**, not isolation of one database row: unrelated remote Sites, tools and clients may lose access. Server firewall allow rules for that port with a specific source IP or CIDR keep working; rules allowing any source and network-wide allow-all rules no longer reach the port. Existing ordinary database users/data are preserved. Networking changes can restart the service. Redis/Valkey needs password authentication, including for local clients.
 :::

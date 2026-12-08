@@ -6,6 +6,11 @@ Commands are saved, named snippets that you can run against a site on demand. Th
 repeatable maintenance tasks, such as clearing a cache, running a migration, or rebuilding assets,
 without having to open a terminal each time.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/sites/site-commands.dark.webp" />
+  <img src="../images/sites/site-commands.light.webp" alt="Commands of a site" width="1024" height="379" loading="lazy" />
+</picture>
+
 Each command runs in the site's root directory, as the site's
 [isolated user](/docs/4.x/sites/isolation), so it has exactly the same access and environment as your
 site.
@@ -14,6 +19,11 @@ site.
 
 Give the command a **name** and the **command** to run. A command can be a single line or a small
 multi-line script. Once saved, it appears in the site's Commands list and can be run at any time.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/sites/site-commands-create.dark.webp" />
+  <img src="../images/sites/site-commands-create.light.webp" alt="The create command form" width="512" height="398" loading="lazy" />
+</picture>
 
 ## Running a command
 

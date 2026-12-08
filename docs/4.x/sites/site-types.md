@@ -5,6 +5,11 @@
 Vito is built to support deploying PHP applications and currently, it supports any PHP applications. But it has site
 types for provide more features out of the box for some specific PHP applications.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/sites/create-site.dark.webp" />
+  <img src="../images/sites/create-site.light.webp" alt="The create site form" width="768" height="1100" loading="lazy" />
+</picture>
+
 ## Supported Site Types
 
 - PHP (Any other PHP applications)

@@ -4,6 +4,11 @@
 
 Vito enables you to handle your different projects.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/settings/settings-projects.dark.webp" />
+  <img src="../images/settings/settings-projects.light.webp" alt="Projects" width="1024" height="265" loading="lazy" />
+</picture>
+
 Every user in Vito can have multiple projects and the servers belong to projects. The relationship between servers and
 projects is one-to-many
 
@@ -11,6 +16,11 @@ projects is one-to-many
 
 To create a project you just need a unique name! Go to the Projects page and create a new one. It will appear in the
 left sidebar, Under Projects dropdown.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/settings/settings-projects-create.dark.webp" />
+  <img src="../images/settings/settings-projects-create.light.webp" alt="The create project form" width="448" height="212" loading="lazy" />
+</picture>
 
 :::info
 Only admins can create projects.

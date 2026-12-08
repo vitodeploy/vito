@@ -4,9 +4,19 @@
 
 The **Servers** tab lists the servers that belong to a network, the address each one uses inside it, and whether the server has a firewall installed.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/networks/network-servers.dark.webp" />
+  <img src="../images/networks/network-servers.light.webp" alt="Servers in a network" width="1024" height="379" loading="lazy" />
+</picture>
+
 ## Adding a Server
 
 Click **Add server** and choose a server from the project.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/networks/network-servers-create.dark.webp" />
+  <img src="../images/networks/network-servers-create.light.webp" alt="The add server to network form" width="512" height="212" loading="lazy" />
+</picture>
 
 On a **WireGuard** network, Vito allocates the next free address from the network's block, generates a key pair, installs WireGuard if needed, and updates every other member so they know about the new one.
 
@@ -35,6 +45,11 @@ Vito re-checks pending and failed members every three minutes, so a server that 
 ## Changing a Server's IP
 
 On a **Custom** network, use **Edit** to change which private IP address the server uses in this network. Vito re-applies the network's firewall rules with the new address.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/networks/network-servers-edit.dark.webp" />
+  <img src="../images/networks/network-servers-edit.light.webp" alt="Changing the private IP a server uses in a custom network" width="512" height="212" loading="lazy" />
+</picture>
 
 This is not available on WireGuard networks, where Vito owns the addressing, or on provider networks, where the provider does.
 

@@ -2,6 +2,11 @@
 
 Applications deploy one repository to multiple servers, alongside the existing Sites feature. Nothing converts or replaces a Site. Applications currently use the dashboard; they do not have a public API.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/applications/applications.dark.webp" />
+  <img src="../images/applications/applications.light.webp" alt="Applications" width="1024" height="277" loading="lazy" />
+</picture>
+
 ## Application, environment, component
 
 - An **application** belongs to a project and selects a repository, source control and runtime preset.
@@ -44,6 +49,11 @@ Click **New application**, pick a repository and a server, then click **Deploy**
 4. Seeds preset [variables](variables.md). Laravel gets a generated `APP_KEY`, `APP_ENV` and `APP_DEBUG=false`. When moving an existing app, paste its `APP_KEY` under **Advanced**, otherwise it can't read data encrypted with the old key.
 5. Turns on deploy on push, then starts the first deploy as soon as the component and database are ready. If the repository webhook can't be installed, deploy on push is turned off and the environment shows a warning.
 6. Add [domains](domains.md) when it is live, directly to the web component or to a [load balancer](load-balancing.md).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/applications/applications-create.dark.webp" />
+  <img src="../images/applications/applications-create.light.webp" alt="The new application form" width="512" height="668" loading="lazy" />
+</picture>
 
 Creating an application without a server is still possible when the project has no ready servers. Add components from the graph, then deploy. Additional environments, components and resources are added from the graph, and these do not deploy automatically.
 

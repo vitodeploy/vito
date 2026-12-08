@@ -2,6 +2,11 @@
 
 Environment variables are shared by the app components of one environment. Save them under **Variables**, or paste an env file into **Import**. Saving, importing or deleting variables marks components “Redeploy to apply”; it does not immediately change running servers.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/applications/application-variables.dark.webp" />
+  <img src="../images/applications/application-variables.light.webp" alt="Variables of an environment" width="768" height="495" loading="lazy" />
+</picture>
+
 ## Names, values and secrets
 
 Keys use uppercase letters, digits and underscores, cannot start with a digit, and are at most 255 characters. Bash control/special variables and startup hooks are reserved. Values can contain spaces, quotes, dollar signs and multiple lines. Line endings are normalized to LF; NUL bytes are rejected.

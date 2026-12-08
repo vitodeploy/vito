@@ -4,6 +4,11 @@
 
 Here you can manage some of the settings of your Vito instance.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/settings/admin-vito-settings.dark.webp" />
+  <img src="../images/settings/admin-vito-settings.light.webp" alt="Vito settings" width="1024" height="273" loading="lazy" />
+</picture>
+
 ## Export
 
 You can export your Vito instance settings to a file. This file can be used to import the settings to another Vito

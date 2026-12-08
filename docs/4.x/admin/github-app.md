@@ -7,6 +7,11 @@ secure way to connect source control than personal access tokens or deployment k
 short-lived, per-repository tokens and lets organizations install it to grant access to their
 repositories.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/admin/admin-github-app.dark.webp" />
+  <img src="../images/admin/admin-github-app.light.webp" alt="GitHub App settings" width="1024" height="480" loading="lazy" />
+</picture>
+
 Once registered, GitHub App installations appear as [source controls](/docs/4.x/settings/source-controls)
 that your sites can deploy from.
 

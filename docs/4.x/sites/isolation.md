@@ -9,6 +9,11 @@ When you create a site you choose an **isolated user**. VitoDeploy provisions th
 files live under the user's home directory (e.g. `/home/your-user/domain.com`). The site's PHP-FPM pool, processes,
 and deployments all run as that user.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/sites/create-site.dark.webp" />
+  <img src="../images/sites/create-site.light.webp" alt="The create site form" width="768" height="1100" loading="lazy" />
+</picture>
+
 ## Sharing a user across sites
 
 In v4.x an isolated user can be **shared by multiple sites on the same server**, rather than being tied to a single

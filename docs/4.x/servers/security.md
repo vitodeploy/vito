@@ -4,6 +4,11 @@
 
 Each server has a **Security** section that acts as a hardening dashboard. From here you can review your server's security posture, harden SSH, manage the firewall and Fail2ban, and enable automatic package updates.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-security.dark.webp" />
+  <img src="../images/servers/server-security.light.webp" alt="Server security settings" width="1024" height="1118" loading="lazy" />
+</picture>
+
 Vito calculates an overall **security score** based on the controls below, and you can run an on-demand check to refresh the current state.
 
 ## Security Score & Check

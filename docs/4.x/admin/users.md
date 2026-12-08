@@ -5,6 +5,11 @@
 The Users page in the admin area lets you manage who can log in to your Vito instance. You can
 create, edit, and delete users, and assign each a role.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/admin/admin-users.dark.webp" />
+  <img src="../images/admin/admin-users.light.webp" alt="Users" width="1024" height="265" loading="lazy" />
+</picture>
+
 ## Roles
 
 Each user has one of two roles:
@@ -22,6 +27,11 @@ From **Admin > Users**, create a user by providing:
 - **Email** - used to log in.
 - **Password**
 - **Role** - User or Admin.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/admin/admin-users-create.dark.webp" />
+  <img src="../images/admin/admin-users-create.light.webp" alt="The create user form" width="512" height="458" loading="lazy" />
+</picture>
 
 ## Editing and deleting users
 

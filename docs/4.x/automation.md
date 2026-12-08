@@ -31,6 +31,11 @@ These tasks are driven by Vito's own scheduler, which runs on your Vito instance
 
 Automatic OS package updates are opt-in per server. Enable them from the server's [Security](./servers/security.md#automatic-updates) page and set the schedule. You'll get a notification when an update completes.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/servers/server-security.dark.webp" />
+  <img src="images/servers/server-security.light.webp" alt="Server security settings" width="1024" height="1118" loading="lazy" />
+</picture>
+
 ## Notifications
 
 Many automated tasks send [notifications](./settings/notification-channels.md) when something needs your attention — for example a failed backup, a disconnected server, an expiring SSL certificate, or a failed deployment.

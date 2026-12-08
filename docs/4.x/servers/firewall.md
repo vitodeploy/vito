@@ -5,6 +5,11 @@
 It is essential to a server to have a firewall to protect it from unauthorized access. Vito provides a simple, yet
 powerful interface to manage your server's firewall.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-firewall.dark.webp" />
+  <img src="../images/servers/server-firewall.light.webp" alt="Firewall rules of a server" width="1024" height="379" loading="lazy" />
+</picture>
+
 Vito installs [UFW](https://help.ubuntu.com/community/UFW) as a firewall service into your server.
 
 ## Rules
@@ -30,6 +35,11 @@ If the server belongs to a [network](../networks/overview.md), the rules for tha
 ## Create new Rule
 
 You can easily create firewall rules and deploy them to your server.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-firewall-create.dark.webp" />
+  <img src="../images/servers/server-firewall-create.light.webp" alt="The create firewall rule form" width="512" height="522" loading="lazy" />
+</picture>
 
 Here are more info about the fields you need to provide to create a new rule:
 
