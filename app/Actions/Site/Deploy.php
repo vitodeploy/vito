@@ -13,7 +13,6 @@ use App\Jobs\Site\DeployJob;
 use App\Models\Deployment;
 use App\Models\ServerLog;
 use App\Models\Site;
-use App\SiteFeatures\ModernDeployment\Enable;
 use Illuminate\Http\Client\HttpClientException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Log;
@@ -45,10 +44,8 @@ class Deploy
 
         $site->type()->assertReadyToDeploy();
 
-        if ($modern && data_get($site->type_data, 'modern_deployment') && Enable::hasUnsafeSharedResources(data_get($site->type_data, 'modern_deployment_shared_resources', []))) {
-            throw ValidationException::withMessages([
-                'shared_resources' => __('Fix the shared resources in the modern deployment configuration before deploying.'),
-            ]);
+        if ($modern && $site->modernDeploymentEnabled()) {
+            $site->modernDeploymentSharedResources();
         }
 
         if ($site->sourceControl) {

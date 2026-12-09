@@ -403,6 +403,84 @@ class Site extends AbstractModel
         return (bool) ($this->type_data['modern_deployment'] ?? false);
     }
 
+    /**
+     * @return list<string>
+     *
+     * @throws ValidationException
+     */
+    public function modernDeploymentSharedResources(): array
+    {
+        $resources = self::parseSharedResources(implode(',', (array) ($this->type_data['modern_deployment_shared_resources'] ?? [])));
+
+        foreach ($resources as $resource) {
+            if (! self::isValidSharedResource($resource)) {
+                throw ValidationException::withMessages([
+                    'shared_resources' => "The shared resource \"{$resource}\" must be a relative path inside the site. Fix it in Modern Deployment > Configuration and try again.",
+                ]);
+            }
+        }
+
+        return $resources;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function parseSharedResources(?string $input): array
+    {
+        $resources = self::normaliseSharedResources($input);
+
+        return array_values(array_filter(
+            $resources,
+            fn (string $resource): bool => ! self::isValidSharedResource($resource)
+                || self::parentSharedResource($resource, $resources) === null,
+        ));
+    }
+
+    /**
+     * Trimmed, normalised and unique entries, nested ones included.
+     *
+     * @return list<string>
+     */
+    public static function normaliseSharedResources(?string $input): array
+    {
+        return array_values(array_unique(array_filter(
+            array_map(self::normaliseSharedResource(...), explode(',', (string) $input)),
+            fn (string $resource): bool => $resource !== '',
+        )));
+    }
+
+    /**
+     * The valid entry of $resources that $resource is nested inside, if any.
+     *
+     * @param  list<string>  $resources
+     */
+    public static function parentSharedResource(string $resource, array $resources): ?string
+    {
+        return array_find($resources, fn (string $other): bool => self::isValidSharedResource($other) && str_starts_with($resource, $other.'/'));
+    }
+
+    private static function normaliseSharedResource(string $resource): string
+    {
+        $resource = trim($resource);
+
+        if ($resource === '' || str_starts_with($resource, '/')) {
+            return $resource;
+        }
+
+        $segments = array_filter(explode('/', $resource), fn (string $segment): bool => $segment !== '' && $segment !== '.');
+
+        return $segments === [] ? $resource : implode('/', $segments);
+    }
+
+    public static function isValidSharedResource(string $resource): bool
+    {
+        return $resource !== ''
+            && preg_match('#\p{Cc}#u', $resource) !== 1
+            && ! str_starts_with($resource, '/')
+            && preg_match('#(\A|/)\.{1,2}(/|\z)#', $resource) !== 1;
+    }
+
     public function deploymentScriptFor(bool $modern): ?DeploymentScript
     {
         return $modern ? $this->preFlightScript : $this->deploymentScript;

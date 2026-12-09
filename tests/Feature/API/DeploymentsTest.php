@@ -304,7 +304,7 @@ test('deployment scripts receive the pinned commit and modern builds check it ou
         expect($cloneIndex)->toBeLessThan($checkoutIndex);
         SSH::assertExecutedContains("git cat-file -e '".$commit."'^{commit} 2>/dev/null && ! git fetch origin '".$commit."'");
         expect($checkoutIndex)->toBeLessThan($buildIndex);
-        SSH::assertExecutedContains('git pull origin '.escapeshellarg($branch));
+        SSH::assertNotExecutedContains('git pull');
         SSH::assertExecutedContains('ln -sfn '.escapeshellarg($this->site->basePath()."/source/storage/it's here"));
         SSH::assertNotExecutedContains('&#039;');
     }
