@@ -180,3 +180,20 @@ test('deletes existing load balancer servers before creating new ones', function
     expect($site->loadBalancerServers)->toHaveCount(1);
     expect($site->loadBalancerServers->first()->ip)->toEqual($server->local_ip);
 });
+
+test('ip hash is offered only where the webserver supports it', function (string $webserver, bool $accepted) {
+    SSH::fake();
+    $this->actingAs($this->user);
+    $this->server->webserver()->update(['name' => $webserver]);
+    $backend = Server::query()->where('id', '!=', $this->server->id)->first();
+
+    $response = $this->post(route('application.update-load-balancer', [
+        'server' => $this->server->id,
+        'site' => $this->site->id,
+    ]), [
+        'method' => LoadBalancerMethod::IP_HASH->value,
+        'servers' => [['ip' => $backend->local_ip, 'port' => 80, 'weight' => 1, 'backup' => false]],
+    ]);
+
+    $accepted ? $response->assertSessionDoesntHaveErrors() : $response->assertSessionHasErrors('method');
+})->with([['nginx', true], ['apache', false]]);

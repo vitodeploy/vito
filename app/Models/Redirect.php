@@ -24,6 +24,14 @@ class Redirect extends AbstractModel
 
     public const int MODE_PROXY = 1000;
 
+    public const string FROM_FORBIDDEN_PATTERN = '/[\x00-\x1F\x7F"\'`;{}]/';
+
+    public const string FROM_WHITESPACE_PATTERN = '/^(?!(?:~\*?|\^~|=)\s+\S+$).*\s/s';
+
+    public const string LOCATION_MODIFIER_PATTERN = '/^[=~^]/';
+
+    public const string TO_FORBIDDEN_PATTERN = '/[\s"\'\\\\{};]/';
+
     protected $fillable = [
         'site_id',
         'from',

@@ -378,7 +378,7 @@ test('api site deletion tears down only unshared isolated resources', function (
     ]), ['cleanup' => true])->assertNoContent();
 
     $this->assertDatabaseMissing('sites', ['id' => $site->id]);
-    SSH::assertExecutedContains('rm -rf '.$site->path);
+    SSH::assertExecutedContains('rm -rf '.escapeshellarg($site->path));
     if ($shared) {
         $this->assertDatabaseHas('isolated_users', ['id' => $site->isolated_user_id]);
         SSH::assertNotExecutedContains('rm -f /etc/php/8.2/fpm/pool.d/cleanupuser.conf');

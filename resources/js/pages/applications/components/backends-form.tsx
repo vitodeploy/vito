@@ -36,7 +36,7 @@ export default function BackendsForm({
   const form = useForm(values);
   useSyncedDefaults(form, values);
   const errors = form.errors as Record<string, string>;
-  const caddy = component.webserver === 'caddy';
+  const weighted = component.webserver_supports_weighted_backends ?? true;
   const update = (index: number, value: Partial<(typeof form.data.backends)[number]>) => {
     form.setData(
       'backends',
@@ -52,7 +52,7 @@ export default function BackendsForm({
     });
   };
 
-  const columns = caddy ? 'grid-cols-[minmax(0,1fr)_6rem_2rem]' : 'grid-cols-[minmax(0,1fr)_6rem_5rem_4.5rem_2rem]';
+  const columns = !weighted ? 'grid-cols-[minmax(0,1fr)_6rem_2rem]' : 'grid-cols-[minmax(0,1fr)_6rem_5rem_4.5rem_2rem]';
   const add = () => {
     const unused = targets.find((target) => !form.data.backends.some((backend) => backend.target_component_id === target.id));
     form.setData('backends', [
@@ -69,7 +69,7 @@ export default function BackendsForm({
           description={
             <>
               Each target opens its port to this load balancer only. Pick a port the app isn't already using.
-              {caddy && ' Caddy balances equally, so weight and backup are not available.'}
+              {!weighted && ' This webserver balances equally, so weight and backup are not available.'}
             </>
           }
           action={
@@ -117,7 +117,7 @@ export default function BackendsForm({
             <div className={cn('text-muted-foreground grid items-center gap-3 px-4 py-2 text-xs font-medium', columns)}>
               <span>Target</span>
               <span>Port</span>
-              {!caddy && (
+              {weighted && (
                 <>
                   <span>Weight</span>
                   <span>Backup</span>
@@ -170,7 +170,7 @@ export default function BackendsForm({
                   value={backend.port}
                   onChange={(event) => update(index, { port: event.target.value })}
                 />
-                {!caddy && (
+                {weighted && (
                   <>
                     <Input
                       aria-label={`Backend ${index + 1} weight`}

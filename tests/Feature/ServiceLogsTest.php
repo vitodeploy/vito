@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\ComponentType;
+use App\Enums\ServiceStatus;
 use App\Facades\SSH;
 use App\Models\Application;
 use App\Models\Component;
@@ -10,6 +11,7 @@ use App\Models\Service;
 use App\Models\Site;
 use App\Models\SourceControl;
 use App\Models\User;
+use App\Services\Webserver\Apache;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Bus;
@@ -421,4 +423,45 @@ test('missing component runtime plugins do not break legacy service log catalogu
         ->toContain('php:8.2:fpm-journal', 'php:8.2:user:'.$this->site->user, 'nginx:error');
     $this->postJson(route('logs.services.read', $this->server), ['key' => 'php:8.2:user:'.$this->site->user])
         ->assertOk()->assertJson(['content' => 'legacy-php-output']);
+});
+
+test('apache exposes error log only', function () {
+    $this->actingAs($this->user);
+
+    $this->server->webserver()->delete();
+    $this->server->services()->create([
+        'type' => Apache::type(),
+        'name' => Apache::id(),
+        'version' => 'latest',
+        'status' => ServiceStatus::READY,
+    ]);
+
+    $response = $this->get(route('logs.services', $this->server->refresh()));
+
+    $entries = collect($response->viewData('page')['props']['catalogue'])->keyBy('key');
+
+    expect($entries->has('apache:error'))->toBeTrue()
+        ->and($entries['apache:error']['display_target'])->toBe('/var/log/apache2/error.log')
+        ->and($entries->has('apache:access'))->toBeFalse()
+        ->and($entries->has('nginx:error'))->toBeFalse();
+});
+
+test('apache exposes per site error log', function () {
+    $this->actingAs($this->user);
+
+    $this->server->webserver()->delete();
+    $this->server->services()->create([
+        'type' => Apache::type(),
+        'name' => Apache::id(),
+        'version' => 'latest',
+        'status' => ServiceStatus::READY,
+    ]);
+
+    $response = $this->get(route('logs.services', $this->server->refresh()));
+
+    $entries = collect($response->viewData('page')['props']['catalogue'])->keyBy('key');
+    $key = 'apache:site:'.$this->site->id.':error';
+
+    expect($entries->has($key))->toBeTrue()
+        ->and($entries[$key]['display_target'])->toBe('/var/log/apache2/'.$this->site->domain.'-error.log');
 });

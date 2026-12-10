@@ -187,7 +187,7 @@ export interface Component {
   ssh_key: string | null;
   load_balancer_method: string | null;
   backends?: ComponentBackend[];
-  webserver?: string | null;
+  webserver_supports_weighted_backends?: boolean;
   capabilities: string[];
   capability_configs: (CapabilityConfiguration & { status: string; status_color: Component['status_color'] })[];
   surfaces: string[];

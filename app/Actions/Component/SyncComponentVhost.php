@@ -11,7 +11,7 @@ use App\Enums\SslStatus;
 use App\Models\Component;
 use App\Models\Environment;
 use App\Models\EnvironmentDomain;
-use App\Services\Webserver\AbstractWebserver;
+use App\Services\Webserver\Webserver;
 use Mustache\Engine;
 use RuntimeException;
 
@@ -19,20 +19,15 @@ class SyncComponentVhost
 {
     public function sync(Component $component): void
     {
-        $service = $component->server->webserver();
-        if (! $service || ! in_array($service->name, ['nginx', 'caddy'], true)) {
-            throw new RuntimeException('The component needs a supported webserver.');
-        }
-        /** @var AbstractWebserver $webserver */
-        $webserver = $service->handler();
+        $webserver = $this->webserver($component);
         $webserver->deploySplash();
         $content = $this->generate($component);
-        $path = '/etc/'.$service->name.'/sites-available/component-'.$component->id;
+        $path = '/etc/'.$webserver->unit().'/sites-available/component-'.$component->id;
         if ($content !== '') {
             $component->server->ssh()->write($path.'.pending', $content, 'root');
         }
         $component->server->ssh()->exec(view('ssh.components.sync-vhost', [
-            'name' => $service->name, 'file' => 'component-'.$component->id, 'remove' => $content === '',
+            'name' => $webserver->unit(), 'testCommand' => $webserver->configTestCommand(), 'file' => 'component-'.$component->id, 'remove' => $content === '',
             'nonlocalBind' => $content !== '' && $component->loadBalancerBackends()->exists(),
         ]), 'sync-component-vhost');
     }
@@ -51,11 +46,12 @@ class SyncComponentVhost
                 && ! in_array($capability->status, [ComponentStatus::DELETING, ComponentStatus::DELETION_FAILED], true)))) {
             return '';
         }
-        $name = $component->server->webserver()?->name;
+        $webserver = $this->webserver($component);
+        $automaticTls = ! $webserver->createsSiteSSLs();
         $domains = $component->domains()->where('status', HostedDomainStatus::ACTIVE)->with('ssl', 'component', 'redirectToDomain.ssl', 'redirectToDomain.component')->orderBy('id')->get();
         $data = $loadBalancer ? app(GenerateLoadBalancerConfig::class)->upstream($component) : $component->environment->application->preset()->vhostData($component);
         if (isset($data['php_socket'])) {
-            $data['php_socket'] = ($name === 'caddy' ? 'unix/' : 'unix:').$data['php_socket'];
+            $data['php_socket'] = $webserver->configGenerator()->phpSocketAddress($data['php_socket']);
         }
         $data['backend_blocks'] = $loadBalancer ? [] : app(GenerateLoadBalancerConfig::class)->backendBlocks($component);
         $data += [
@@ -69,7 +65,7 @@ class SyncComponentVhost
                 continue;
             }
             $certificate = $this->hasCertificate($domain);
-            $automatic = $name === 'caddy' && $domain->ssl_method === SslMethod::LETSENCRYPT && $domain->ssl_id === null && ! str_starts_with($domain->host, '*.');
+            $automatic = $automaticTls && $domain->ssl_method === SslMethod::LETSENCRYPT && $domain->ssl_id === null && ! str_starts_with($domain->host, '*.');
             $tls = $certificate || $automatic;
             $force = $domain->force_ssl && $tls;
             $block = [
@@ -86,13 +82,13 @@ class SyncComponentVhost
             }
             if ($domain->type === HostedDomainType::REDIRECT) {
                 $target = $domain->redirectToDomain;
-                $targetTls = $this->hasCertificate($target) || ($name === 'caddy' && $target->ssl_method === SslMethod::LETSENCRYPT && $target->ssl_id === null);
+                $targetTls = $this->hasCertificate($target) || ($automaticTls && $target->ssl_method === SslMethod::LETSENCRYPT && $target->ssl_id === null);
                 $block['redirect_target'] = $target->host;
                 $block['redirect_scheme'] = $target->force_ssl && $targetTls ? 'https' : 'http';
             }
             $key = $domain->type === HostedDomainType::REDIRECT ? 'redirect_blocks' : 'server_blocks';
             $data[$key][] = $block;
-            if ($tls && ! $force && $name === 'caddy') {
+            if ($tls && ! $force && $automaticTls) {
                 $block['domains'] = [['name' => $domain->host, 'address' => 'http://'.$domain->host]];
                 $block['has_tls'] = false;
                 $data[$key][] = $block;
@@ -103,9 +99,19 @@ class SyncComponentVhost
         }
         $data['has_force_ssl_redirect'] = $data['force_ssl_domains'] !== [];
         $data['has_http_verification'] = $data['http_verification_domains'] !== [];
-        $template = file_get_contents(resource_path('views/ssh/services/webserver/'.$name.'/vhost.mustache'));
+        $template = $webserver->configGenerator()->defaultTemplate();
 
         return format_webserver_config((new Engine(['escape' => fn ($value) => $value]))->render($template, $data));
+    }
+
+    private function webserver(Component $component): Webserver
+    {
+        $webserver = $component->server->webserverHandler();
+        if (! $webserver?->supportsComponents()) {
+            throw new RuntimeException('The component needs a supported webserver.');
+        }
+
+        return $webserver;
     }
 
     public function hasCertificate(EnvironmentDomain $domain): bool

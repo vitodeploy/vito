@@ -23,6 +23,10 @@ class ValidateWebCapability
             throw ValidationException::withMessages(['capabilities' => 'Only one web component per environment is allowed on each server.']);
         }
 
+        if (! $server->webserverHandler()?->supportsComponents()) {
+            throw ValidationException::withMessages(['capabilities' => 'The server webserver does not support components.']);
+        }
+
         $preset = $component->environment->application->preset();
         $proxy = $preset->webMode() === WebMode::PROXY;
         $config = array_replace(['web_directory' => $preset->webRoot()], $capability->config ?? []);

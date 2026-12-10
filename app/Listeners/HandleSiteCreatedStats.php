@@ -9,8 +9,9 @@ class HandleSiteCreatedStats
 {
     public function handle(SiteCreatedEvent $event): void
     {
-        if ($event->site->server->service('log_analysis')) {
-            dispatch(new WriteSiteStatsConfJob($event->site));
+        $site = $event->site;
+        if ($site->server->service('log_analysis') && $site->server->webserverHandler()?->siteAccessLog($site->domain) !== null) {
+            dispatch(new WriteSiteStatsConfJob($site));
         }
     }
 }

@@ -533,3 +533,10 @@ describe('managed dns', function () {
             ->toBe([['id' => $this->dnsDomain->id, 'domain' => 'example.com', 'provider' => $this->dnsProvider->name]]);
     });
 });
+
+test('environment domains reject targets on webservers without component support', function () {
+    $this->server->webserver()->update(['name' => 'apache']);
+
+    expect(fn () => app(CreateEnvironmentDomain::class)->create($this->environment, $this->input))->toThrow(ValidationException::class);
+    $this->assertDatabaseCount('environment_domains', 0);
+});

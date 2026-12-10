@@ -19,6 +19,7 @@ use App\Listeners\HandleSiteCreatedStats;
 use App\Listeners\HandleSiteDeletedStats;
 use App\Models\Service;
 use App\Services\LogAnalysis\GoAccess\GoAccess;
+use App\Services\Webserver\Webserver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
@@ -87,6 +88,23 @@ test('conf renderer emits expected vars', function () {
     $this->assertStringContainsString('RETENTION_MONTHS=', $conf);
     $this->assertStringContainsString("SSH_USER='{$this->server->getSshUser()}'", $conf);
 });
+
+test('conf renderer uses the webserver access log', function (string $webserver, string $format, string $live, string $glob) {
+    $this->server->webserver()->update(['name' => $webserver]);
+    $this->server->refresh();
+    $this->site->refresh();
+    $domain = $this->site->domain;
+
+    $conf = app(RenderSiteStatsConf::class)->render($this->site);
+
+    $this->assertStringContainsString("LOG_FORMAT='{$format}'", $conf);
+    $this->assertStringContainsString("LIVE_LOG='".str_replace('{domain}', $domain, $live)."'", $conf);
+    $this->assertStringContainsString("LOG_GLOB='".str_replace('{domain}', $domain, $glob)."'", $conf);
+})->with([
+    'nginx' => ['nginx', 'COMBINED', '/var/log/nginx/{domain}-access.log', '/var/log/nginx/{domain}-access.log*'],
+    'caddy' => ['caddy', 'CADDY', '/var/log/caddy/{domain}-access.log', '/var/log/caddy/{domain}-access*.log*'],
+    'apache' => ['apache', 'COMBINED', '/var/log/apache2/{domain}-access.log', '/var/log/apache2/{domain}-access.log*'],
+]);
 
 test('conf renderer rejects unsafe domain', function () {
     $this->site->domain = 'bad domain; rm -rf /';
@@ -203,6 +221,22 @@ test('sync creates named root cron', function () {
         'name' => GoAccess::CRON_NAME,
         'command' => GoAccess::CRON_COMMAND,
         'status' => CronjobStatus::READY->value,
+    ]);
+});
+
+test('sync works on a server without a webserver', function () {
+    SSH::fake('');
+    vitoPestFeatureSiteStatsTestInstallGoAccess();
+    $this->server->webserver()->delete();
+    $this->server->refresh();
+
+    app(SyncGoAccessServer::class)->sync($this->server);
+
+    SSH::assertExecutedContains("rm -f '".GoAccess::BASE_DIR."/sites/{$this->site->id}.conf'");
+    $this->assertDatabaseHas('cron_jobs', [
+        'server_id' => $this->server->id,
+        'user' => 'root',
+        'name' => GoAccess::CRON_NAME,
     ]);
 });
 
@@ -338,4 +372,18 @@ test('stats cron is subject to crontab sync', function () {
     app(SyncCronJobs::class)->sync($this->server);
 
     expect($cron->refresh()->status)->toBe(CronjobStatus::DISABLED);
+});
+
+test('conf renderer shell quotes access log paths', function () {
+    $webserver = Mockery::mock(Webserver::class);
+    $webserver->shouldReceive('siteAccessLog')->andReturn([
+        'format' => 'COMBINED',
+        'path' => "/var/log/customer's/access.log",
+        'glob' => "/var/log/customer's/access.log*",
+    ]);
+
+    $conf = app(RenderSiteStatsConf::class)->render($this->site, $webserver);
+
+    expect($conf)->toContain("LIVE_LOG='/var/log/customer'\\''s/access.log'")
+        ->toContain("LOG_GLOB='/var/log/customer'\\''s/access.log*'");
 });

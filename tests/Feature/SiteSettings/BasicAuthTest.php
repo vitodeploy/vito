@@ -6,6 +6,7 @@ use App\Http\Resources\SiteResource;
 use App\Models\HostedDomain;
 use App\Models\Site;
 use App\Models\User;
+use App\Services\Webserver\Apache;
 use App\Services\Webserver\Caddy;
 use App\Services\Webserver\Nginx;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -302,3 +303,36 @@ test('authorization requires project access', function () {
         ],
     ])->assertForbidden();
 });
+
+test('apache server writes htpasswd file', function () {
+    $this->server->webserver()?->update([
+        'name' => Apache::id(),
+    ]);
+
+    SSH::fake();
+    $this->actingAs($this->user);
+
+    $this->patch(route('site-settings.update-basic-auth', [
+        'server' => $this->server->id,
+        'site' => $this->site,
+    ]), [
+        'enabled' => true,
+        'users' => [
+            ['username' => 'alice', 'password' => 'secret123'],
+        ],
+    ])
+        ->assertRedirect()
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains('/etc/apache2/auth/site-'.$this->site->id.'.htpasswd');
+});
+
+test('site resource exposes basic auth support', function (string $webserver) {
+    $this->server->webserver()->update(['name' => $webserver]);
+    $this->server->refresh();
+    $this->site->refresh();
+
+    $resource = (new SiteResource($this->site))->toArray(request());
+
+    expect($resource['webserver_supports_basic_auth'])->toBeTrue();
+})->with(['nginx', 'caddy', 'apache']);

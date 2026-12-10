@@ -40,9 +40,14 @@ abstract class AbstractGenerateConfig
             'escape' => fn ($value) => $value,
         ]);
 
-        $rendered = format_webserver_config($engine->render($template, $data));
+        $rendered = $this->formatConfig($engine->render($template, $data));
 
         return str_replace(self::PHP_VALUE_TOKEN, $data['php_value_string'], $rendered);
+    }
+
+    protected function formatConfig(string $config): string
+    {
+        return format_webserver_config($config);
     }
 
     abstract public function defaultTemplate(): string;
@@ -53,6 +58,11 @@ abstract class AbstractGenerateConfig
     abstract protected function buildServerBlockKeys(bool $hasSsl, string $sslCertPath, string $sslKeyPath, Site $site): array;
 
     abstract protected function buildPhpSocket(Site $site): string;
+
+    public function phpSocketAddress(string $path): string
+    {
+        return 'unix:'.$path;
+    }
 
     /**
      * @return array<string, mixed>
@@ -231,7 +241,7 @@ abstract class AbstractGenerateConfig
             'type_data' => $site->type_data ?? [],
             'basic_auth_enabled' => $basicAuthEnabled,
             'basic_auth_realm' => $site->domain,
-            'basic_auth_file' => $site->htpasswdPath(),
+            'basic_auth_file' => $site->htpasswdPath() ?? '',
             'basic_auth_users' => $basicAuthEnabled ? array_values($basicAuth['users']) : [],
             'verification_key' => $site->verification_key,
         ];

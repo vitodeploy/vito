@@ -14,6 +14,7 @@ use App\Enums\WebMode;
 use App\Exceptions\SSHError;
 use App\Facades\SSH;
 use App\ServerFeatures\ActionInterface;
+use App\Services\Webserver\Webserver;
 use App\SSH\OS\Cron;
 use App\SSH\OS\OS;
 use App\SSH\OS\Security;
@@ -578,6 +579,19 @@ class Server extends AbstractModel
         }
 
         return $this->service('webserver', $version);
+    }
+
+    public function webserverHandler(): ?Webserver
+    {
+        $service = $this->webserver();
+        if (! $service?->hasHandler()) {
+            return null;
+        }
+
+        /** @var Webserver $handler */
+        $handler = $service->handler();
+
+        return $handler;
     }
 
     public function database(?string $version = null): ?Service

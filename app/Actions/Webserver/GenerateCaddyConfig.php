@@ -32,6 +32,11 @@ class GenerateCaddyConfig extends AbstractGenerateConfig
         return "unix//var/run/php/php{$site->php_version}-fpm.sock";
     }
 
+    public function phpSocketAddress(string $path): string
+    {
+        return 'unix/'.$path;
+    }
+
     protected function buildLoadBalancerData(Site $site): array
     {
         $data = [

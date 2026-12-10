@@ -252,3 +252,26 @@ test('installing vito agent writes config with services', function () {
 
     Bus::assertNotDispatched(UpdateVitoAgentConfigJob::class);
 });
+
+test('install apache', function () {
+    $this->server->webserver()->delete();
+
+    SSH::fake('Active: active');
+
+    app(Install::class)->install($this->server, [
+        'type' => 'webserver',
+        'name' => 'apache',
+        'version' => 'latest',
+    ]);
+
+    $this->assertDatabaseHas('services', [
+        'server_id' => $this->server->id,
+        'name' => 'apache',
+        'type' => 'webserver',
+        'version' => 'latest',
+        'status' => ServiceStatus::READY,
+    ]);
+
+    SSH::assertExecutedContains('/etc/systemd/system/apache2.service.d/vito-override.conf');
+    SSH::assertExecutedContains('PrivateTmp=false');
+});

@@ -37,6 +37,7 @@ use App\Enums\UserRole;
 use App\Events\SocketEvent;
 use App\Exceptions\SSHError;
 use App\Facades\SSH;
+use App\Http\Resources\ComponentResource;
 use App\Jobs\Component\SyncLoadBalancerServerJob;
 use App\Jobs\FirewallRule\ApplyRulesJob;
 use App\Jobs\ServerIp\PersistServerIpsJob;
@@ -592,3 +593,30 @@ test('environment teardown removes load balancer vhosts listeners and managed ru
     $this->assertDatabaseCount('firewall_rules', 0);
     $this->assertDatabaseMissing('environments', ['id' => $this->environment->id]);
 });
+
+test('load balancers are rejected on webservers without component support', function () {
+    $this->lb->delete();
+    $this->target->delete();
+    $this->server->webserver()->update(['name' => 'apache']);
+
+    expect(fn () => app(CreateComponent::class)->create($this->environment->fresh(), [
+        'name' => 'Edge', 'server_id' => $this->server->id, 'type' => 'load_balancer', 'user' => 'untrusted', 'capabilities' => [],
+    ]))->toThrow(ValidationException::class);
+    $this->assertDatabaseMissing('components', ['name' => 'Edge']);
+});
+
+test('backends on apache targets are rejected', function () {
+    $member = placeLoadBalancerTargetOnNetwork($this->target, $this->server);
+    $member->server->webserver()->update(['name' => 'apache']);
+
+    expect(fn () => app(UpdateLoadBalancerBackends::class)->update($this->lb, $this->input))->toThrow(ValidationException::class);
+    $this->assertDatabaseCount('component_backends', 0);
+});
+
+test('component resource exposes weighted backend support', function (string $webserver, bool $weighted) {
+    $this->server->webserver()->update(['name' => $webserver]);
+
+    $resource = (new ComponentResource($this->lb->fresh()->load('server')))->toArray(request());
+
+    expect($resource['webserver_supports_weighted_backends'])->toBe($weighted);
+})->with([['nginx', true], ['caddy', false], ['apache', false]]);

@@ -27,8 +27,13 @@ export default function LoadBalancer() {
     loadBalancerServers: LoadBalancerServer[];
   }>();
 
+  const methods = page.props.site.webserver_load_balancer_methods;
+  const savedMethod = page.props.site.type_data.method;
+  const initialMethod =
+    savedMethod && methods.includes(savedMethod) ? savedMethod : methods.includes('round-robin') ? 'round-robin' : (methods[0] ?? '');
+
   const form = useForm<{
-    method: 'round-robin' | 'least-connections' | 'ip-hash';
+    method: string;
     servers: {
       load_balancer_id: number;
       ip: string;
@@ -37,7 +42,7 @@ export default function LoadBalancer() {
       backup: boolean;
     }[];
   }>({
-    method: 'round-robin',
+    method: initialMethod,
     servers: page.props.loadBalancerServers,
   });
 
@@ -95,18 +100,17 @@ export default function LoadBalancer() {
               <FormFields>
                 <FormField>
                   <Label htmlFor="method">Method</Label>
-                  <Select
-                    value={form.data.method}
-                    onValueChange={(value) => form.setData('method', value as 'round-robin' | 'least-connections' | 'ip-hash')}
-                  >
+                  <Select value={form.data.method} onValueChange={(value) => form.setData('method', value)}>
                     <SelectTrigger id="method">
                       <SelectValue placeholder="Select a method" />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectGroup>
-                        <SelectItem value="round-robin">round-robin</SelectItem>
-                        <SelectItem value="least-connections">least-connections</SelectItem>
-                        <SelectItem value="ip-hash">ip-hash</SelectItem>
+                        {methods.map((method) => (
+                          <SelectItem key={method} value={method}>
+                            {method}
+                          </SelectItem>
+                        ))}
                       </SelectGroup>
                     </SelectContent>
                   </Select>
@@ -209,7 +213,7 @@ export default function LoadBalancer() {
             </Form>
           </CardContent>
           <CardFooter>
-            <Button disabled={form.processing} onClick={submit}>
+            <Button disabled={form.processing || methods.length === 0} onClick={submit}>
               {form.processing && <LoaderCircleIcon className="animate-spin" />}
               <FormSuccessful successful={form.recentlySuccessful} />
               Save and Deploy

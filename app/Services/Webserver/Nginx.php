@@ -3,15 +3,13 @@
 namespace App\Services\Webserver;
 
 use App\Actions\Site\EnsureSiteVerificationKey;
+use App\Actions\Webserver\AbstractGenerateConfig;
 use App\Actions\Webserver\GenerateNginxConfig;
 use App\DTOs\ServiceLog;
 use App\Enums\ComponentType;
 use App\Exceptions\SSHError;
-use App\Exceptions\SSLCreationException;
 use App\Models\Site;
-use App\Models\Ssl;
 use App\Services\HasLogs;
-use Throwable;
 
 class Nginx extends AbstractWebserver implements HasLogs
 {
@@ -20,14 +18,14 @@ class Nginx extends AbstractWebserver implements HasLogs
         return 'nginx';
     }
 
-    public static function type(): string
-    {
-        return 'webserver';
-    }
-
     public function unit(): string
     {
         return 'nginx';
+    }
+
+    public function basicAuthDir(): ?string
+    {
+        return '/etc/nginx/auth';
     }
 
     /**
@@ -75,11 +73,16 @@ class Nginx extends AbstractWebserver implements HasLogs
         $this->service->server->os()->cleanup();
     }
 
+    public function configGenerator(): AbstractGenerateConfig
+    {
+        return app(GenerateNginxConfig::class);
+    }
+
     public function generateVhost(Site $site, ?string $template = null): string
     {
         app(EnsureSiteVerificationKey::class)->ensure($site);
 
-        return app(GenerateNginxConfig::class)->generate($site, $template);
+        return $this->configGenerator()->generate($site, $template);
     }
 
     /**
@@ -151,81 +154,6 @@ class Nginx extends AbstractWebserver implements HasLogs
                 'domain' => $site->domain,
             ]),
         );
-    }
-
-    /**
-     * @throws SSHError
-     */
-    public function deleteSite(Site $site): void
-    {
-        $this->service->server->ssh()->exec(
-            view('ssh.services.webserver.nginx.remove-basic-auth-file', [
-                'path' => $site->htpasswdPath(),
-            ]),
-            'remove-basic-auth-file',
-            $site->id
-        );
-        $this->service->server->ssh()->exec(
-            view('ssh.services.webserver.nginx.delete-site', [
-                'domain' => $site->domain,
-                'path' => $site->basePath(),
-            ]),
-            'delete-vhost',
-            $site->id
-        );
-        $this->service->reload();
-    }
-
-    /**
-     * @throws SSHError
-     */
-    public function setupSSL(Ssl $ssl): void
-    {
-        $domains = '';
-        foreach ($ssl->getDomains() as $domain) {
-            $domains .= ' -d '.$domain;
-        }
-        $command = view('ssh.services.webserver.nginx.create-letsencrypt-ssl', [
-            'email' => $ssl->email,
-            'name' => $ssl->id,
-            'domains' => $domains,
-        ]);
-        if ($ssl->type == 'custom') {
-            $ssl->certificate_path = '/etc/ssl/'.$ssl->id.'/cert.pem';
-            $ssl->pk_path = '/etc/ssl/'.$ssl->id.'/privkey.pem';
-            $ssl->save();
-            $command = view('ssh.services.webserver.nginx.create-custom-ssl', [
-                'path' => dirname($ssl->certificate_path),
-                'certificate' => $ssl->certificate,
-                'pk' => $ssl->pk,
-                'certificatePath' => $ssl->certificate_path,
-                'pkPath' => $ssl->pk_path,
-            ]);
-        }
-        $result = $this->service->server->ssh()->setLog($ssl->log)->exec(
-            $command,
-            'create-ssl',
-            $ssl->site_id
-        );
-        if (! $ssl->validateSetup($result)) {
-            throw new SSLCreationException;
-        }
-    }
-
-    /**
-     * @throws Throwable
-     */
-    public function removeSSL(Ssl $ssl): void
-    {
-        if ($ssl->certificate_path) {
-            $this->service->server->ssh()->exec(
-                'sudo rm -rf '.dirname($ssl->certificate_path),
-                'remove-ssl',
-                $ssl->site_id
-            );
-        }
-
-        $this->updateVHost($ssl->site);
     }
 
     /**
@@ -325,5 +253,39 @@ class Nginx extends AbstractWebserver implements HasLogs
         }
 
         return $logs;
+    }
+
+    public function supportsBasicAuth(): bool
+    {
+        return true;
+    }
+
+    public function supportsComponents(): bool
+    {
+        return true;
+    }
+
+    public function supportsWeightedBackends(): bool
+    {
+        return true;
+    }
+
+    public function configTestCommand(): ?string
+    {
+        return 'sudo nginx -t';
+    }
+
+    public function siteAccessLog(string $domain): ?array
+    {
+        return [
+            'format' => 'COMBINED',
+            'path' => "/var/log/nginx/{$domain}-access.log",
+            'glob' => "/var/log/nginx/{$domain}-access.log*",
+        ];
+    }
+
+    public function resolvesReleaseSymlinks(): bool
+    {
+        return true;
     }
 }

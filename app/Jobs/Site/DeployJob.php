@@ -79,6 +79,7 @@ class DeployJob implements ShouldQueue
                 'release',
                 $site->id
             );
+            app(ReloadSitePhpFpm::class)->reloadAfterRestore($site, $this->deployment->log);
             $current->activate();
         }
     }
@@ -165,9 +166,7 @@ class DeployJob implements ShouldQueue
             $site->id
         );
 
-        if ($site->deploymentScriptFor(true)?->shouldReloadPhpFpm()) {
-            app(ReloadSitePhpFpm::class)->reload($site, $log);
-        }
+        app(ReloadSitePhpFpm::class)->reloadAfterRelease($site, $log);
 
         if ($site->deploymentScriptFor(true)?->shouldRestartWorkers()) {
             app(RestartSiteWorkers::class)->restart($site, $log);
