@@ -50,11 +50,11 @@ service php8.4-fpm start
 service redis-server start
 service nginx start
 
-php /var/www/html/artisan migrate --force
-php /var/www/html/artisan optimize:clear
-php /var/www/html/artisan optimize
+gosu www-data php /var/www/html/artisan migrate --force
+gosu www-data php /var/www/html/artisan optimize:clear
+gosu www-data php /var/www/html/artisan optimize
 
-printf '%s' "$PASSWORD" | php /var/www/html/artisan user:create "$NAME" "$EMAIL" --password-stdin
+printf '%s' "$PASSWORD" | gosu www-data php /var/www/html/artisan user:create "$NAME" "$EMAIL" --password-stdin
 
 cron
 
