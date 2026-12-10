@@ -75,7 +75,9 @@ However, if you would like to use the latest code on the `4.x` branch, you may c
 
 ### ARM based images
 
-For arm based architectures, you may add `-arm64` to the image name. For example, `vitodeploy/vito:4.x-arm64`
+Release images are multi-architecture, so `vitodeploy/vito:latest` and `vitodeploy/vito:4.x` work on both amd64 and arm64 hosts.
+
+The architecture-specific `-amd64` and `-arm64` tags also exist. For example, `vitodeploy/vito:4.x-arm64`
 
 ### Environment Variables
 
