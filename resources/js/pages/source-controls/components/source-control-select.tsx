@@ -56,11 +56,12 @@ export default function SourceControlSelect({
           </Button>
         </ConnectSourceControl>
       </div>
-      {value && status.isSuccess && !status.data.connected && (
+      {value && (status.isError || (status.isSuccess && !status.data.connected)) && (
         <p className="text-destructive flex items-center gap-1.5 text-sm" role="alert">
           <TriangleAlertIcon className="size-4 shrink-0" />
-          Cannot connect with this source control. Its token may have expired or been revoked. Connect it again with a valid token and select the new
-          one.
+          {status.isError
+            ? 'Cannot check the connection of this source control.'
+            : 'Cannot connect with this source control. Its access may have expired or been revoked. Connect it again, then select it here.'}
         </p>
       )}
     </div>
