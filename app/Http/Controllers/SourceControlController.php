@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Actions\GithubApp\EditGithubAppSourceControl;
+use App\Actions\SourceControl\CheckSourceControlConnection;
 use App\Actions\SourceControl\ConnectSourceControl;
 use App\Actions\SourceControl\DeleteSourceControl;
 use App\Actions\SourceControl\EditSourceControl;
@@ -50,6 +51,14 @@ class SourceControlController extends Controller
             ->get();
 
         return SourceControlResource::collection($sourceControls);
+    }
+
+    #[Get('/{source_control}/status', name: 'source-controls.status')]
+    public function status(SourceControl $sourceControl): JsonResponse
+    {
+        $this->authorize('view', $sourceControl);
+
+        return response()->json(['connected' => app(CheckSourceControlConnection::class)->check($sourceControl)]);
     }
 
     #[Get('/{source_control}/repos', name: 'source-controls.repos')]
