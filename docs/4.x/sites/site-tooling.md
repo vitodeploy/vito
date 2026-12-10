@@ -26,6 +26,7 @@ Vito ships with the following tools out of the box:
 | **Yarn**     | 4, 3, 1                  | `yarn`                              |
 | **pnpm**     | 10, 9, 8                 | `pnpm`, `pnpx`                       |
 | **Python**   | 3.14, 3.13, 3.12, 3.11   | `python`, `python3`, `pip`, `pip3`  |
+| **Rust**     | 1.99, 1.98, 1.97         | `cargo`, `rustc`, `rustup`, `rustfmt` |
 | **.NET**     | 10, 9, 8                 | `dotnet`                            |
 | **Composer** | 2                        | `composer`                          |
 

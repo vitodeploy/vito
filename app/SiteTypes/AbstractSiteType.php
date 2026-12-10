@@ -144,6 +144,21 @@ abstract class AbstractSiteType implements SiteType
     /**
      * @throws SSHError
      */
+    protected function ensureEnvFile(): void
+    {
+        $this->site->server->ssh($this->site->user)->exec(
+            view('ssh.laravel.ensure-env', [
+                'envPath' => $this->site->resolveEnvPath(),
+                'examplePath' => $this->site->path.'/.env.example',
+            ]),
+            'ensure-env',
+            $this->site->id,
+        );
+    }
+
+    /**
+     * @throws SSHError
+     */
     protected function cloneRepository(): void
     {
         if (! $this->site->repository) {

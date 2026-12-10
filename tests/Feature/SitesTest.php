@@ -23,6 +23,7 @@ use App\Models\SourceControl;
 use App\Models\User;
 use App\SiteTypes\Blank;
 use App\SiteTypes\Laravel;
+use App\SiteTypes\LaravelRust;
 use App\SiteTypes\PHPBlank;
 use App\SiteTypes\Wordpress;
 use App\SourceControlProviders\Gitea;
@@ -742,6 +743,38 @@ test('create laravel site dispatches ensure env script', function () {
     SSH::assertExecutedContains("cp -- '{$examplePath}' '{$envPath}'");
     SSH::assertExecutedContains("touch -- '{$envPath}'");
     SSH::assertExecutedContains("chmod 640 -- '{$envPath}'");
+});
+
+test('create laravel rust site installs its toolchains and prepares the env file', function () {
+    SSH::fake();
+    Http::fake([
+        'https://api.github.com/repos/*/keys' => Http::response(['id' => 123], 201),
+        'https://api.github.com/repos/*' => Http::response([], 201),
+    ]);
+    $sourceControl = SourceControl::factory()->create(['provider' => Github::id(), 'user_id' => $this->user->id]);
+
+    $this->actingAs($this->user)->post(route('sites.store', ['server' => $this->server]), [
+        'type' => LaravelRust::id(),
+        'domain' => 'rust-example.com',
+        'rust_version' => '1.99',
+        'node_version' => '24',
+        'port' => 3000,
+        'repository' => 'test/test',
+        'branch' => 'main',
+        'user' => 'rusttest',
+        'source_control' => $sourceControl->id,
+    ])->assertSessionDoesntHaveErrors();
+
+    $site = Site::query()->where('domain', 'rust-example.com')->firstOrFail();
+    expect($site->status)->toBe(SiteStatus::READY)
+        ->and($site->port)->toBe(3000)
+        ->and($site->type_data['start_command'])->toBe('env SERVER_HOST=127.0.0.1 SERVER_PORT=3000 ./target/release/app')
+        ->and($site->isolatedUser->toolingVersion('rust'))->toBe('1.99')
+        ->and($site->isolatedUser->toolingVersion('node'))->toBe('24')
+        ->and($site->deploymentScript->content)->toContain('cargo build --release --locked', './target/release/app migrate --force');
+    SSH::assertExecutedContains('rust@1.99');
+    SSH::assertExecutedContains('node@24');
+    SSH::assertExecutedContains("cp -- '/home/rusttest/rust-example.com/.env.example' '/home/rusttest/rust-example.com/.env'");
 });
 
 test('see sites list', function () {

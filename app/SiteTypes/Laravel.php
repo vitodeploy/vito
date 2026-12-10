@@ -25,18 +25,7 @@ class Laravel extends PHPSite
     public function install(): void
     {
         parent::install();
-
-        $envPath = $this->site->type_data['env_path'] ?? $this->site->path.'/.env';
-        $examplePath = $this->site->path.'/.env.example';
-
-        $this->site->server->ssh($this->site->user)->exec(
-            view('ssh.laravel.ensure-env', [
-                'envPath' => $envPath,
-                'examplePath' => $examplePath,
-            ]),
-            'ensure-env',
-            $this->site->id,
-        );
+        $this->ensureEnvFile();
     }
 
     public function baseCommands(): array
