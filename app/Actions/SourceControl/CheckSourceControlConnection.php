@@ -3,7 +3,7 @@
 namespace App\Actions\SourceControl;
 
 use App\Models\SourceControl;
-use Throwable;
+use Exception;
 
 class CheckSourceControlConnection
 {
@@ -11,7 +11,7 @@ class CheckSourceControlConnection
     {
         try {
             return $sourceControl->provider()->connect();
-        } catch (Throwable) {
+        } catch (Exception) {
             return false;
         }
     }

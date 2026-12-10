@@ -59,7 +59,8 @@ export default function SourceControlSelect({
       {value && status.isSuccess && !status.data.connected && (
         <p className="text-destructive flex items-center gap-1.5 text-sm" role="alert">
           <TriangleAlertIcon className="size-4 shrink-0" />
-          Cannot connect with this source control. Its token may have expired. Update it in Settings → Source Controls.
+          Cannot connect with this source control. Its token may have expired or been revoked. Connect it again with a valid token and select the new
+          one.
         </p>
       )}
     </div>
