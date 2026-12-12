@@ -94,7 +94,22 @@ paths:
                   example: 1
                 plan:
                   type: string
-                  description: Server plan (required for non-custom provider)
+                  description: Server plan (required for non-custom providers). For Proxmox, choose a preset or use 'custom' with cores, memory and disk.
+                cores:
+                  type: integer
+                  minimum: 1
+                  description: CPU cores. Required only for the custom Proxmox plan.
+                  example: 4
+                memory:
+                  type: integer
+                  minimum: 1
+                  description: Memory in GiB. Required only for the custom Proxmox plan.
+                  example: 32
+                disk:
+                  type: integer
+                  minimum: 1
+                  description: Boot disk size in GiB. Required only for the custom Proxmox plan. A larger template disk keeps its size.
+                  example: 80
                 region:
                   type: string
                   description: Server region (required for non-custom provider). For Proxmox this is the node name.

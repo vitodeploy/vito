@@ -59,9 +59,14 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
 
     public function createRules(array $input): array
     {
+        $size = ['exclude_unless:plan,custom', 'required', 'numeric', 'integer', 'min:1'];
+
         return [
             'region' => ['required', 'string', 'regex:'.self::NODE_PATTERN],
-            'plan' => ['required', Rule::in(array_keys(self::PLANS))],
+            'plan' => ['required', 'string', Rule::in([...array_keys(self::PLANS), 'custom'])],
+            'cores' => $size,
+            'memory' => $size,
+            'disk' => $size,
             'static_ip' => [
                 'nullable',
                 'string',
@@ -146,12 +151,20 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
 
     public function data(array $input): array
     {
-        return [
+        $data = [
             'region' => $input['region'],
             'plan' => $input['plan'],
             'static_ip' => $input['static_ip'] ?? null,
             'gateway' => $input['gateway'] ?? null,
         ];
+
+        if ($input['plan'] === 'custom') {
+            $data['cores'] = (int) $input['cores'];
+            $data['memory'] = (int) $input['memory'];
+            $data['disk'] = (int) $input['disk'];
+        }
+
+        return $data;
     }
 
     /**
@@ -239,6 +252,7 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
                 'available' => ! isset($node['maxcpu'], $node['maxmem'])
                     || ($plan['cores'] <= $node['maxcpu'] && $node['maxmem'] >= $plan['memory'] * 1024 ** 3),
             ])
+            ->put('custom', ['label' => 'Custom', 'available' => true])
             ->all();
     }
 
@@ -388,15 +402,16 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
      */
     private function provision(): void
     {
-        $plan = self::PLANS[$this->server->provider_data['plan']];
-        $staticIp = $this->server->provider_data['static_ip'] ?? null;
+        $data = $this->server->provider_data;
+        $plan = $data['plan'] === 'custom' ? $data : self::PLANS[$data['plan']];
+        $staticIp = $data['static_ip'] ?? null;
 
         $config = [
             'cores' => $plan['cores'],
             'memory' => $plan['memory'] * 1024,
             'ciuser' => 'root',
             'sshkeys' => rawurlencode(trim($this->server->sshKey()['public_key'])),
-            'ipconfig0' => $staticIp ? 'ip='.$staticIp.',gw='.$this->server->provider_data['gateway'] : 'ip=dhcp',
+            'ipconfig0' => $staticIp ? 'ip='.$staticIp.',gw='.$data['gateway'] : 'ip=dhcp',
             'ciupgrade' => 0,
         ];
 
