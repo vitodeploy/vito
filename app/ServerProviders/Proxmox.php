@@ -37,6 +37,8 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
 
     private const NODE_PATTERN = '/^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$/';
 
+    private const TAG_PATTERN = '[a-z0-9_][a-z0-9_.+-]*';
+
     private const TASK_TIMEOUT_SECONDS = 30;
 
     public static function id(): string
@@ -62,6 +64,8 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
         return [
             'region' => ['required', 'string', 'regex:'.self::NODE_PATTERN],
             'plan' => ['required', Rule::in(array_keys(self::PLANS))],
+            'vmid' => ['nullable', 'integer', 'between:100,999999999'],
+            'tags' => ['nullable', 'string', 'regex:/\A'.self::TAG_PATTERN.'(?: *[,;] *'.self::TAG_PATTERN.')*\z/i'],
             'static_ip' => [
                 'nullable',
                 'string',
@@ -107,7 +111,7 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
         ];
 
         foreach (self::templateFields() as $field) {
-            $data[$field] = self::templateVmid($input[$field] ?? null);
+            $data[$field] = self::optionalVmid($input[$field] ?? null);
         }
 
         return $data;
@@ -134,7 +138,7 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
                 continue;
             }
 
-            $vmid = self::templateVmid($input[$field]);
+            $vmid = self::optionalVmid($input[$field]);
 
             if ($vmid !== ($credentials[$field] ?? null)) {
                 $credentials[$field] = $vmid;
@@ -149,6 +153,8 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
         return [
             'region' => $input['region'],
             'plan' => $input['plan'],
+            'requested_vmid' => self::optionalVmid($input['vmid'] ?? null),
+            'tags' => filled($input['tags'] ?? null) ? preg_replace('/ *[,;] */', ';', $input['tags']) : null,
             'static_ip' => $input['static_ip'] ?? null,
             'gateway' => $input['gateway'] ?? null,
         ];
@@ -278,7 +284,7 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
         }
 
         $node = $this->server->provider_data['region'];
-        $vmid = (int) $this->request('GET', '/cluster/nextid');
+        $vmid = $this->server->provider_data['requested_vmid'] ?? (int) $this->request('GET', '/cluster/nextid');
 
         $clone = [
             'newid' => $vmid,
@@ -297,6 +303,7 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
 
         $task = $this->request('POST', '/nodes/'.rawurlencode($template['node']).'/qemu/'.$templateId.'/clone', $clone);
 
+        $this->server->jsonForget('provider_data', 'requested_vmid', false);
         $this->server->jsonUpdate('provider_data', 'vmid', $vmid, false);
         $this->server->jsonUpdate('provider_data', 'task', $task, false);
 
@@ -402,6 +409,10 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
 
         if (! $staticIp) {
             $config['agent'] = 1;
+        }
+
+        if (isset($this->server->provider_data['tags'])) {
+            $config['tags'] = $this->server->provider_data['tags'];
         }
 
         $this->request('PUT', $this->vmPath().'/config', $config);
@@ -594,7 +605,7 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
         return 'https://'.($parts['host'] ?? '').(isset($parts['port']) ? ':'.$parts['port'] : '');
     }
 
-    private static function templateVmid(mixed $value): ?int
+    private static function optionalVmid(mixed $value): ?int
     {
         return empty($value) ? null : (int) $value;
     }
