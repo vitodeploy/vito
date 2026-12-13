@@ -8,19 +8,6 @@
 
 {{#verification_key}}
     Alias "/.well-known/acme-challenge/vito/{{verification_key}}" "/var/lib/vito/verify/{{verification_key}}"
-    <Directory "/var/lib/vito/verify/{{verification_key}}">
-        Options -Indexes
-        Require all granted
-        ForceType text/plain
-        Header always set Cache-Control "no-store"
-    </Directory>
-{{/verification_key}}
-    Alias /.well-known/acme-challenge/ /var/www/vito-acme/.well-known/acme-challenge/
-    <Directory "/var/www/vito-acme/.well-known/acme-challenge">
-        Require all granted
-    </Directory>
-
-{{#verification_key}}
     Alias "/.well-known/vito/{{verification_key}}" "/var/lib/vito/verify/{{verification_key}}"
     <Directory "/var/lib/vito/verify/{{verification_key}}">
         Options -Indexes
@@ -30,6 +17,11 @@
     </Directory>
 
 {{/verification_key}}
+    Alias /.well-known/acme-challenge/ /var/www/vito-acme/.well-known/acme-challenge/
+    <Directory "/var/www/vito-acme/.well-known/acme-challenge">
+        Require all granted
+    </Directory>
+
     RewriteEngine On
     RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
     RewriteCond %{REQUEST_URI} !^/\.well-known/vito/
@@ -49,6 +41,7 @@
 {{/pending_server_aliases}}
 
     Alias "/.well-known/acme-challenge/vito/{{verification_key}}" "/var/lib/vito/verify/{{verification_key}}"
+    Alias "/.well-known/vito/{{verification_key}}" "/var/lib/vito/verify/{{verification_key}}"
     <Directory "/var/lib/vito/verify/{{verification_key}}">
         Options -Indexes
         Require all granted
@@ -59,14 +52,6 @@
     Alias /.well-known/acme-challenge/ /var/www/vito-acme/.well-known/acme-challenge/
     <Directory "/var/www/vito-acme/.well-known/acme-challenge">
         Require all granted
-    </Directory>
-
-    Alias "/.well-known/vito/{{verification_key}}" "/var/lib/vito/verify/{{verification_key}}"
-    <Directory "/var/lib/vito/verify/{{verification_key}}">
-        Options -Indexes
-        Require all granted
-        ForceType text/plain
-        Header always set Cache-Control "no-store"
     </Directory>
 
     RewriteEngine On
@@ -126,6 +111,7 @@
 
 {{#verification_key}}
     Alias "/.well-known/acme-challenge/vito/{{verification_key}}" "/var/lib/vito/verify/{{verification_key}}"
+    Alias "/.well-known/vito/{{verification_key}}" "/var/lib/vito/verify/{{verification_key}}"
     <Directory "/var/lib/vito/verify/{{verification_key}}">
         Options -Indexes
         Require all granted
@@ -135,6 +121,12 @@
         ForceType text/plain
         Header always set Cache-Control "no-store"
     </Location>
+    <Location "/.well-known/vito/{{verification_key}}/">
+        Require all granted
+        ForceType text/plain
+        Header always set Cache-Control "no-store"
+    </Location>
+
 {{/verification_key}}
     Alias /.well-known/acme-challenge/ /var/www/vito-acme/.well-known/acme-challenge/
     <Directory "/var/www/vito-acme/.well-known/acme-challenge">
@@ -144,19 +136,6 @@
         Require all granted
     </Location>
 
-{{#verification_key}}
-    Alias "/.well-known/vito/{{verification_key}}" "/var/lib/vito/verify/{{verification_key}}"
-    <Directory "/var/lib/vito/verify/{{verification_key}}">
-        Options -Indexes
-        Require all granted
-    </Directory>
-    <Location "/.well-known/vito/{{verification_key}}/">
-        Require all granted
-        ForceType text/plain
-        Header always set Cache-Control "no-store"
-    </Location>
-
-{{/verification_key}}
 {{#redirect_locations}}
     SSLProxyEngine On
     SSLProxyVerify none
@@ -286,19 +265,6 @@
 {{/has_ssl}}
 {{#verification_key}}
     Alias "/.well-known/acme-challenge/vito/{{verification_key}}" "/var/lib/vito/verify/{{verification_key}}"
-    <Directory "/var/lib/vito/verify/{{verification_key}}">
-        Options -Indexes
-        Require all granted
-        ForceType text/plain
-        Header always set Cache-Control "no-store"
-    </Directory>
-{{/verification_key}}
-    Alias /.well-known/acme-challenge/ /var/www/vito-acme/.well-known/acme-challenge/
-    <Directory "/var/www/vito-acme/.well-known/acme-challenge">
-        Require all granted
-    </Directory>
-
-{{#verification_key}}
     Alias "/.well-known/vito/{{verification_key}}" "/var/lib/vito/verify/{{verification_key}}"
     <Directory "/var/lib/vito/verify/{{verification_key}}">
         Options -Indexes
@@ -308,6 +274,11 @@
     </Directory>
 
 {{/verification_key}}
+    Alias /.well-known/acme-challenge/ /var/www/vito-acme/.well-known/acme-challenge/
+    <Directory "/var/www/vito-acme/.well-known/acme-challenge">
+        Require all granted
+    </Directory>
+
     RewriteEngine On
     RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
     RewriteCond %{REQUEST_URI} !^/\.well-known/vito/

@@ -9,6 +9,7 @@
     </Directory>
 
     Alias /.well-known/acme-challenge/vito/ /var/lib/vito/verify/
+    Alias /.well-known/vito/ /var/lib/vito/verify/
     <Directory /var/lib/vito/verify>
         Options -Indexes
         Require all granted
@@ -19,14 +20,6 @@
     Alias /.well-known/acme-challenge/ /var/www/vito-acme/.well-known/acme-challenge/
     <Directory /var/www/vito-acme/.well-known/acme-challenge>
         Require all granted
-    </Directory>
-
-    Alias /.well-known/vito/ /var/lib/vito/verify/
-    <Directory /var/lib/vito/verify>
-        Options -Indexes
-        Require all granted
-        ForceType text/plain
-        Header always set Cache-Control "no-store"
     </Directory>
 
     Header always set X-Content-Type-Options "nosniff"
