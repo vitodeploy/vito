@@ -6,6 +6,15 @@
 {{/force_ssl_aliases}}
     DocumentRoot {{web_root}}
 
+{{#verification_key}}
+    Alias "/.well-known/acme-challenge/vito/{{verification_key}}" "/var/lib/vito/verify/{{verification_key}}"
+    <Directory "/var/lib/vito/verify/{{verification_key}}">
+        Options -Indexes
+        Require all granted
+        ForceType text/plain
+        Header always set Cache-Control "no-store"
+    </Directory>
+{{/verification_key}}
     Alias /.well-known/acme-challenge/ /var/www/vito-acme/.well-known/acme-challenge/
     <Directory "/var/www/vito-acme/.well-known/acme-challenge">
         Require all granted
@@ -38,6 +47,14 @@
 {{#pending_server_aliases}}
     ServerAlias {{name}}
 {{/pending_server_aliases}}
+
+    Alias "/.well-known/acme-challenge/vito/{{verification_key}}" "/var/lib/vito/verify/{{verification_key}}"
+    <Directory "/var/lib/vito/verify/{{verification_key}}">
+        Options -Indexes
+        Require all granted
+        ForceType text/plain
+        Header always set Cache-Control "no-store"
+    </Directory>
 
     Alias /.well-known/acme-challenge/ /var/www/vito-acme/.well-known/acme-challenge/
     <Directory "/var/www/vito-acme/.well-known/acme-challenge">
@@ -107,6 +124,18 @@
         Require all denied
     </LocationMatch>
 
+{{#verification_key}}
+    Alias "/.well-known/acme-challenge/vito/{{verification_key}}" "/var/lib/vito/verify/{{verification_key}}"
+    <Directory "/var/lib/vito/verify/{{verification_key}}">
+        Options -Indexes
+        Require all granted
+    </Directory>
+    <Location "/.well-known/acme-challenge/vito/{{verification_key}}/">
+        Require all granted
+        ForceType text/plain
+        Header always set Cache-Control "no-store"
+    </Location>
+{{/verification_key}}
     Alias /.well-known/acme-challenge/ /var/www/vito-acme/.well-known/acme-challenge/
     <Directory "/var/www/vito-acme/.well-known/acme-challenge">
         Require all granted
@@ -255,6 +284,15 @@
     SSLCertificateFile {{ssl_certificate_path}}
     SSLCertificateKeyFile {{ssl_certificate_key_path}}
 {{/has_ssl}}
+{{#verification_key}}
+    Alias "/.well-known/acme-challenge/vito/{{verification_key}}" "/var/lib/vito/verify/{{verification_key}}"
+    <Directory "/var/lib/vito/verify/{{verification_key}}">
+        Options -Indexes
+        Require all granted
+        ForceType text/plain
+        Header always set Cache-Control "no-store"
+    </Directory>
+{{/verification_key}}
     Alias /.well-known/acme-challenge/ /var/www/vito-acme/.well-known/acme-challenge/
     <Directory "/var/www/vito-acme/.well-known/acme-challenge">
         Require all granted
