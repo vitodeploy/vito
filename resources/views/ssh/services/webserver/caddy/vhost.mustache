@@ -33,6 +33,12 @@
         header Cache-Control "no-store"
         file_server
     }
+
+    handle_path /.well-known/acme-challenge/vito/{{verification_key}}/* {
+        root * /var/lib/vito/verify/{{verification_key}}
+        header Cache-Control "no-store"
+        file_server
+    }
     {{/verification_key}}
 
     {{#is_component}}
@@ -151,6 +157,12 @@
         file_server
     }
 
+    handle_path /.well-known/acme-challenge/vito/{{verification_key}}/* {
+        root * /var/lib/vito/verify/{{verification_key}}
+        header Cache-Control "no-store"
+        file_server
+    }
+
     handle {
         redir https://{host}{uri} permanent
     }
@@ -160,6 +172,12 @@
 {{#has_pending_verification}}
 {{#pending_verification_domains}}{{address}} {{/pending_verification_domains}}{
     handle_path /.well-known/vito/{{verification_key}}/* {
+        root * /var/lib/vito/verify/{{verification_key}}
+        header Cache-Control "no-store"
+        file_server
+    }
+
+    handle_path /.well-known/acme-challenge/vito/{{verification_key}}/* {
         root * /var/lib/vito/verify/{{verification_key}}
         header Cache-Control "no-store"
         file_server
@@ -179,6 +197,12 @@
 
     {{#verification_key}}
     handle_path /.well-known/vito/{{verification_key}}/* {
+        root * /var/lib/vito/verify/{{verification_key}}
+        header Cache-Control "no-store"
+        file_server
+    }
+
+    handle_path /.well-known/acme-challenge/vito/{{verification_key}}/* {
         root * /var/lib/vito/verify/{{verification_key}}
         header Cache-Control "no-store"
         file_server

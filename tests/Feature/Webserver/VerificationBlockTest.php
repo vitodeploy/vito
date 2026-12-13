@@ -25,6 +25,7 @@ test('nginx renders verification location when key present', function () {
     $vhost = $this->site->webserver()->generateVhost($this->site);
 
     $this->assertStringContainsString('location ^~ /.well-known/vito/abc123XYZverification/', $vhost);
+    $this->assertStringContainsString('location ^~ /.well-known/acme-challenge/vito/abc123XYZverification/', $vhost);
     $this->assertStringContainsString('alias /var/lib/vito/verify/abc123XYZverification/', $vhost);
     $this->assertStringContainsString('add_header Cache-Control "no-store"', $vhost);
 });
@@ -43,6 +44,7 @@ test('nginx omits verification location when key missing', function () {
     $vhost = app(GenerateNginxConfig::class)->generate($this->site);
 
     $this->assertStringNotContainsString('/.well-known/vito/', $vhost);
+    $this->assertStringNotContainsString('/.well-known/acme-challenge/vito/', $vhost);
 });
 
 test('nginx acme location renders outside basic auth', function () {
@@ -72,6 +74,7 @@ test('caddy renders verification handle when key present', function () {
     $vhost = $webserver->handler()->generateVhost($this->site);
 
     $this->assertStringContainsString('handle_path /.well-known/vito/caddyKey99/*', $vhost);
+    $this->assertStringContainsString('handle_path /.well-known/acme-challenge/vito/caddyKey99/*', $vhost);
     $this->assertStringContainsString('root * /var/lib/vito/verify/caddyKey99', $vhost);
 });
 
@@ -167,6 +170,7 @@ test('nginx serves the challenge for pending alias domains before they are activ
 
     $this->assertMatchesRegularExpression('/server_name pending\.example\.com;/', $vhost);
     $this->assertStringContainsString('location ^~ /.well-known/vito/pendingKey77/', $vhost);
+    $this->assertStringContainsString('location ^~ /.well-known/acme-challenge/vito/pendingKey77/', $vhost);
     $this->assertStringNotContainsString('server_name '.$this->site->domain.' pending.example.com', $vhost);
 });
 
@@ -249,6 +253,10 @@ test('apache renders verification block when key present', function () {
 
     $this->assertStringContainsString('Alias "/.well-known/vito/apacheKey77" "/var/lib/vito/verify/apacheKey77"', $vhost);
     $this->assertStringContainsString('<Location "/.well-known/vito/apacheKey77/">', $vhost);
+    $this->assertStringContainsString('Alias "/.well-known/acme-challenge/vito/apacheKey77" "/var/lib/vito/verify/apacheKey77"', $vhost);
+    $this->assertStringContainsString('<Location "/.well-known/acme-challenge/vito/apacheKey77/">', $vhost);
+    expect(strpos($vhost, 'Alias "/.well-known/acme-challenge/vito/apacheKey77"'))
+        ->toBeLessThan(strpos($vhost, 'Alias /.well-known/acme-challenge/ '));
     $this->assertStringContainsString('Header always set Cache-Control "no-store"', $vhost);
 });
 
@@ -268,6 +276,7 @@ test('apache omits verification block when key missing', function () {
     $vhost = $this->server->webserver()->handler()->configGenerator()->generate($this->site);
 
     $this->assertStringNotContainsString('/.well-known/vito/', $vhost);
+    $this->assertStringNotContainsString('/.well-known/acme-challenge/vito/', $vhost);
 });
 
 test('apache serves the challenge for pending alias domains before they are active', function () {
@@ -295,6 +304,7 @@ test('apache serves the challenge for pending alias domains before they are acti
         ->and($sitePosition)->not->toBeFalse()
         ->and($pendingPosition)->toBeLessThan($sitePosition);
     $this->assertStringContainsString('Alias "/.well-known/vito/pendingKey77" "/var/lib/vito/verify/pendingKey77"', $vhost);
+    $this->assertStringContainsString('Alias "/.well-known/acme-challenge/vito/pendingKey77" "/var/lib/vito/verify/pendingKey77"', $vhost);
     $this->assertStringContainsString('RewriteRule ^ - [R=404,L]', $vhost);
     $this->assertStringNotContainsString('ServerAlias pending.example.com', $vhost);
 });
