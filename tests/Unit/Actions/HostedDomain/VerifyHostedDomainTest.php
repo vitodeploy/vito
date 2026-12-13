@@ -62,6 +62,11 @@ function fakeChallengeResponses(HostedDomain $domain, object $test, array $statu
         }
 
         $path = parse_url($url, PHP_URL_PATH);
+
+        if (! str_starts_with($path, '/.well-known/')) {
+            return Http::response('', 200);
+        }
+
         $paths[] = $path;
         $expected = hash_hmac('sha256', implode("\n", [
             (string) $test->site->server_id,
