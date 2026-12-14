@@ -16,6 +16,7 @@ use App\RuntimePresets\Bun;
 use App\RuntimePresets\Custom;
 use App\RuntimePresets\Go;
 use App\RuntimePresets\Laravel;
+use App\RuntimePresets\LaravelRust;
 use App\RuntimePresets\NodeJS;
 use App\RuntimePresets\PHP;
 use App\RuntimePresets\Pnpm;
@@ -70,6 +71,7 @@ test('built-in runtime presets resolve and expose public bootstrap descriptors',
     ['static', StaticSite::class, WebMode::STATIC, null],
     ['custom', Custom::class, WebMode::PROXY, null],
     ['laravel', Laravel::class, WebMode::FPM, 'composer'],
+    ['laravel-rust', LaravelRust::class, WebMode::PROXY, 'rust'],
 ]);
 
 test('runtime requirements use the selected version without imposing server-wide mise services', function (string $id, array $services) {
@@ -90,6 +92,7 @@ test('runtime requirements use the selected version without imposing server-wide
     ['bun', []],
     ['go', []],
     ['rust', []],
+    ['laravel-rust', []],
     ['python', []],
     ['static', []],
     ['custom', []],
@@ -135,6 +138,23 @@ test('compiled and python runtimes seed release-local build scripts', function (
     ['rust', "if [ -f Cargo.lock ]; then\n  cargo build --release --locked\nelse\n  cargo build --release\nfi\n"],
     ['python', "python -m venv .venv\nif [ -f requirements.txt ]; then\n  .venv/bin/python -m pip install -r requirements.txt\nelif [ -f pyproject.toml ] || [ -f setup.py ]; then\n  .venv/bin/python -m pip install .\nfi\n"],
 ]);
+
+test('laravel rust suggests release-local build, migration, process and scheduler defaults', function () {
+    $preset = new LaravelRust;
+
+    expect($preset->defaultScripts())->toBe([
+        'build' => "if [ -f Cargo.lock ]; then\n  cargo build --release --locked\nelse\n  cargo build --release\nfi\nif [ -f package.json ]; then\n  if [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then\n    npm ci\n  else\n    npm install\n  fi\n  npm run build --if-present\nfi\n",
+        'pre-release' => "./target/release/app migrate --force\n",
+        'post-release' => '',
+    ])
+        ->and($preset->startCommand())->toBe('SERVER_HOST=127.0.0.1 SERVER_PORT=$PORT ./target/release/app')
+        ->and($preset->schedulerCommand())->toBe('./target/release/app schedule:run')
+        ->and($preset->sharedPaths())->toBe(['storage'])
+        ->and($preset->webRoot())->toBeNull()
+        ->and($preset->suggestsDatabase())->toBeTrue()
+        ->and($preset->additionalTooling())->toBe((new Laravel)->additionalTooling())
+        ->and($preset->creationForm()->toArray())->toBe((new Laravel)->creationForm()->toArray());
+});
 
 test('runtime suggestions are empty unless the preset supplies them', function () {
     foreach ([new StaticSite, new Custom] as $preset) {
@@ -265,6 +285,12 @@ test('runtime detection recognizes repositories and narrows versions to their co
     'rust stable keeps choices' => ['rust', ['Cargo.toml' => '[package]', 'rust-toolchain' => 'stable'], ['1.99', '1.98', '1.97']],
     'rust requires a manifest' => ['rust', ['rust-toolchain' => '1.99'], null],
     'rust skips php repositories' => ['rust', ['Cargo.toml' => '', 'composer.json' => '{}'], null],
+    'rust minimum version from the manifest' => ['rust', ['Cargo.toml' => "[package]\nname = \"app\"\nrust-version = \"1.98\""], ['1.99', '1.98']],
+    'rust toolchain wins over the manifest minimum' => ['rust', ['Cargo.toml' => "[package]\nrust-version = \"1.98\"", 'rust-toolchain' => '1.97'], ['1.97']],
+    'laravel rust starter manifest' => ['laravel-rust', ['Cargo.toml' => "[package]\nname = \"app\"\nrust-version = \"1.99\"\n\n[dependencies]\nlaravel-rust = { version = \"0.2\", features = [\"database-postgres\"] }"], ['1.99']],
+    'laravel rust dependency table' => ['laravel-rust', ['Cargo.toml' => "[package]\nname = \"app\"\n\n[dependencies.laravel-rust]\nversion = \"0.2\""], ['1.99', '1.98', '1.97']],
+    'laravel rust ignores plain rust' => ['laravel-rust', ['Cargo.toml' => "[package]\nname = \"app\"\n\n[dependencies]\n# laravel-rust = \"0.2\"\nlaravel-rust-helpers = \"1\""], null],
+    'laravel rust skips php repositories' => ['laravel-rust', ['Cargo.toml' => 'laravel-rust = "0.2"', 'composer.json' => '{}'], null],
     'python requirements' => ['python', ['requirements.txt' => 'gunicorn'], ['3.14', '3.13', '3.12', '3.11']],
     'python pyproject with version' => ['python', ['pyproject.toml' => '[project]', '.python-version' => "3.12.4\n"], ['3.12']],
     'python project bounded range' => ['python', ['pyproject.toml' => "[project]\nrequires-python = \">=3.12,<3.14\""], ['3.13', '3.12']],
@@ -374,11 +400,14 @@ test('laravel seeds environment variables and validates a pasted key', function 
         ->and($generated['APP_ENV'])->toBe(['value' => 'staging', 'is_secret' => false])
         ->and($generated['APP_DEBUG']['value'])->toBe('false')
         ->and($pasted['APP_KEY']['value'])->toBe($key)
-        ->and((new PHP)->defaultVariables($environment, []))->toBe([]);
+        ->and((new PHP)->defaultVariables($environment, []))->toBe([])
+        ->and(array_keys((new LaravelRust)->defaultVariables($environment, [])))->toBe(['APP_KEY', 'APP_ENV', 'APP_DEBUG'])
+        ->and((new LaravelRust)->defaultVariables($environment, ['app_key' => $key])['APP_KEY']['value'])->toBe($key);
 });
 
 test('a pasted laravel key must be one laravel can use', function (mixed $key, bool $valid) {
-    expect(Validator::make(['app_key' => $key], (new Laravel)->creationRules())->passes())->toBe($valid);
+    expect(Validator::make(['app_key' => $key], (new Laravel)->creationRules())->passes())->toBe($valid)
+        ->and(Validator::make(['app_key' => $key], (new LaravelRust)->creationRules())->passes())->toBe($valid);
 })->with([
     'aes-256 base64' => ['base64:'.base64_encode(str_repeat('a', 32)), true],
     'aes-128 base64' => ['base64:'.base64_encode(str_repeat('a', 16)), true],
