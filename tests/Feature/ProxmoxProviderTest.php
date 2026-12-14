@@ -178,7 +178,7 @@ test('proxmox plans larger than the node are unavailable', function () {
     ]);
 });
 
-test('create proxmox server clones the mapped template', function () {
+test('create proxmox server clones the mapped template', function (array $input, int $vmid, ?string $tags) {
     $this->actingAs($this->user);
 
     Queue::fake();
@@ -191,6 +191,7 @@ test('create proxmox server clones the mapped template', function () {
     ]);
 
     $this->post(route('servers.store'), [
+        ...$input,
         'provider' => Proxmox::id(),
         'server_provider' => $this->proxmox->id,
         'name' => 'Web 1',
@@ -205,21 +206,59 @@ test('create proxmox server clones the mapped template', function () {
 
     expect($server->ip)->toBe('192.168.1.50')
         ->and($server->ssh_user)->toBe('root')
-        ->and($server->provider_data)->toMatchArray([
+        ->and($server->provider_data)->not->toHaveKey('requested_vmid')
+        ->toMatchArray([
             'region' => 'pve2',
             'plan' => 'medium',
-            'vmid' => 102,
+            'vmid' => $vmid,
+            'tags' => $tags,
             'task' => 'UPID:pve:0001:qmclone:9000:vito@pve!vito:',
         ]);
 
+    if (filled($input['vmid'] ?? null)) {
+        Http::assertNotSent(fn (Request $request): bool => str_ends_with($request->url(), '/cluster/nextid'));
+    }
+
     Http::assertSent(fn (Request $request): bool => str_ends_with($request->url(), '/nodes/pve/qemu/9000/clone')
-        && $request['newid'] == 102
+        && $request['newid'] == $vmid
+        && ! isset($request['tags'])
         && $request['name'] === 'web-1'
         && $request['description'] === 'Managed by Vito (server #'.$server->id.')'
         && $request['full'] == 1
         && $request['target'] === 'pve2');
 
     Queue::assertPushed(InstallJob::class);
+})->with([
+    'automatic id' => [[], 102, null],
+    'blank fields' => [['vmid' => '', 'tags' => ''], 102, null],
+    'explicit id and tags' => [['vmid' => '150', 'tags' => 'vito, web-1; region.eu'], 150, 'vito;web-1;region.eu'],
+    'tags only' => [['tags' => '0'], 102, '0'],
+]);
+
+test('an occupied proxmox vm id reports the clone error without touching the existing vm', function () {
+    $this->actingAs($this->user);
+
+    Queue::fake();
+    Http::fake([
+        '*/api2/json/cluster/resources*' => Http::response(['data' => [
+            ['vmid' => 9000, 'node' => 'pve', 'template' => 1, 'type' => 'qemu'],
+        ]]),
+        '*/api2/json/nodes/pve/qemu/9000/clone' => Http::response(['message' => 'VM 101 already exists'], 500),
+    ]);
+
+    $this->post(route('servers.store'), [
+        'provider' => Proxmox::id(),
+        'server_provider' => $this->proxmox->id,
+        'name' => 'duplicate',
+        'os' => OperatingSystem::UBUNTU24->value,
+        'region' => 'pve',
+        'plan' => 'medium',
+        'vmid' => 101,
+    ])->assertSessionHasErrors(['provider' => 'Proxmox API error (500): VM 101 already exists']);
+
+    Http::assertSentCount(2);
+    Queue::assertNotPushed(InstallJob::class);
+    $this->assertDatabaseMissing('servers', ['name' => 'duplicate']);
 });
 
 test('create ubuntu 26 proxmox server clones its template', function () {
@@ -304,6 +343,12 @@ test('cannot create proxmox server with invalid input', function (array $input, 
     'ip without gateway' => [['static_ip' => '192.168.1.50/24'], 'gateway'],
     'unknown plan' => [['plan' => 'huge'], 'plan'],
     'unsafe node' => [['region' => '../../access'], 'region'],
+    'reserved vm id' => [['vmid' => 99], 'vmid'],
+    'oversized vm id' => [['vmid' => 1000000000], 'vmid'],
+    'fractional vm id' => [['vmid' => '150.5'], 'vmid'],
+    'invalid tag' => [['tags' => 'vito, -web'], 'tags'],
+    'empty tag' => [['tags' => 'vito;;web'], 'tags'],
+    'space inside tag' => [['tags' => 'web server'], 'tags'],
 ]);
 
 test('proxmox configures and starts the vm once the clone finishes', function (array $providerData, string $ipConfig, bool $agent) {
@@ -340,6 +385,7 @@ test('proxmox configures and starts the vm once the clone finishes', function (a
         && $request['sshkeys'] === $publicKey
         && $request['ipconfig0'] === $ipConfig
         && $request['ciupgrade'] == 0
+        && ($request['tags'] ?? null) === ($providerData['tags'] ?? null)
         && isset($request['agent']) === $agent);
     Http::assertSent(fn (Request $request): bool => str_ends_with($request->url(), '/qemu/101/resize')
         && $request['disk'] === 'scsi0'
@@ -348,6 +394,7 @@ test('proxmox configures and starts the vm once the clone finishes', function (a
         && str_ends_with($request->url(), '/qemu/101/status/start'));
 })->with([
     'dhcp' => [[], 'ip=dhcp', true],
+    'tagged vm' => [['tags' => 'vito;web-1'], 'ip=dhcp', true],
     'static ip' => [['static_ip' => '192.168.1.50/24', 'gateway' => '192.168.1.1'], 'ip=192.168.1.50/24,gw=192.168.1.1', false],
 ]);
 

@@ -98,6 +98,16 @@ paths:
                 region:
                   type: string
                   description: Server region (required for non-custom provider). For Proxmox this is the node name.
+                vmid:
+                  type: integer
+                  minimum: 100
+                  maximum: 999999999
+                  description: Proxmox only. Omit to use the next free VM ID.
+                  example: 150
+                tags:
+                  type: string
+                  description: Proxmox only. Comma- or semicolon-separated tags to set on the cloned VM. Omit to leave tags unchanged.
+                  example: 'vito, web'
                 static_ip:
                   type: string
                   description: Proxmox only. Static IPv4 address in CIDR notation. Leave empty to use DHCP, which needs qemu-guest-agent in the template.
