@@ -16,6 +16,8 @@ export interface SecurityScore {
 export interface AutoUpdateState {
   enabled: boolean;
   schedule?: string | null;
+  next_run_at?: string | null;
+  timezone?: string;
 }
 
 export interface PasswordAuthState {
@@ -31,4 +33,14 @@ export interface RootLoginState {
   status: string;
   status_color: SecurityStatusColor;
   manageable: boolean;
+}
+
+export interface UpdatePackage {
+  name: string;
+  current: string;
+  candidate: string;
+  security: boolean;
+  kind: 'regular' | 'held_back' | 'kernel';
+  approved: boolean;
+  ignored: boolean;
 }

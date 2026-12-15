@@ -52,7 +52,7 @@ function AutoUpdateCard({ server, autoUpdate }: { server: number; autoUpdate: Au
   const save = () => form.post(`/servers/${server}/security/auto-update`, { preserveScroll: true });
 
   return (
-    <Card>
+    <Card id="automatic-updates" className="scroll-mt-4">
       <CardHeader>
         <div className="flex items-center justify-between gap-2">
           <div className="space-y-1.5">

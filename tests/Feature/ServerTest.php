@@ -819,7 +819,7 @@ test('update server', function () {
 
     $this->actingAs($this->user);
 
-    $this->post(route('servers.update', $this->server))
+    $this->post(route('servers.update', $this->server), ['kernel_approved' => false])
         ->assertSessionDoesntHaveErrors();
 
     $this->server->refresh();
@@ -874,20 +874,6 @@ test('auto update is silent when nothing changed', function () {
     app(Update::class)->update($this->server, notify: true);
 
     Notifier::shouldNotHaveReceived('send');
-});
-
-test('update kernel', function () {
-    SSH::fake("Available updates:0\nKernel updates:0");
-
-    $this->actingAs($this->user);
-
-    $this->post(route('servers.update-kernel', $this->server))
-        ->assertSessionDoesntHaveErrors();
-
-    $this->server->refresh();
-
-    expect($this->server->status)->toEqual(ServerStatus::DISCONNECTED);
-    expect($this->server->kernel_updates)->toEqual(0);
 });
 
 test('only owner can transfer server', function () {
@@ -1289,10 +1275,7 @@ test('user role cannot manage server operations', function () {
     $this->post(route('servers.check-for-updates', $this->server))
         ->assertForbidden();
 
-    $this->post(route('servers.update', $this->server))
-        ->assertForbidden();
-
-    $this->post(route('servers.update-kernel', $this->server))
+    $this->post(route('servers.update', $this->server), ['kernel_approved' => false])
         ->assertForbidden();
 });
 
@@ -1314,7 +1297,7 @@ test('admin role can manage server operations', function () {
         ->assertSessionDoesntHaveErrors();
 
     SSH::fake('Available updates:0');
-    $this->post(route('servers.update', $this->server))
+    $this->post(route('servers.update', $this->server), ['kernel_approved' => false])
         ->assertSessionDoesntHaveErrors();
 });
 
@@ -1336,7 +1319,7 @@ test('owner role can manage server operations', function () {
         ->assertSessionDoesntHaveErrors();
 
     SSH::fake('Available updates:0');
-    $this->post(route('servers.update', $this->server))
+    $this->post(route('servers.update', $this->server), ['kernel_approved' => false])
         ->assertSessionDoesntHaveErrors();
 });
 
