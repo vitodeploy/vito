@@ -158,7 +158,9 @@ function AutoUpdateBanner({ serverId, autoUpdate }: { serverId: number; autoUpda
       <InfoIcon className="text-info h-4 w-4 shrink-0" />
       <div className="min-w-0 flex-1 text-sm">
         <p className="font-medium">
-          {nextRun ? `Automatic updates run next ${nextRun.format('ddd D MMM, HH:mm')} ${autoUpdate.timezone ?? ''} (${nextRun.fromNow()})` : 'Automatic updates are on'}
+          {nextRun
+            ? `Automatic updates run next ${nextRun.format('ddd D MMM, HH:mm')} ${autoUpdate.timezone ?? ''} (${nextRun.fromNow()})`
+            : 'Automatic updates are on'}
         </p>
         <p className="text-muted-foreground mt-0.5">
           Each run applies regular updates plus any approved held-back upgrades and approved kernel updates. Approved kernel updates restart the
@@ -268,7 +270,9 @@ export default function Updates() {
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    {pkg.approved && <DropdownMenuItem onSelect={() => approve({ package: pkg.name, approved: false })}>Revoke approval</DropdownMenuItem>}
+                    {pkg.approved && (
+                      <DropdownMenuItem onSelect={() => approve({ package: pkg.name, approved: false })}>Revoke approval</DropdownMenuItem>
+                    )}
                     {pkg.ignored && <DropdownMenuItem onSelect={() => approve({ package: pkg.name, ignored: false })}>Unignore</DropdownMenuItem>}
                     {!pkg.approved && <DropdownMenuItem onSelect={() => approve({ package: pkg.name, approved: true })}>Approve</DropdownMenuItem>}
                     {!pkg.ignored && <DropdownMenuItem onSelect={() => approve({ package: pkg.name, ignored: true })}>Ignore</DropdownMenuItem>}
