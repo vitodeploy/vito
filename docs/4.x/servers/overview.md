@@ -63,6 +63,8 @@ The following alerts can appear:
 Shown when the kernel or a critical package has been updated and the server needs a reboot to
 complete the upgrade. Provides a **Restart** action.
 
+On Ubuntu, Vito relies on the system's own reboot-required flag. Debian doesn't always set it, so on Debian servers Vito also compares the running kernel with the installed one: the alert appears when a newer kernel of the same flavour is installed, or when the running kernel's package has been updated in place.
+
 ### Package updates available
 
 Shown when the server has pending OS package updates. It includes the number of packages the next

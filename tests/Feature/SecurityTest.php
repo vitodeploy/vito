@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\Server\Update;
+use App\Enums\OperatingSystem;
 use App\Enums\SecurityControlStatus;
 use App\Enums\ServerStatus;
 use App\Enums\ServiceStatus;
@@ -750,7 +751,7 @@ test('update installs approved packages and clears approvals', function () {
 
     app(Update::class)->update($this->server);
 
-    SSH::assertExecutedContains("install --only-upgrade --no-remove -y 'libfoo=1.1'");
+    SSH::assertExecutedContains("HELD_BACK=$(vito_current_pins 'libfoo=1.1')");
     SSH::assertExecutedContains("apt-mark showauto 'libfoo'");
     expect($this->server->refresh()->feature_data['package_updates']['approved'])->toBe([]);
 });
@@ -768,8 +769,11 @@ test('upgrade script installs regular, then held-back, then kernel packages', fu
     $lines = collect(explode("\n", view('ssh.os.upgrade', ['packages' => "'libfoo=1.1'", 'packageNames' => "'libfoo'", 'kernelPackages' => "'linux-generic=6.8.0.50'", 'kernelPackageNames' => "'linux-generic'"])->render()));
 
     $upgrade = $lines->search(fn (string $line) => str_contains($line, ' upgrade -y'));
-    $heldBack = $lines->search(fn (string $line) => str_contains($line, "install --only-upgrade --no-remove -y 'libfoo=1.1'"));
-    $kernel = $lines->search(fn (string $line) => str_contains($line, "install --only-upgrade --no-remove -y 'linux-generic=6.8.0.50'"));
+    $heldBack = $lines->search(fn (string $line) => str_contains($line, 'install --only-upgrade --no-remove -y $HELD_BACK'));
+    $kernel = $lines->search(fn (string $line) => str_contains($line, 'install --only-upgrade --no-remove -y $KERNEL'));
+
+    expect($lines->contains("HELD_BACK=$(vito_current_pins 'libfoo=1.1') || true"))->toBeTrue()
+        ->and($lines->contains("KERNEL=$(vito_current_pins 'linux-generic=6.8.0.50') || KERNEL=\"\""))->toBeTrue();
 
     expect($upgrade)->toBeInt()
         ->and($heldBack)->toBeGreaterThan($upgrade)
@@ -807,8 +811,8 @@ test('update installs approved kernel packages and restarts the server', functio
 
     app(Update::class)->update($this->server);
 
-    SSH::assertExecutedContains("install --only-upgrade --no-remove -y 'libfoo=1.1'");
-    SSH::assertExecutedContains("install --only-upgrade --no-remove -y 'linux-generic=6.8.0.50'");
+    SSH::assertExecutedContains("HELD_BACK=$(vito_current_pins 'libfoo=1.1')");
+    SSH::assertExecutedContains("KERNEL=$(vito_current_pins 'linux-generic=6.8.0.50')");
     SSH::assertExecutedContains('sudo reboot');
     $this->server->refresh();
     expect($this->server->status)->toBe(ServerStatus::DISCONNECTED);
@@ -821,10 +825,27 @@ test('update does not restart when the approved kernel step installed nothing', 
 
     app(Update::class)->update($this->server);
 
-    SSH::assertExecutedContains("install --only-upgrade --no-remove -y 'linux-generic=6.8.0.50'");
+    SSH::assertExecutedContains("KERNEL=$(vito_current_pins 'linux-generic=6.8.0.50')");
     SSH::assertNotExecutedContains('sudo reboot');
     expect($this->server->refresh()->status)->not->toBe(ServerStatus::DISCONNECTED);
 });
+
+test('debian servers detect a pending reboot from the running kernel', function (OperatingSystem $os, bool $kernelCheck) {
+    $this->server->update(['os' => $os]);
+    SSH::fake("Packages upgraded:0\nKernel upgraded:0\nReboot required:1\nreboot_required:1");
+
+    expect($this->server->os()->upgrade()['reboot_required'])->toBeTrue();
+    expect($this->server->os()->resourceInfo()['reboot_required'])->toBeTrue();
+
+    $kernelCheck
+        ? SSH::assertExecutedContains('dpkg-query -W')
+        : SSH::assertNotExecutedContains('dpkg-query -W');
+    SSH::assertExecutedContains('[ -f /var/run/reboot-required ]');
+})->with([
+    'debian 12' => [OperatingSystem::DEBIAN12, true],
+    'debian 13' => [OperatingSystem::DEBIAN13, true],
+    'ubuntu 24' => [OperatingSystem::UBUNTU24, false],
+]);
 
 test('upgrade rejects unsafe package versions', function () {
     SSH::fake();

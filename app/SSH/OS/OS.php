@@ -86,6 +86,7 @@ class OS
                 'packageNames' => $names($packages),
                 'kernelPackages' => $pinned($kernelPackages),
                 'kernelPackageNames' => $names($kernelPackages),
+                'isDebian' => $this->server->os->isDebian(),
             ]),
             'upgrade'
         );
@@ -431,7 +432,7 @@ class OS
     public function resourceInfo(): array
     {
         $info = $this->server->ssh()->exec(
-            command: view('ssh.os.resource-info'),
+            command: view('ssh.os.resource-info', ['isDebian' => $this->server->os->isDebian()]),
             timeout: 5,
         );
 

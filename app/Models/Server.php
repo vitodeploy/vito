@@ -780,7 +780,7 @@ class Server extends AbstractModel
             $storedKinds = array_column($stored['packages'] ?? [], 'kind', 'name');
             $packages = $packages->map(fn (array $package): array => [
                 ...$package,
-                'kind' => $package['kind'] === 'kernel' ? 'kernel' : ($storedKinds[$package['name']] ?? 'regular'),
+                'kind' => $storedKinds[$package['name']] ?? ($package['kind'] === 'kernel' ? 'kernel' : 'regular'),
             ]);
         }
 
