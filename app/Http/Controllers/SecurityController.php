@@ -100,11 +100,11 @@ class SecurityController extends Controller
     }
 
     #[Post('/updates/approve-pending', name: 'security.updates.approve-pending')]
-    public function approvePendingUpdates(Server $server): RedirectResponse
+    public function approvePendingUpdates(Request $request, Server $server): RedirectResponse
     {
         $this->authorize('update', $server);
 
-        app(ManageUpdateApproval::class)->approvePending($server);
+        app(ManageUpdateApproval::class)->approvePending($server, $request->all());
 
         return back()->with('success', 'All pending held-back upgrades approved.');
     }

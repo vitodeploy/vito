@@ -29,6 +29,7 @@ export function updateConfirmation(server: Server): Omit<ConfirmationDialogProps
       confirmLabel: 'Update & restart',
       method: 'post',
       url: `/servers/${server.id}/update`,
+      data: { kernel_approved: true },
     };
   }
 
@@ -39,5 +40,6 @@ export function updateConfirmation(server: Server): Omit<ConfirmationDialogProps
     confirmLabel: 'Update',
     method: 'post',
     url: `/servers/${server.id}/update`,
+    data: { kernel_approved: false },
   };
 }

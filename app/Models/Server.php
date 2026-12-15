@@ -767,8 +767,30 @@ class Server extends AbstractModel
     public function checkForUpdates(): void
     {
         $result = $this->os()->availableUpdates();
-        $this->refresh();
 
+        $this->withPackageUpdatesLock(fn () => $this->storeAvailableUpdates($result));
+    }
+
+    /**
+     * @template TReturn
+     *
+     * @param  callable(): TReturn  $callback
+     * @return TReturn
+     */
+    public function withPackageUpdatesLock(callable $callback): mixed
+    {
+        return Cache::lock("server:{$this->id}:package-updates", 30)->block(10, function () use ($callback): mixed {
+            $this->refresh();
+
+            return $callback();
+        });
+    }
+
+    /**
+     * @param  array{updates: int, kernel: int, classified: bool, packages: list<array{name: string, current: string, candidate: string, security: bool, kind: 'regular'|'held_back'|'kernel'}>}  $result
+     */
+    private function storeAvailableUpdates(array $result): void
+    {
         $this->updates = $result['updates'];
         $this->kernel_updates = $result['kernel'];
         $this->last_update_check = now();
@@ -795,6 +817,10 @@ class Server extends AbstractModel
         $notified = $stored['notified'] ?? [];
         $new = array_keys(array_filter($awaiting, fn (string $candidate, string $name): bool => ($notified[$name] ?? null) !== $candidate, ARRAY_FILTER_USE_BOTH));
 
+        if ($new !== []) {
+            app(NotifyPackageUpdatesAwaiting::class)->notify($this, $new);
+        }
+
         $this->jsonUpdate('feature_data', 'package_updates', [
             'packages' => $packages->values()->all(),
             'approved' => $approved,
@@ -807,10 +833,6 @@ class Server extends AbstractModel
             'notified' => $awaiting,
         ], false);
         $this->save();
-
-        if ($new !== []) {
-            app(NotifyPackageUpdatesAwaiting::class)->notify($this, $new);
-        }
     }
 
     public function nextAutoUpdateAt(): ?Carbon
@@ -894,20 +916,22 @@ class Server extends AbstractModel
      */
     public function forgetInstalledUpdates(array $installed): void
     {
-        $this->refresh();
-        $stored = $this->feature_data['package_updates'] ?? [];
-        $packages = collect($stored['packages'] ?? [])
-            ->reject(fn (array $package): bool => $package['kind'] === 'regular' || in_array($package['name'], $installed, true))
-            ->values();
+        $this->withPackageUpdatesLock(function () use ($installed): void {
+            $stored = $this->feature_data['package_updates'] ?? [];
+            $packages = collect($stored['packages'] ?? [])
+                ->reject(fn (array $package): bool => $package['kind'] === 'regular' || in_array($package['name'], $installed, true))
+                ->values();
+            $heldBack = $packages->where('kind', 'held_back')->pluck('name')->all();
 
-        $this->jsonUpdate('feature_data', 'package_updates', array_merge($stored, [
-            'packages' => $packages->all(),
-            'approved' => [],
-            'kernel_approved' => false,
-        ]), false);
-        $this->updates = $packages->where('kind', 'held_back')->count();
-        $this->kernel_updates = $packages->where('kind', 'kernel')->count();
-        $this->save();
+            $this->jsonUpdate('feature_data', 'package_updates', array_merge($stored, [
+                'packages' => $packages->all(),
+                'approved' => array_values(array_intersect($stored['approved'] ?? [], $heldBack)),
+                'kernel_approved' => ($stored['kernel_approved'] ?? false) && $packages->contains('kind', 'kernel'),
+            ]), false);
+            $this->updates = count($heldBack);
+            $this->kernel_updates = $packages->where('kind', 'kernel')->count();
+            $this->save();
+        });
     }
 
     /**

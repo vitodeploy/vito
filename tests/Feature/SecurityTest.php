@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Server\Security\ManageUpdateApproval;
 use App\Actions\Server\Update;
 use App\Enums\OperatingSystem;
 use App\Enums\SecurityControlStatus;
@@ -16,11 +17,15 @@ use App\Models\Server;
 use App\Models\User;
 use App\Notifications\PackageUpdatesAwaitingAction;
 use App\Services\Fail2ban\Fail2ban;
+use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia;
 
 uses(RefreshDatabase::class);
@@ -526,7 +531,7 @@ test('approval changes broadcast the server update', function () {
     vitoPestFeatureSecurityTestSeedPackages($this->server);
     $this->actingAs($this->user);
 
-    $this->post(route('security.updates.approvals', $this->server), ['kernel' => true, 'approved' => true])
+    $this->post(route('security.updates.approvals', $this->server), ['kernel' => true, 'approved' => true, 'candidates' => ['linux-generic' => '6.8.0.50']])
         ->assertSessionDoesntHaveErrors();
 
     Event::assertDispatched(SocketEvent::class, fn (SocketEvent $event): bool => $event->data->type === 'server.updated'
@@ -537,7 +542,7 @@ test('ignore held-back package hides it from the approval warning', function () 
     vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo']);
     $this->actingAs($this->user);
 
-    $this->post(route('security.updates.approvals', $this->server), ['package' => 'libfoo', 'ignored' => true])
+    $this->post(route('security.updates.approvals', $this->server), ['package' => 'libfoo', 'candidate' => '1.1', 'ignored' => true])
         ->assertSessionDoesntHaveErrors();
 
     $this->server->refresh();
@@ -553,19 +558,19 @@ test('unignore and approve clear the ignore', function () {
     vitoPestFeatureSecurityTestSeedPackages($this->server);
     $this->actingAs($this->user);
 
-    $this->post(route('security.updates.approvals', $this->server), ['package' => 'libfoo', 'ignored' => true]);
-    $this->post(route('security.updates.approvals', $this->server), ['package' => 'libfoo', 'ignored' => false])
+    $this->post(route('security.updates.approvals', $this->server), ['package' => 'libfoo', 'candidate' => '1.1', 'ignored' => true]);
+    $this->post(route('security.updates.approvals', $this->server), ['package' => 'libfoo', 'candidate' => '1.1', 'ignored' => false])
         ->assertSessionDoesntHaveErrors();
     expect($this->server->refresh()->feature_data['package_updates']['ignored'])->toBe([]);
 
-    $this->post(route('security.updates.approvals', $this->server), ['package' => 'libfoo', 'ignored' => true]);
-    $this->post(route('security.updates.approvals', $this->server), ['package' => 'libfoo', 'approved' => true])
+    $this->post(route('security.updates.approvals', $this->server), ['package' => 'libfoo', 'candidate' => '1.1', 'ignored' => true]);
+    $this->post(route('security.updates.approvals', $this->server), ['package' => 'libfoo', 'candidate' => '1.1', 'approved' => true])
         ->assertSessionDoesntHaveErrors();
     $stored = $this->server->refresh()->feature_data['package_updates'];
     expect($stored['ignored'])->toBe([]);
     expect($stored['approved'])->toBe(['libfoo']);
 
-    $this->post(route('security.updates.approvals', $this->server), ['package' => 'libfoo', 'ignored' => true])
+    $this->post(route('security.updates.approvals', $this->server), ['package' => 'libfoo', 'candidate' => '1.1', 'ignored' => true])
         ->assertSessionDoesntHaveErrors();
     $stored = $this->server->refresh()->feature_data['package_updates'];
     expect($stored['approved'])->toBe([]);
@@ -580,7 +585,7 @@ test('cannot ignore kernel updates or send approved and ignored together', funct
         ->assertSessionHasErrors();
 })->with([
     'kernel ignore' => [['kernel' => true, 'ignored' => true]],
-    'both flags' => [['package' => 'libfoo', 'approved' => true, 'ignored' => true]],
+    'both flags' => [['package' => 'libfoo', 'candidate' => '1.1', 'approved' => true, 'ignored' => true]],
 ]);
 
 test('ignore clears back to pending when a new version is available', function () {
@@ -666,7 +671,7 @@ test('approve all pending approves only pending held-back packages', function ()
     $this->server->jsonUpdate('feature_data', 'package_updates', [...$this->server->feature_data['package_updates'], 'ignored' => ['libbaz' => '1.1']]);
     $this->actingAs($this->user);
 
-    $this->post(route('security.updates.approve-pending', $this->server))
+    $this->post(route('security.updates.approve-pending', $this->server), ['candidates' => ['libfoo' => '1.1', 'libqux' => '1.1']])
         ->assertSessionDoesntHaveErrors();
 
     $stored = $this->server->refresh()->feature_data['package_updates'];
@@ -674,6 +679,47 @@ test('approve all pending approves only pending held-back packages', function ()
     expect($stored['ignored'])->toBe(['libbaz' => '1.1']);
     expect($this->server->kernelUpdatesApproved())->toBeFalse();
     expect($this->server->updateCounts()['awaiting_approval'])->toBe(0);
+});
+
+test('approve all pending is rejected when the pending list changed', function (array $candidates) {
+    vitoPestFeatureSecurityTestSeedPackages($this->server);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.updates.approve-pending', $this->server), ['candidates' => $candidates])
+        ->assertSessionHasErrors('candidates');
+
+    expect($this->server->refresh()->feature_data['package_updates']['approved'])->toBe([]);
+})->with([
+    'newer version' => [['libfoo' => '1.0']],
+    'new package' => [['libfoo' => '1.1', 'libnew' => '2.0']],
+    'missing' => [[]],
+]);
+
+test('approvals work for package names containing dots', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server, packages: [
+        ['name' => 'libpython3.12-minimal', 'current' => '3.12.3-1', 'candidate' => '3.12.3-1ubuntu0.2', 'security' => true, 'kind' => 'held_back'],
+        ['name' => 'linux-image-6.8.0-50-generic', 'current' => '6.8.0-49.49', 'candidate' => '6.8.0-50.50', 'security' => false, 'kind' => 'kernel'],
+    ]);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.updates.approve-pending', $this->server), ['candidates' => ['libpython3.12-minimal' => '3.12.3-1ubuntu0.2']])
+        ->assertSessionDoesntHaveErrors();
+    $this->post(route('security.updates.approvals', $this->server), ['kernel' => true, 'approved' => true, 'candidates' => ['linux-image-6.8.0-50-generic' => '6.8.0-50.50']])
+        ->assertSessionDoesntHaveErrors();
+
+    $this->server->refresh();
+    expect($this->server->feature_data['package_updates']['approved'])->toBe(['libpython3.12-minimal']);
+    expect($this->server->kernelUpdatesApproved())->toBeTrue();
+});
+
+test('approvals report busy instead of failing while updates are being refreshed', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server);
+    $lock = Mockery::mock(Lock::class);
+    $lock->shouldReceive('block')->andThrow(new LockTimeoutException);
+    Cache::shouldReceive('lock')->andReturn($lock);
+
+    expect(fn () => app(ManageUpdateApproval::class)->update($this->server, ['package' => 'libfoo', 'candidate' => '1.1', 'approved' => true]))
+        ->toThrow(ValidationException::class, 'Updates are being refreshed. Try again in a moment.');
 });
 
 test('approve all pending fails when nothing is pending', function () {
@@ -698,6 +744,7 @@ test('approve held-back package', function () {
 
     $this->post(route('security.updates.approvals', $this->server), [
         'package' => 'libfoo',
+        'candidate' => '1.1',
         'approved' => true,
     ])->assertSessionDoesntHaveErrors();
 
@@ -710,6 +757,7 @@ test('revoke update approval', function () {
 
     $this->post(route('security.updates.approvals', $this->server), [
         'package' => 'libfoo',
+        'candidate' => '1.1',
         'approved' => false,
     ])->assertSessionDoesntHaveErrors();
 
@@ -722,6 +770,7 @@ test('cannot approve packages that are not held back', function (string $package
 
     $this->post(route('security.updates.approvals', $this->server), [
         'package' => $package,
+        'candidate' => '1.1',
         'approved' => true,
     ])->assertSessionHasErrors('package');
 
@@ -741,6 +790,7 @@ test('approval requires update permission', function () {
 
     $this->post(route('security.updates.approvals', $this->server), [
         'package' => 'libfoo',
+        'candidate' => '1.1',
         'approved' => true,
     ])->assertForbidden();
 });
@@ -780,11 +830,69 @@ test('upgrade script installs regular, then held-back, then kernel packages', fu
         ->and($kernel)->toBeGreaterThan($heldBack);
 });
 
+test('approvals are rejected when the shown version is out of date', function (array $input) {
+    vitoPestFeatureSecurityTestSeedPackages($this->server);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.updates.approvals', $this->server), $input)
+        ->assertSessionHasErrors();
+
+    $stored = $this->server->refresh()->feature_data['package_updates'];
+    expect($stored['approved'])->toBe([]);
+    expect($stored['kernel_approved'])->toBeFalse();
+})->with([
+    'package approve' => [['package' => 'libfoo', 'candidate' => '1.0', 'approved' => true]],
+    'package ignore' => [['package' => 'libfoo', 'candidate' => '1.0', 'ignored' => true]],
+    'package missing candidate' => [['package' => 'libfoo', 'approved' => true]],
+    'kernel approve' => [['kernel' => true, 'approved' => true, 'candidates' => ['linux-generic' => '6.8.0.49']]],
+    'kernel missing candidates' => [['kernel' => true, 'approved' => true]],
+]);
+
+test('manual update is refused when the kernel approval changed after confirming', function (bool $confirmed, bool $approved) {
+    Queue::fake();
+    vitoPestFeatureSecurityTestSeedPackages($this->server, kernelApproved: $approved);
+    $this->actingAs($this->user);
+
+    $this->post(route('servers.update', $this->server), ['kernel_approved' => $confirmed])
+        ->assertSessionHasErrors('kernel_approved');
+
+    Queue::assertNothingPushed();
+})->with([
+    'approved after confirm' => [false, true],
+    'revoked after confirm' => [true, false],
+]);
+
+test('update confirmed without kernel approval leaves a later kernel approval untouched', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo'], kernelApproved: true);
+    SSH::fake("VITO_PKG|linux-generic|6.8.0.49|6.8.0.50|noble-updates|kernel\nPackages upgraded:1\nKernel upgraded:0\nReboot required:0\nAvailable updates:0\nKernel updates:1\nPackages classified:1");
+
+    (new UpdateJob($this->server, kernelConfirmed: false))->handle();
+
+    SSH::assertNotExecutedContains('vito_current_pins \'linux-generic');
+    SSH::assertNotExecutedContains('sudo reboot');
+    expect($this->server->refresh()->kernelUpdatesApproved())->toBeTrue();
+});
+
+test('approvals made during an update run survive a failed post-update check', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    vitoPestFeatureSecurityTestSeedPackages($this->server, packages: [
+        ['name' => 'libfoo', 'current' => '1.0', 'candidate' => '1.1', 'security' => false, 'kind' => 'held_back'],
+        ['name' => 'libbar', 'current' => '1.0', 'candidate' => '1.1', 'security' => false, 'kind' => 'held_back'],
+    ]);
+    SSH::fake('Packages upgraded:0');
+    SSH::execWillFail('apt list --upgradable');
+    $this->server->jsonUpdate('feature_data', 'package_updates', [...$this->server->feature_data['package_updates'], 'approved' => ['libbar']]);
+
+    $this->server->forgetInstalledUpdates([]);
+
+    expect($this->server->refresh()->feature_data['package_updates']['approved'])->toBe(['libbar']);
+});
+
 test('approve and revoke kernel updates', function () {
     vitoPestFeatureSecurityTestSeedPackages($this->server);
     $this->actingAs($this->user);
 
-    $this->post(route('security.updates.approvals', $this->server), ['kernel' => true, 'approved' => true])
+    $this->post(route('security.updates.approvals', $this->server), ['kernel' => true, 'approved' => true, 'candidates' => ['linux-generic' => '6.8.0.50']])
         ->assertSessionDoesntHaveErrors();
     expect($this->server->refresh()->kernelUpdatesApproved())->toBeTrue();
 
@@ -799,7 +907,7 @@ test('cannot approve kernel updates when none are pending', function () {
     ]);
     $this->actingAs($this->user);
 
-    $this->post(route('security.updates.approvals', $this->server), ['kernel' => true, 'approved' => true])
+    $this->post(route('security.updates.approvals', $this->server), ['kernel' => true, 'approved' => true, 'candidates' => ['linux-generic' => '6.8.0.50']])
         ->assertSessionHasErrors('kernel');
 
     expect($this->server->refresh()->kernelUpdatesApproved())->toBeFalse();

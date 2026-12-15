@@ -15,6 +15,7 @@ use App\Notifications\ServerAutoUpdateCompleted;
 use App\Notifications\ServerUpdateFailed;
 use App\Traits\UniqueQueue;
 use Exception;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
@@ -23,20 +24,24 @@ class UpdateJob implements ShouldQueue
     use Queueable;
     use UniqueQueue;
 
-    public function __construct(protected Server $server, protected bool $notify = false) {}
+    public function __construct(protected Server $server, protected bool $notify = false, protected ?bool $kernelConfirmed = null) {}
 
     public function handle(): void
     {
         $this->run("server-{$this->server->id}", function () {
-            $approvals = app(ManageUpdateApproval::class)->consume($this->server);
+            $approvals = app(ManageUpdateApproval::class)->consume($this->server, $this->kernelConfirmed !== false);
             $result = $this->server->os()->upgrade($approvals['held_back'], $approvals['kernel']);
             $this->server->checkConnection();
 
             try {
                 $this->server->checkForUpdates();
-            } catch (SSHError $e) {
+            } catch (SSHError|LockTimeoutException $e) {
                 ServerLog::log($this->server, 'check-for-updates-failed', $e->getMessage());
-                $this->server->forgetInstalledUpdates([...array_keys($approvals['held_back']), ...array_keys($approvals['kernel'])]);
+                try {
+                    $this->server->forgetInstalledUpdates([...array_keys($approvals['held_back']), ...array_keys($approvals['kernel'])]);
+                } catch (LockTimeoutException) {
+                    $this->server->refresh();
+                }
                 CheckForUpdatesJob::dispatch($this->server)->onQueue('ssh')->delay(now()->addMinutes(5));
             }
 

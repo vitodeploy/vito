@@ -15,6 +15,7 @@ import { Pagination, PaginationContent, PaginationItem, PaginationLink, Paginati
 import { useDialog } from '@/hooks/use-dialog';
 import { canUpdate, updateConfirmation } from '@/lib/server-update';
 import { useSocketListener } from '@/hooks/use-socket-events';
+import { toast } from 'sonner';
 import { InfoIcon, LoaderCircleIcon, MoreVerticalIcon, RefreshCwIcon, TriangleAlertIcon } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
@@ -199,8 +200,16 @@ export default function Updates() {
     router.post(`/servers/${serverId}/check-for-updates`, {}, { preserveScroll: true, onFinish: () => setChecking(false) });
   };
 
-  const approve = (data: Record<string, string | boolean>) =>
-    router.post(`/servers/${serverId}/security/updates/approvals`, data, { preserveScroll: true });
+  const post = (url: string, data: Record<string, string | boolean | Record<string, string>>) =>
+    router.post(url, data, {
+      preserveScroll: true,
+      onError: (errors) => {
+        const first = Object.values(errors)[0];
+        toast.error(typeof first === 'string' && first.length > 0 ? first : 'Could not update the approval.');
+      },
+    });
+
+  const approve = (data: Record<string, string | boolean | Record<string, string>>) => post(`/servers/${serverId}/security/updates/approvals`, data);
 
   const byKind = (kind: UpdatePackage['kind']) => page.props.packages.filter((pkg) => pkg.kind === kind);
   const kernelPackages = byKind('kernel');
@@ -217,7 +226,7 @@ export default function Updates() {
             description={server.last_update_check ? `Last checked ${moment(server.last_update_check).fromNow()}.` : 'Not checked yet.'}
           />
           <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={check} disabled={checking || updating}>
+            <Button variant="outline" onClick={check} disabled={checking || updating} aria-label="Check for updates">
               {checking ? <LoaderCircleIcon className="animate-spin" /> : <RefreshCwIcon />}
               <span className="hidden lg:block">Check for updates</span>
             </Button>
@@ -245,7 +254,15 @@ export default function Updates() {
               <Button
                 variant="outline"
                 disabled={updating || !byKind('held_back').some((pkg) => !pkg.approved && !pkg.ignored)}
-                onClick={() => router.post(`/servers/${serverId}/security/updates/approve-pending`, {}, { preserveScroll: true })}
+                onClick={() =>
+                  post(`/servers/${serverId}/security/updates/approve-pending`, {
+                    candidates: Object.fromEntries(
+                      byKind('held_back')
+                        .filter((pkg) => !pkg.approved && !pkg.ignored)
+                        .map((pkg) => [pkg.name, pkg.candidate]),
+                    ),
+                  })
+                }
               >
                 Approve all pending
               </Button>
@@ -271,11 +288,25 @@ export default function Updates() {
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     {pkg.approved && (
-                      <DropdownMenuItem onSelect={() => approve({ package: pkg.name, approved: false })}>Revoke approval</DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => approve({ package: pkg.name, candidate: pkg.candidate, approved: false })}>
+                        Revoke approval
+                      </DropdownMenuItem>
                     )}
-                    {pkg.ignored && <DropdownMenuItem onSelect={() => approve({ package: pkg.name, ignored: false })}>Unignore</DropdownMenuItem>}
-                    {!pkg.approved && <DropdownMenuItem onSelect={() => approve({ package: pkg.name, approved: true })}>Approve</DropdownMenuItem>}
-                    {!pkg.ignored && <DropdownMenuItem onSelect={() => approve({ package: pkg.name, ignored: true })}>Ignore</DropdownMenuItem>}
+                    {pkg.ignored && (
+                      <DropdownMenuItem onSelect={() => approve({ package: pkg.name, candidate: pkg.candidate, ignored: false })}>
+                        Unignore
+                      </DropdownMenuItem>
+                    )}
+                    {!pkg.approved && (
+                      <DropdownMenuItem onSelect={() => approve({ package: pkg.name, candidate: pkg.candidate, approved: true })}>
+                        Approve
+                      </DropdownMenuItem>
+                    )}
+                    {!pkg.ignored && (
+                      <DropdownMenuItem onSelect={() => approve({ package: pkg.name, candidate: pkg.candidate, ignored: true })}>
+                        Ignore
+                      </DropdownMenuItem>
+                    )}
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>
@@ -293,7 +324,13 @@ export default function Updates() {
                   size="sm"
                   variant="outline"
                   disabled={updating || (!kernelApproved && kernelPackages.length === 0)}
-                  onClick={() => approve({ kernel: true, approved: !kernelApproved })}
+                  onClick={() =>
+                    approve(
+                      kernelApproved
+                        ? { kernel: true, approved: false }
+                        : { kernel: true, approved: true, candidates: Object.fromEntries(kernelPackages.map((pkg) => [pkg.name, pkg.candidate])) },
+                    )
+                  }
                 >
                   {kernelApproved ? 'Revoke' : 'Approve'}
                 </Button>

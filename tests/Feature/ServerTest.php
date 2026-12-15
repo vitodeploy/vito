@@ -819,7 +819,7 @@ test('update server', function () {
 
     $this->actingAs($this->user);
 
-    $this->post(route('servers.update', $this->server))
+    $this->post(route('servers.update', $this->server), ['kernel_approved' => false])
         ->assertSessionDoesntHaveErrors();
 
     $this->server->refresh();
@@ -1275,7 +1275,7 @@ test('user role cannot manage server operations', function () {
     $this->post(route('servers.check-for-updates', $this->server))
         ->assertForbidden();
 
-    $this->post(route('servers.update', $this->server))
+    $this->post(route('servers.update', $this->server), ['kernel_approved' => false])
         ->assertForbidden();
 });
 
@@ -1297,7 +1297,7 @@ test('admin role can manage server operations', function () {
         ->assertSessionDoesntHaveErrors();
 
     SSH::fake('Available updates:0');
-    $this->post(route('servers.update', $this->server))
+    $this->post(route('servers.update', $this->server), ['kernel_approved' => false])
         ->assertSessionDoesntHaveErrors();
 });
 
@@ -1319,7 +1319,7 @@ test('owner role can manage server operations', function () {
         ->assertSessionDoesntHaveErrors();
 
     SSH::fake('Available updates:0');
-    $this->post(route('servers.update', $this->server))
+    $this->post(route('servers.update', $this->server), ['kernel_approved' => false])
         ->assertSessionDoesntHaveErrors();
 });
 

@@ -139,11 +139,11 @@ class ServerController extends Controller
     }
 
     #[Post('/{server}/update', name: 'servers.update')]
-    public function update(Server $server): RedirectResponse
+    public function update(Request $request, Server $server): RedirectResponse
     {
         $this->authorize('update', $server);
 
-        app(Update::class)->update($server);
+        app(Update::class)->update($server, input: $request->all());
 
         return back()->with('info', 'Server is being updated. This may take a while.');
     }
