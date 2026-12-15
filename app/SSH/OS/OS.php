@@ -65,7 +65,7 @@ class OS
     /**
      * @param  array<string, string>  $packages
      * @param  array<string, string>  $kernelPackages
-     * @return array{upgraded: int, kernel_upgraded: int, reboot_required: bool}
+     * @return array{upgraded: int, kernel_upgraded: int, reboot_required: bool, skipped: list<string>}
      *
      * @throws SSHError
      */
@@ -94,6 +94,7 @@ class OS
         return [
             'upgraded' => max(str($result)->after('Packages upgraded:')->trim()->toInteger(), 0),
             'kernel_upgraded' => max(str($result)->after('Kernel upgraded:')->trim()->toInteger(), 0),
+            'skipped' => preg_match_all('/^Skipped package:(\S+)$/m', $result, $skipped) > 0 ? array_values(array_unique($skipped[1])) : [],
             'reboot_required' => str($result)->after('Reboot required:')->trim()->toInteger() === 1,
         ];
     }

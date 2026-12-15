@@ -607,6 +607,109 @@ test('ignore clears back to pending when a new version is available', function (
     expect(collect($this->server->getWarnings())->firstWhere('key', 'held_back_awaiting_approval')['count'])->toBe(1);
 });
 
+test('approval requests with a non-string package are rejected as invalid', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.updates.approvals', $this->server), ['package' => ['libfoo'], 'candidate' => '1.1', 'approved' => true])
+        ->assertSessionHasErrors('package');
+});
+
+test('version maps are compared exactly, ignoring key order', function () {
+    expect(Server::sameCandidates(['b' => '2', 'a' => '1.1'], ['a' => '1.1', 'b' => '2']))->toBeTrue()
+        ->and(Server::sameCandidates(['a' => '1.10'], ['a' => '1.1']))->toBeFalse()
+        ->and(Server::sameCandidates(['a' => '1e3'], ['a' => '1000']))->toBeFalse()
+        ->and(Server::sameCandidates(['a' => 1.1], ['a' => '1.1']))->toBeFalse()
+        ->and(Server::sameCandidates(['a' => '1.1', 'b' => '2'], ['a' => '1.1']))->toBeFalse()
+        ->and(Server::sameCandidates('1.1', ['a' => '1.1']))->toBeFalse();
+});
+
+test('approve all pending rejects numerically equal but different versions', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server, packages: [
+        ['name' => 'libfoo', 'current' => '1.0', 'candidate' => '1.10', 'security' => false, 'kind' => 'held_back'],
+    ]);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.updates.approve-pending', $this->server), ['candidates' => ['libfoo' => '1.1']])
+        ->assertSessionHasErrors('candidates');
+});
+
+test('kernel approval clears when a kernel version changes to a numerically equal string', function () {
+    Notification::fake();
+    vitoPestFeatureSecurityTestSeedPackages($this->server, packages: [
+        ['name' => 'linux-generic', 'current' => '1.0', 'candidate' => '1.10', 'security' => false, 'kind' => 'kernel'],
+    ], kernelApproved: true);
+    SSH::fake("VITO_PKG|linux-generic|1.0|1.1|noble-updates|kernel\nAvailable updates:0\nKernel updates:1\nPackages classified:1");
+
+    $this->server->checkForUpdates();
+
+    expect($this->server->refresh()->kernelUpdatesApproved())->toBeFalse();
+});
+
+test('skipped approved packages stay listed when the post-update check fails', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo'], [
+        ['name' => 'libfoo', 'current' => '1.0', 'candidate' => '1.1', 'security' => false, 'kind' => 'held_back'],
+        ['name' => 'libbar', 'current' => '1.0', 'candidate' => '1.1', 'security' => false, 'kind' => 'held_back'],
+    ]);
+    $this->server->jsonUpdate('feature_data', 'package_updates', [...$this->server->feature_data['package_updates'], 'approved' => ['libfoo', 'libbar']]);
+    SSH::fake("Skipped package:libfoo\nPackages upgraded:1\nKernel upgraded:0\nReboot required:0");
+    SSH::execWillFail('apt list --upgradable');
+
+    (new UpdateJob($this->server))->handle();
+
+    expect(array_column($this->server->refresh()->packageUpdates(), 'name'))->toBe(['libfoo']);
+});
+
+test('a failed notification does not fail the check and is retried', function () {
+    Notification::shouldReceive('send')->once()->andThrow(new RuntimeException('mail down'));
+    vitoPestFeatureSecurityTestSeedPackages($this->server, packages: []);
+    SSH::fake("VITO_PKG|libfoo|1.0|1.1|noble-updates|held_back\nAvailable updates:1\nKernel updates:0\nPackages classified:1");
+
+    $this->server->checkForUpdates();
+
+    $stored = $this->server->refresh()->feature_data['package_updates'];
+    expect(array_column($stored['packages'], 'name'))->toBe(['libfoo']);
+    expect($stored['notified'])->toBe([]);
+});
+
+test('an older update check cannot overwrite a newer one', function () {
+    Notification::fake();
+    vitoPestFeatureSecurityTestSeedPackages($this->server);
+    $this->server->jsonUpdate('feature_data', 'package_updates', [...$this->server->feature_data['package_updates'], 'approved' => ['libfoo'], 'check_started' => 1, 'checked' => 2]);
+    SSH::fake("VITO_PKG|libfoo|1.0|1.2|noble-updates|held_back\nAvailable updates:1\nKernel updates:0\nPackages classified:1");
+
+    $this->server->checkForUpdates();
+
+    $stored = $this->server->refresh()->feature_data['package_updates'];
+    expect(collect($stored['packages'])->firstWhere('name', 'libfoo')['candidate'])->toBe('1.1');
+    expect($stored['approved'])->toBe(['libfoo']);
+    expect($stored['checked'])->toBe(2);
+});
+
+test('update checks are ordered by a counter and record the newest result', function () {
+    Notification::fake();
+    vitoPestFeatureSecurityTestSeedPackages($this->server);
+    SSH::fake("VITO_PKG|libfoo|1.0|1.2|noble-updates|held_back\nAvailable updates:1\nKernel updates:0\nPackages classified:1");
+
+    $this->server->checkForUpdates();
+    $this->server->checkForUpdates();
+
+    $stored = $this->server->refresh()->feature_data['package_updates'];
+    expect($stored['check_started'])->toBe(2)
+        ->and($stored['checked'])->toBe(2)
+        ->and(collect($stored['packages'])->firstWhere('name', 'libfoo')['candidate'])->toBe('1.2');
+});
+
+test('the post-update fallback supersedes checks that were already running', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server);
+    $this->server->jsonUpdate('feature_data', 'package_updates', [...$this->server->feature_data['package_updates'], 'check_started' => 4, 'checked' => 2]);
+
+    $this->server->forgetInstalledUpdates(['libfoo']);
+
+    expect($this->server->refresh()->feature_data['package_updates']['checked'])->toBe(4);
+});
+
 test('approvals clear back to pending when a new version is available', function () {
     Notification::fake();
     vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo'], kernelApproved: true);
@@ -823,7 +926,7 @@ test('upgrade script installs regular, then held-back, then kernel packages', fu
     $kernel = $lines->search(fn (string $line) => str_contains($line, 'install --only-upgrade --no-remove -y $KERNEL'));
 
     expect($lines->contains("HELD_BACK=$(vito_current_pins 'libfoo=1.1') || true"))->toBeTrue()
-        ->and($lines->contains("KERNEL=$(vito_current_pins 'linux-generic=6.8.0.50') || KERNEL=\"\""))->toBeTrue();
+        ->and($lines->contains(fn (string $line) => str_starts_with($line, "KERNEL=$(vito_current_pins 'linux-generic=6.8.0.50') || { KERNEL=\"\"; printf '%s\\n' 'linux-generic' >> \"\$SKIPPED_LOG\"; }")))->toBeTrue();
 
     expect($upgrade)->toBeInt()
         ->and($heldBack)->toBeGreaterThan($upgrade)

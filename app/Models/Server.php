@@ -766,9 +766,34 @@ class Server extends AbstractModel
      */
     public function checkForUpdates(): void
     {
+        $token = $this->withPackageUpdatesLock(function (): int {
+            $stored = $this->feature_data['package_updates'] ?? [];
+            $token = (int) ($stored['check_started'] ?? 0) + 1;
+            $this->jsonUpdate('feature_data', 'package_updates', [...$stored, 'check_started' => $token]);
+
+            return $token;
+        });
         $result = $this->os()->availableUpdates();
 
-        $this->withPackageUpdatesLock(fn () => $this->storeAvailableUpdates($result));
+        $this->withPackageUpdatesLock(fn () => $this->storeAvailableUpdates($result, $token));
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $expected
+     */
+    public static function sameCandidates(mixed $given, array $expected): bool
+    {
+        if (! is_array($given) || count($given) !== count($expected)) {
+            return false;
+        }
+
+        foreach ($expected as $name => $candidate) {
+            if (! array_key_exists($name, $given) || ! is_string($given[$name]) || $given[$name] !== $candidate) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -789,8 +814,12 @@ class Server extends AbstractModel
     /**
      * @param  array{updates: int, kernel: int, classified: bool, packages: list<array{name: string, current: string, candidate: string, security: bool, kind: 'regular'|'held_back'|'kernel'}>}  $result
      */
-    private function storeAvailableUpdates(array $result): void
+    private function storeAvailableUpdates(array $result, int $token): void
     {
+        if ((int) ($this->feature_data['package_updates']['checked'] ?? 0) >= $token) {
+            return;
+        }
+
         $this->updates = $result['updates'];
         $this->kernel_updates = $result['kernel'];
         $this->last_update_check = now();
@@ -814,12 +843,8 @@ class Server extends AbstractModel
             $stored['approved'] ?? [],
             fn (string $name): bool => isset($heldBack[$name]) && ($previous[$name] ?? null) === $heldBack[$name]
         ));
-        $notified = $stored['notified'] ?? [];
+        $notified = array_intersect_key($stored['notified'] ?? [], $awaiting);
         $new = array_keys(array_filter($awaiting, fn (string $candidate, string $name): bool => ($notified[$name] ?? null) !== $candidate, ARRAY_FILTER_USE_BOTH));
-
-        if ($new !== []) {
-            app(NotifyPackageUpdatesAwaiting::class)->notify($this, $new);
-        }
 
         $this->jsonUpdate('feature_data', 'package_updates', [
             'packages' => $packages->values()->all(),
@@ -829,10 +854,26 @@ class Server extends AbstractModel
                 fn (string $candidate, string $name): bool => $packages->contains(fn (array $package): bool => $package['name'] === $name && $package['kind'] === 'held_back' && $package['candidate'] === $candidate),
                 ARRAY_FILTER_USE_BOTH
             ),
-            'kernel_approved' => ($stored['kernel_approved'] ?? false) && $kernel !== [] && array_intersect_key($previous, $kernel) == $kernel,
-            'notified' => $awaiting,
+            'kernel_approved' => ($stored['kernel_approved'] ?? false) && $kernel !== [] && self::sameCandidates(array_intersect_key($previous, $kernel), $kernel),
+            'notified' => $notified,
+            'check_started' => max((int) ($stored['check_started'] ?? 0), $token),
+            'checked' => $token,
         ], false);
         $this->save();
+
+        if ($new === []) {
+            return;
+        }
+
+        try {
+            app(NotifyPackageUpdatesAwaiting::class)->notify($this, $new);
+        } catch (Throwable $e) {
+            report($e);
+
+            return;
+        }
+
+        $this->jsonUpdate('feature_data', 'package_updates', [...$this->feature_data['package_updates'], 'notified' => $awaiting]);
     }
 
     public function nextAutoUpdateAt(): ?Carbon
@@ -927,6 +968,7 @@ class Server extends AbstractModel
                 'packages' => $packages->all(),
                 'approved' => array_values(array_intersect($stored['approved'] ?? [], $heldBack)),
                 'kernel_approved' => ($stored['kernel_approved'] ?? false) && $packages->contains('kind', 'kernel'),
+                'checked' => (int) ($stored['check_started'] ?? 0),
             ]), false);
             $this->updates = count($heldBack);
             $this->kernel_updates = $packages->where('kind', 'kernel')->count();

@@ -38,7 +38,10 @@ class UpdateJob implements ShouldQueue
             } catch (SSHError|LockTimeoutException $e) {
                 ServerLog::log($this->server, 'check-for-updates-failed', $e->getMessage());
                 try {
-                    $this->server->forgetInstalledUpdates([...array_keys($approvals['held_back']), ...array_keys($approvals['kernel'])]);
+                    $this->server->forgetInstalledUpdates(array_values(array_diff(
+                        [...array_keys($approvals['held_back']), ...array_keys($approvals['kernel'])],
+                        $result['skipped'],
+                    )));
                 } catch (LockTimeoutException) {
                     $this->server->refresh();
                 }

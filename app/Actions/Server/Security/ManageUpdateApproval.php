@@ -73,7 +73,7 @@ class ManageUpdateApproval
                     'required',
                     'array',
                     function (string $attribute, mixed $value, Closure $fail) use ($candidates, $input): void {
-                        if (($input['candidates'] ?? null) != $candidates) {
+                        if (! Server::sameCandidates($input['candidates'] ?? null, $candidates)) {
                             $fail('The available updates have changed. Refresh the page and try again.');
                         }
                     },
@@ -136,7 +136,8 @@ class ManageUpdateApproval
                 'required',
                 'string',
                 function (string $attribute, mixed $value, Closure $fail) use ($server, $input, $stale): void {
-                    $current = $this->candidates($server, 'held_back')[$input['package'] ?? ''] ?? null;
+                    $package = $input['package'] ?? null;
+                    $current = is_string($package) ? ($this->candidates($server, 'held_back')[$package] ?? null) : null;
                     if ($current !== null && $current !== $value) {
                         $fail($stale);
                     }
@@ -147,7 +148,7 @@ class ManageUpdateApproval
                 'array',
                 function (string $attribute, mixed $value, Closure $fail) use ($server, $stale, $input): void {
                     $current = $this->candidates($server, 'kernel');
-                    if ($current !== [] && ($input['candidates'] ?? null) != $current) {
+                    if ($current !== [] && ! Server::sameCandidates($input['candidates'] ?? null, $current)) {
                         $fail($stale);
                     }
                 },
