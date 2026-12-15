@@ -7,6 +7,7 @@ use App\Actions\Server\Security\ConfigureFail2ban;
 use App\Actions\Server\Security\ManageAutoUpdate;
 use App\Actions\Server\Security\ManagePasswordAuth;
 use App\Actions\Server\Security\ManageRootLogin;
+use App\Actions\Server\Security\ManageUpdateApproval;
 use App\Actions\Service\Install;
 use App\Actions\Service\Uninstall;
 use App\Enums\SecurityControlStatus;
@@ -70,6 +71,42 @@ class SecurityController extends Controller
         app(ManageAutoUpdate::class)->update($server, $request->all());
 
         return back()->with('success', 'Automatic updates settings saved.');
+    }
+
+    #[Get('/updates', name: 'security.updates')]
+    public function updates(Server $server): Response
+    {
+        $this->authorize('view', $server);
+
+        return Inertia::render('security/updates', [
+            'packages' => $server->packageUpdates(),
+            'autoUpdate' => [
+                'enabled' => (bool) $server->auto_update,
+                'schedule' => $server->auto_update_schedule,
+                'next_run_at' => $server->nextAutoUpdateAt()?->toIso8601String(),
+                'timezone' => config('app.timezone'),
+            ],
+        ]);
+    }
+
+    #[Post('/updates/approvals', name: 'security.updates.approvals')]
+    public function updateApproval(Request $request, Server $server): RedirectResponse
+    {
+        $this->authorize('update', $server);
+
+        app(ManageUpdateApproval::class)->update($server, $request->all());
+
+        return back()->with('success', 'Update approval saved.');
+    }
+
+    #[Post('/updates/approve-pending', name: 'security.updates.approve-pending')]
+    public function approvePendingUpdates(Server $server): RedirectResponse
+    {
+        $this->authorize('update', $server);
+
+        app(ManageUpdateApproval::class)->approvePending($server);
+
+        return back()->with('success', 'All pending held-back upgrades approved.');
     }
 
     #[Post('/password-auth', name: 'security.password-auth')]

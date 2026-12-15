@@ -876,20 +876,6 @@ test('auto update is silent when nothing changed', function () {
     Notifier::shouldNotHaveReceived('send');
 });
 
-test('update kernel', function () {
-    SSH::fake("Available updates:0\nKernel updates:0");
-
-    $this->actingAs($this->user);
-
-    $this->post(route('servers.update-kernel', $this->server))
-        ->assertSessionDoesntHaveErrors();
-
-    $this->server->refresh();
-
-    expect($this->server->status)->toEqual(ServerStatus::DISCONNECTED);
-    expect($this->server->kernel_updates)->toEqual(0);
-});
-
 test('only owner can transfer server', function () {
     $this->actingAs($this->user);
 
@@ -1290,9 +1276,6 @@ test('user role cannot manage server operations', function () {
         ->assertForbidden();
 
     $this->post(route('servers.update', $this->server))
-        ->assertForbidden();
-
-    $this->post(route('servers.update-kernel', $this->server))
         ->assertForbidden();
 });
 

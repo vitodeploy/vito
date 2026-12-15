@@ -2,6 +2,8 @@
 
 namespace App\Jobs\Server;
 
+use App\Actions\Server\RebootServer;
+use App\Actions\Server\Security\ManageUpdateApproval;
 use App\DTOs\SocketEventDTO;
 use App\Events\SocketEvent;
 use App\Facades\Notifier;
@@ -10,6 +12,7 @@ use App\Models\Server;
 use App\Models\ServerLog;
 use App\Notifications\ServerAutoUpdateCompleted;
 use App\Notifications\ServerUpdateFailed;
+use App\Exceptions\SSHError;
 use App\Traits\UniqueQueue;
 use Exception;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -25,9 +28,18 @@ class UpdateJob implements ShouldQueue
     public function handle(): void
     {
         $this->run("server-{$this->server->id}", function () {
-            $result = $this->server->os()->upgrade();
+            $approvals = app(ManageUpdateApproval::class)->consume($this->server);
+            $result = $this->server->os()->upgrade($approvals['held_back'], $approvals['kernel']);
             $this->server->checkConnection();
-            $this->server->checkForUpdates();
+
+            try {
+                $this->server->checkForUpdates();
+            } catch (SSHError $e) {
+                ServerLog::log($this->server, 'check-for-updates-failed', $e->getMessage());
+                $this->server->forgetInstalledUpdates([...array_keys($approvals['held_back']), ...array_keys($approvals['kernel'])]);
+                CheckForUpdatesJob::dispatch($this->server)->onQueue('ssh')->delay(now()->addMinutes(5));
+            }
+
             $kernelUpdatesRemaining = $this->server->kernel_updates;
             $this->broadcastServerUpdate();
 
@@ -38,6 +50,10 @@ class UpdateJob implements ShouldQueue
                     $kernelUpdatesRemaining,
                     $result['reboot_required'],
                 ));
+            }
+
+            if ($result['kernel_upgraded'] > 0) {
+                app(RebootServer::class)->reboot($this->server);
             }
         });
     }

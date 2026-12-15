@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Actions\Component\PurgeServerComponents;
 use App\Actions\Network\ResyncNetworkSiblings;
 use App\Actions\Server\CheckConnection;
+use App\Actions\Server\NotifyPackageUpdatesAwaiting;
 use App\Enums\ComponentType;
 use App\Enums\OperatingSystem;
 use App\Enums\SecurityControlStatus;
@@ -21,6 +22,7 @@ use App\SSH\OS\Security;
 use App\SSH\OS\Systemd;
 use App\Support\Testing\SSHFake;
 use Carbon\Carbon;
+use Cron\CronExpression;
 use Database\Factories\ServerFactory;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -765,10 +767,86 @@ class Server extends AbstractModel
     public function checkForUpdates(): void
     {
         $result = $this->os()->availableUpdates();
+        $this->refresh();
+
         $this->updates = $result['updates'];
         $this->kernel_updates = $result['kernel'];
         $this->last_update_check = now();
+
+        $stored = $this->feature_data['package_updates'] ?? [];
+        $packages = collect($result['packages']);
+
+        if (! $result['classified']) {
+            $storedKinds = array_column($stored['packages'] ?? [], 'kind', 'name');
+            $packages = $packages->map(fn (array $package): array => [
+                ...$package,
+                'kind' => $package['kind'] === 'kernel' ? 'kernel' : ($storedKinds[$package['name']] ?? 'regular'),
+            ]);
+        }
+
+        $previous = array_column($stored['packages'] ?? [], 'candidate', 'name');
+        $heldBack = $packages->where('kind', 'held_back')->pluck('candidate', 'name')->all();
+        $kernel = $packages->where('kind', 'kernel')->pluck('candidate', 'name')->all();
+        $awaiting = [...$heldBack, ...$kernel];
+        $approved = array_values(array_filter(
+            $stored['approved'] ?? [],
+            fn (string $name): bool => isset($heldBack[$name]) && ($previous[$name] ?? null) === $heldBack[$name]
+        ));
+        $notified = $stored['notified'] ?? [];
+        $new = array_keys(array_filter($awaiting, fn (string $candidate, string $name): bool => ($notified[$name] ?? null) !== $candidate, ARRAY_FILTER_USE_BOTH));
+
+        $this->jsonUpdate('feature_data', 'package_updates', [
+            'packages' => $packages->values()->all(),
+            'approved' => $approved,
+            'ignored' => array_filter(
+                $stored['ignored'] ?? [],
+                fn (string $candidate, string $name): bool => $packages->contains(fn (array $package): bool => $package['name'] === $name && $package['kind'] === 'held_back' && $package['candidate'] === $candidate),
+                ARRAY_FILTER_USE_BOTH
+            ),
+            'kernel_approved' => ($stored['kernel_approved'] ?? false) && $kernel !== [] && array_intersect_key($previous, $kernel) == $kernel,
+            'notified' => $awaiting,
+        ], false);
         $this->save();
+
+        if ($new !== []) {
+            app(NotifyPackageUpdatesAwaiting::class)->notify($this, $new);
+        }
+    }
+
+    public function nextAutoUpdateAt(): ?Carbon
+    {
+        $schedule = (string) $this->auto_update_schedule;
+
+        if (! $this->auto_update || ! CronExpression::isValidExpression($schedule)) {
+            return null;
+        }
+
+        return Carbon::instance((new CronExpression($schedule))->getNextRunDate(now(), 0, false, config('app.timezone')));
+    }
+
+    /**
+     * @return list<array{name: string, current: string, candidate: string, security: bool, kind: string, approved: bool, ignored: bool}>
+     */
+    public function packageUpdates(): array
+    {
+        $stored = $this->feature_data['package_updates'] ?? [];
+        $approved = $stored['approved'] ?? [];
+        $ignored = $stored['ignored'] ?? [];
+
+        return array_map(fn (array $package): array => [
+            'name' => $package['name'],
+            'current' => $package['current'],
+            'candidate' => $package['candidate'],
+            'security' => (bool) $package['security'],
+            'kind' => $package['kind'],
+            'approved' => in_array($package['name'], $approved, true),
+            'ignored' => ($ignored[$package['name']] ?? null) === $package['candidate'],
+        ], array_values($stored['packages'] ?? []));
+    }
+
+    public function kernelUpdatesApproved(): bool
+    {
+        return (bool) ($this->feature_data['package_updates']['kernel_approved'] ?? false);
     }
 
     /**
@@ -812,16 +890,63 @@ class Server extends AbstractModel
     }
 
     /**
+     * @param  list<string>  $installed
+     */
+    public function forgetInstalledUpdates(array $installed): void
+    {
+        $this->refresh();
+        $stored = $this->feature_data['package_updates'] ?? [];
+        $packages = collect($stored['packages'] ?? [])
+            ->reject(fn (array $package): bool => $package['kind'] === 'regular' || in_array($package['name'], $installed, true))
+            ->values();
+
+        $this->jsonUpdate('feature_data', 'package_updates', array_merge($stored, [
+            'packages' => $packages->all(),
+            'approved' => [],
+            'kernel_approved' => false,
+        ]), false);
+        $this->updates = $packages->where('kind', 'held_back')->count();
+        $this->kernel_updates = $packages->where('kind', 'kernel')->count();
+        $this->save();
+    }
+
+    /**
+     * @return array{installable: int, awaiting_approval: int, kernel: int}
+     */
+    public function updateCounts(): array
+    {
+        $packages = collect($this->packageUpdates());
+        $heldBack = $packages->where('kind', 'held_back');
+
+        return [
+            'installable' => $packages->isEmpty()
+                ? (int) $this->updates
+                : $packages->where('kind', 'regular')->count() + $heldBack->where('approved', true)->count(),
+            'awaiting_approval' => $heldBack->where('approved', false)->where('ignored', false)->count(),
+            'kernel' => (int) $this->kernel_updates,
+        ];
+    }
+
+    /**
      * @return array<int, array{key: string, ...}>
      */
     public function getWarnings(): array
     {
         $warnings = [];
 
-        if ($this->updates > 0) {
+        ['installable' => $installable, 'awaiting_approval' => $awaitingApproval] = $this->updateCounts();
+
+        if ($installable > 0) {
             $warnings[] = [
                 'key' => 'updates_available',
-                'count' => $this->updates,
+                'count' => $installable,
+            ];
+        }
+
+        if ($awaitingApproval > 0) {
+            $warnings[] = [
+                'key' => 'held_back_awaiting_approval',
+                'count' => $awaitingApproval,
             ];
         }
 
@@ -829,6 +954,7 @@ class Server extends AbstractModel
             $warnings[] = [
                 'key' => 'kernel_update_available',
                 'count' => $this->kernel_updates,
+                'approved' => $this->kernelUpdatesApproved(),
             ];
         }
 

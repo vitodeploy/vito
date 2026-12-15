@@ -1,12 +1,24 @@
 <?php
 
+use App\Actions\Server\Update;
 use App\Enums\SecurityControlStatus;
+use App\Enums\ServerStatus;
 use App\Enums\ServiceStatus;
+use App\Enums\UserRole;
+use App\Events\SocketEvent;
+use App\Exceptions\SSHCommandError;
 use App\Facades\SSH;
+use App\Http\Resources\ServerResource;
+use App\Jobs\Server\CheckForUpdatesJob;
 use App\Jobs\Server\UpdateJob;
 use App\Models\Server;
+use App\Models\User;
+use App\Notifications\PackageUpdatesAwaitingAction;
 use App\Services\Fail2ban\Fail2ban;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia;
 
@@ -286,6 +298,673 @@ test('auto update runner dispatches only due servers', function () {
     Queue::assertPushed(UpdateJob::class, 1);
     Queue::assertPushed(UpdateJob::class, fn (UpdateJob $job) => vitoPestFeatureSecurityTestJobServerId($job) === $this->server->id);
     Queue::assertNotPushed(UpdateJob::class, fn (UpdateJob $job) => vitoPestFeatureSecurityTestJobServerId($job) === $notDue->id);
+});
+
+const VITO_UPDATES_OUTPUT = "VITO_PKG|curl|8.5.0-1|8.5.0-2|noble-updates,noble-security|regular\nVITO_PKG|libfoo|1.0|1.1|noble-updates|held_back\nVITO_PKG|linux-generic|6.8.0.49|6.8.0.50|noble-updates|kernel\nVITO_PKG|Bad;Name|1.0|1.1|noble-updates|held_back\nAvailable updates:2\nKernel updates:1";
+
+/**
+ * @param  list<array{name: string, current: string, candidate: string, security: bool, kind: string}>|null  $packages
+ * @param  list<string>  $approved
+ */
+function vitoPestFeatureSecurityTestSeedPackages(Server $server, array $approved = [], ?array $packages = null, bool $kernelApproved = false): void
+{
+    $server->jsonUpdate('feature_data', 'package_updates', [
+        'packages' => $packages ?? [
+            ['name' => 'curl', 'current' => '8.5.0-1', 'candidate' => '8.5.0-2', 'security' => true, 'kind' => 'regular'],
+            ['name' => 'libfoo', 'current' => '1.0', 'candidate' => '1.1', 'security' => false, 'kind' => 'held_back'],
+            ['name' => 'linux-generic', 'current' => '6.8.0.49', 'candidate' => '6.8.0.50', 'security' => false, 'kind' => 'kernel'],
+        ],
+        'approved' => $approved,
+        'kernel_approved' => $kernelApproved,
+        'notified' => [],
+    ]);
+}
+
+function vitoPestFeatureSecurityTestProjectMember(Server $server, UserRole $role): User
+{
+    $user = User::factory()->create();
+    $server->project->users()->create([
+        'user_id' => $user->id,
+        'role' => $role,
+    ]);
+
+    return $user;
+}
+
+test('check updates stores packages', function () {
+    Notification::fake();
+    SSH::fake(VITO_UPDATES_OUTPUT);
+    $this->actingAs($this->user);
+
+    $this->post(route('servers.check-for-updates', $this->server))->assertSessionDoesntHaveErrors();
+
+    $this->server->refresh();
+    expect($this->server->feature_data['package_updates']['packages'])->toBe([
+        ['name' => 'curl', 'current' => '8.5.0-1', 'candidate' => '8.5.0-2', 'security' => true, 'kind' => 'regular'],
+        ['name' => 'libfoo', 'current' => '1.0', 'candidate' => '1.1', 'security' => false, 'kind' => 'held_back'],
+        ['name' => 'linux-generic', 'current' => '6.8.0.49', 'candidate' => '6.8.0.50', 'security' => false, 'kind' => 'kernel'],
+    ]);
+    expect($this->server->updates)->toBe(2);
+    expect($this->server->kernel_updates)->toBe(1);
+});
+
+test('check prunes approvals no longer held back', function () {
+    Notification::fake();
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['gone', 'libfoo']);
+    SSH::fake(VITO_UPDATES_OUTPUT);
+
+    $this->server->checkForUpdates();
+
+    expect($this->server->refresh()->feature_data['package_updates']['approved'])->toBe(['libfoo']);
+});
+
+test('unclassified check keeps stored kinds and approvals', function () {
+    Notification::fake();
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo']);
+    SSH::fake("VITO_PKG|libfoo|1.0|1.1|noble-updates|held_back\nAvailable updates:1\nKernel updates:0\nPackages classified:0");
+
+    $this->server->checkForUpdates();
+
+    $this->server->refresh();
+    expect($this->server->feature_data['package_updates']['approved'])->toBe(['libfoo']);
+    expect(array_column($this->server->feature_data['package_updates']['packages'], 'kind'))->toBe(['held_back']);
+    expect($this->server->updates)->toBe(1);
+});
+
+test('unclassified check lists unknown packages as regular, keeps kernels and drops gone packages', function () {
+    Notification::fake();
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo']);
+    SSH::fake("VITO_PKG|libbar|1.0|1.1|noble-updates|held_back\nVITO_PKG|linux-image-generic|6.8.0.49|6.8.0.50|noble-updates|kernel\nAvailable updates:1\nKernel updates:1\nPackages classified:0");
+
+    $this->server->checkForUpdates();
+
+    $stored = $this->server->refresh()->feature_data['package_updates'];
+    expect(array_column($stored['packages'], 'kind', 'name'))->toBe(['libbar' => 'regular', 'linux-image-generic' => 'kernel']);
+    expect($stored['approved'])->toBe([]);
+    expect($stored['notified'])->toBe(['linux-image-generic' => '6.8.0.50']);
+    Notification::assertSentTo($this->user, PackageUpdatesAwaitingAction::class,
+        fn (PackageUpdatesAwaitingAction $notification) => $notification->packages === ['linux-image-generic']);
+});
+
+test('unclassified check with no packages clears stored state', function () {
+    Notification::fake();
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo'], null, true);
+    SSH::fake("Available updates:0\nKernel updates:0\nPackages classified:0");
+
+    $this->server->checkForUpdates();
+
+    $stored = $this->server->refresh()->feature_data['package_updates'];
+    expect($stored['packages'])->toBe([]);
+    expect($stored['approved'])->toBe([]);
+    expect($stored['kernel_approved'])->toBeFalse();
+    Notification::assertNothingSent();
+});
+
+test('phased updates are not counted as ready to install', function () {
+    Notification::fake();
+    SSH::fake(implode("\n", [
+        'VITO_PKG|apt|3.2.1ubuntu0.1|3.2.2ubuntu0.1|resolute-updates|held_back',
+        'VITO_PKG|gpgv|2.4.8-4ubuntu3.1|2.4.8-4ubuntu3.2|resolute-updates|held_back',
+        'VITO_PKG|libapt-pkg7.0|3.2.1ubuntu0.1|3.2.2ubuntu0.1|resolute-updates|held_back',
+        'VITO_PKG|libldap-common|2.6.10+dfsg-1ubuntu5|2.6.13+dfsg-0ubuntu0.26.04.1|resolute-updates|held_back',
+        'VITO_PKG|libldap2|2.6.10+dfsg-1ubuntu5|2.6.13+dfsg-0ubuntu0.26.04.1|resolute-updates|held_back',
+        'VITO_PKG|tmux|3.6a-2ubuntu0.2|3.6a-2ubuntu0.3|resolute-updates|held_back',
+        'Available updates:6',
+        'Kernel updates:0',
+        'Packages classified:1',
+    ]));
+    $this->actingAs($this->user);
+
+    $this->post(route('servers.check-for-updates', $this->server))
+        ->assertSessionHas('info', 'Updates ready to install: 0, held-back upgrades awaiting approval: 6');
+
+    $this->server->refresh();
+    expect($this->server->updateCounts())->toBe(['installable' => 0, 'awaiting_approval' => 6, 'kernel' => 0]);
+    expect(collect($this->server->getWarnings())->pluck('key')->all())->toBe(['held_back_awaiting_approval']);
+});
+
+test('periodic check populates packages', function () {
+    Notification::fake();
+    SSH::fake(VITO_UPDATES_OUTPUT);
+
+    CheckForUpdatesJob::dispatchSync($this->server);
+
+    expect($this->server->refresh()->feature_data['package_updates']['packages'])->not->toBeEmpty();
+});
+
+test('emails admins on new held-back or kernel package', function () {
+    Notification::fake();
+    $admin = vitoPestFeatureSecurityTestProjectMember($this->server, UserRole::ADMIN);
+    $member = vitoPestFeatureSecurityTestProjectMember($this->server, UserRole::USER);
+    SSH::fake(VITO_UPDATES_OUTPUT);
+
+    $this->server->checkForUpdates();
+
+    Notification::assertSentTo([$this->user, $admin], PackageUpdatesAwaitingAction::class,
+        fn (PackageUpdatesAwaitingAction $notification) => $notification->packages === ['libfoo', 'linux-generic']);
+    Notification::assertNotSentTo($member, PackageUpdatesAwaitingAction::class);
+});
+
+test('does not re-send when the awaiting set is unchanged', function () {
+    Notification::fake();
+    vitoPestFeatureSecurityTestProjectMember($this->server, UserRole::ADMIN);
+    SSH::fake(VITO_UPDATES_OUTPUT);
+
+    $this->server->checkForUpdates();
+    $this->server->checkForUpdates();
+
+    Notification::assertSentTimes(PackageUpdatesAwaitingAction::class, 2);
+});
+
+test('sends again when a new awaiting package appears', function () {
+    Notification::fake();
+    SSH::fake(VITO_UPDATES_OUTPUT);
+    $this->server->checkForUpdates();
+
+    SSH::fake(VITO_UPDATES_OUTPUT."\nVITO_PKG|linux-image-generic|6.8.0.49|6.8.0.50|noble-updates|kernel");
+    $this->server->checkForUpdates();
+
+    Notification::assertSentTimes(PackageUpdatesAwaitingAction::class, 2);
+    Notification::assertSentTo($this->user, PackageUpdatesAwaitingAction::class,
+        fn (PackageUpdatesAwaitingAction $notification) => $notification->packages === ['linux-image-generic']);
+});
+
+test('sends again when a new version of a notified package appears', function () {
+    Notification::fake();
+    SSH::fake(VITO_UPDATES_OUTPUT);
+    $this->server->checkForUpdates();
+    $this->server->jsonUpdate('feature_data', 'package_updates', [...$this->server->refresh()->feature_data['package_updates'], 'ignored' => ['libfoo' => '1.1']]);
+
+    SSH::fake("VITO_PKG|libfoo|1.0|1.2|noble-updates|held_back\nVITO_PKG|linux-generic|6.8.0.49|6.8.0.50|noble-updates|kernel\nAvailable updates:1\nKernel updates:1");
+    $this->server->checkForUpdates();
+
+    Notification::assertSentTimes(PackageUpdatesAwaitingAction::class, 2);
+    Notification::assertSentTo($this->user, PackageUpdatesAwaitingAction::class,
+        fn (PackageUpdatesAwaitingAction $notification) => $notification->packages === ['libfoo']);
+    expect($this->server->refresh()->feature_data['package_updates']['notified'])->toBe(['libfoo' => '1.2', 'linux-generic' => '6.8.0.50']);
+});
+
+test('no email for regular-only updates', function () {
+    Notification::fake();
+    SSH::fake("VITO_PKG|curl|8.5.0-1|8.5.0-2|noble-updates,noble-security|regular\nAvailable updates:1\nKernel updates:0");
+
+    $this->server->checkForUpdates();
+
+    Notification::assertNothingSent();
+});
+
+test('upgrade script never prompts', function () {
+    $script = view('ssh.os.upgrade', ['packages' => "'libfoo=1.1'", 'packageNames' => "'libfoo'", 'kernelPackages' => "'linux-generic=6.8.0.50'", 'kernelPackageNames' => "'linux-generic'"])->render();
+
+    $lines = collect(explode("\n", $script))
+        ->filter(fn (string $line) => str_contains($line, 'apt-get') && (str_contains($line, ' upgrade ') || str_contains($line, ' install ')));
+
+    expect($lines)->not->toBeEmpty();
+    $lines->each(fn (string $line) => expect($line)->toContain('--force-confdef')->toContain('--force-confold')->toContain('UCF_FORCE_CONFFOLD=1'));
+
+    collect(explode("\n", $script))
+        ->filter(fn (string $line) => str_contains($line, 'apt-get '))
+        ->each(fn (string $line) => expect($line)->toContain('DEBIAN_FRONTEND=noninteractive')->toContain('< /dev/null'));
+});
+
+test('detection script skips pinned packages and survives a failed simulation', function () {
+    $script = view('ssh.os.available-updates')->render();
+
+    expect($script)
+        ->toContain('apt-mark showhold')
+        ->toContain('|| SIMULATED=0')
+        ->toContain('Packages classified:$SIMULATED')
+        ->toContain('apt list --upgradable < /dev/null > "$UPGRADABLE" 2>/dev/null; then')
+        ->toContain('exit 1')
+        ->toContain('(name in pinned)')
+        ->toContain('kind = (name in inst) ? "regular"');
+});
+
+test('approval changes broadcast the server update', function () {
+    Event::fake([SocketEvent::class]);
+    vitoPestFeatureSecurityTestSeedPackages($this->server);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.updates.approvals', $this->server), ['kernel' => true, 'approved' => true])
+        ->assertSessionDoesntHaveErrors();
+
+    Event::assertDispatched(SocketEvent::class, fn (SocketEvent $event): bool => $event->data->type === 'server.updated'
+        && ($event->data->data['kernel_updates_approved'] ?? null) === true);
+});
+
+test('ignore held-back package hides it from the approval warning', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo']);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.updates.approvals', $this->server), ['package' => 'libfoo', 'ignored' => true])
+        ->assertSessionDoesntHaveErrors();
+
+    $this->server->refresh();
+    $libfoo = collect($this->server->packageUpdates())->firstWhere('name', 'libfoo');
+    expect($libfoo['ignored'])->toBeTrue();
+    expect($this->server->feature_data['package_updates']['ignored'])->toBe(['libfoo' => '1.1']);
+    expect($libfoo['approved'])->toBeFalse();
+    expect($this->server->updateCounts()['awaiting_approval'])->toBe(0);
+    expect(collect($this->server->getWarnings())->pluck('key'))->not->toContain('held_back_awaiting_approval');
+});
+
+test('unignore and approve clear the ignore', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.updates.approvals', $this->server), ['package' => 'libfoo', 'ignored' => true]);
+    $this->post(route('security.updates.approvals', $this->server), ['package' => 'libfoo', 'ignored' => false])
+        ->assertSessionDoesntHaveErrors();
+    expect($this->server->refresh()->feature_data['package_updates']['ignored'])->toBe([]);
+
+    $this->post(route('security.updates.approvals', $this->server), ['package' => 'libfoo', 'ignored' => true]);
+    $this->post(route('security.updates.approvals', $this->server), ['package' => 'libfoo', 'approved' => true])
+        ->assertSessionDoesntHaveErrors();
+    $stored = $this->server->refresh()->feature_data['package_updates'];
+    expect($stored['ignored'])->toBe([]);
+    expect($stored['approved'])->toBe(['libfoo']);
+
+    $this->post(route('security.updates.approvals', $this->server), ['package' => 'libfoo', 'ignored' => true])
+        ->assertSessionDoesntHaveErrors();
+    $stored = $this->server->refresh()->feature_data['package_updates'];
+    expect($stored['approved'])->toBe([]);
+    expect($stored['ignored'])->toBe(['libfoo' => '1.1']);
+});
+
+test('cannot ignore kernel updates or send approved and ignored together', function (array $input) {
+    vitoPestFeatureSecurityTestSeedPackages($this->server);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.updates.approvals', $this->server), $input)
+        ->assertSessionHasErrors();
+})->with([
+    'kernel ignore' => [['kernel' => true, 'ignored' => true]],
+    'both flags' => [['package' => 'libfoo', 'approved' => true, 'ignored' => true]],
+]);
+
+test('ignore clears back to pending when a new version is available', function () {
+    Notification::fake();
+    vitoPestFeatureSecurityTestSeedPackages($this->server);
+    $this->server->jsonUpdate('feature_data', 'package_updates', [...$this->server->feature_data['package_updates'], 'ignored' => ['libfoo' => '1.1']]);
+    expect($this->server->refresh()->updateCounts()['awaiting_approval'])->toBe(0);
+
+    SSH::fake("VITO_PKG|libfoo|1.0|1.2|noble-updates|held_back\nAvailable updates:1\nKernel updates:0");
+    $this->server->checkForUpdates();
+
+    $this->server->refresh();
+    $libfoo = collect($this->server->packageUpdates())->firstWhere('name', 'libfoo');
+    expect($libfoo['candidate'])->toBe('1.2');
+    expect($libfoo['ignored'])->toBeFalse();
+    expect($libfoo['approved'])->toBeFalse();
+    expect($this->server->feature_data['package_updates']['ignored'])->toBe([]);
+    expect($this->server->updateCounts()['awaiting_approval'])->toBe(1);
+    expect(collect($this->server->getWarnings())->firstWhere('key', 'held_back_awaiting_approval')['count'])->toBe(1);
+});
+
+test('approvals clear back to pending when a new version is available', function () {
+    Notification::fake();
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo'], kernelApproved: true);
+    SSH::fake("VITO_PKG|libfoo|1.0|1.2|noble-updates|held_back\nVITO_PKG|linux-generic|6.8.0.49|6.8.0.51|noble-updates|kernel\nAvailable updates:1\nKernel updates:1");
+
+    $this->server->checkForUpdates();
+
+    $stored = $this->server->refresh()->feature_data['package_updates'];
+    expect($stored['approved'])->toBe([]);
+    expect($stored['kernel_approved'])->toBeFalse();
+    expect($this->server->updateCounts()['awaiting_approval'])->toBe(1);
+    Notification::assertSentTo($this->user, PackageUpdatesAwaitingAction::class,
+        fn (PackageUpdatesAwaitingAction $notification) => $notification->packages === ['libfoo', 'linux-generic']);
+});
+
+test('approvals survive a check while the same version is still available', function () {
+    Notification::fake();
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo'], kernelApproved: true);
+    SSH::fake("VITO_PKG|libfoo|1.0|1.1|noble-updates|held_back\nVITO_PKG|linux-generic|6.8.0.49|6.8.0.50|noble-updates|kernel\nAvailable updates:1\nKernel updates:1");
+
+    $this->server->checkForUpdates();
+
+    $stored = $this->server->refresh()->feature_data['package_updates'];
+    expect($stored['approved'])->toBe(['libfoo']);
+    expect($stored['kernel_approved'])->toBeTrue();
+});
+
+test('ignore survives a check while the same version is still held back', function () {
+    Notification::fake();
+    vitoPestFeatureSecurityTestSeedPackages($this->server);
+    $this->server->jsonUpdate('feature_data', 'package_updates', [...$this->server->feature_data['package_updates'], 'ignored' => ['libfoo' => '1.1']]);
+    SSH::fake("VITO_PKG|libfoo|1.0|1.1|noble-updates|held_back\nAvailable updates:1\nKernel updates:0");
+
+    $this->server->checkForUpdates();
+
+    expect($this->server->refresh()->feature_data['package_updates']['ignored'])->toBe(['libfoo' => '1.1']);
+    expect($this->server->updateCounts()['awaiting_approval'])->toBe(0);
+});
+
+test('ignore is dropped once the package is no longer held back', function () {
+    Notification::fake();
+    vitoPestFeatureSecurityTestSeedPackages($this->server);
+    $this->server->jsonUpdate('feature_data', 'package_updates', [...$this->server->feature_data['package_updates'], 'ignored' => ['libfoo' => '1.1']]);
+    SSH::fake("VITO_PKG|libfoo|1.0|1.1|noble-updates|regular\nAvailable updates:1\nKernel updates:0");
+
+    $this->server->checkForUpdates();
+
+    $stored = $this->server->refresh()->feature_data['package_updates'];
+    expect($stored['ignored'])->toBe([]);
+    expect($this->server->updateCounts()['installable'])->toBe(1);
+});
+
+test('approve all pending approves only pending held-back packages', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libbar'], [
+        ['name' => 'curl', 'current' => '8.5.0-1', 'candidate' => '8.5.0-2', 'security' => true, 'kind' => 'regular'],
+        ['name' => 'libfoo', 'current' => '1.0', 'candidate' => '1.1', 'security' => false, 'kind' => 'held_back'],
+        ['name' => 'libbar', 'current' => '1.0', 'candidate' => '1.1', 'security' => false, 'kind' => 'held_back'],
+        ['name' => 'libbaz', 'current' => '1.0', 'candidate' => '1.1', 'security' => false, 'kind' => 'held_back'],
+        ['name' => 'libqux', 'current' => '1.0', 'candidate' => '1.1', 'security' => false, 'kind' => 'held_back'],
+        ['name' => 'linux-generic', 'current' => '6.8.0.49', 'candidate' => '6.8.0.50', 'security' => false, 'kind' => 'kernel'],
+    ]);
+    $this->server->jsonUpdate('feature_data', 'package_updates', [...$this->server->feature_data['package_updates'], 'ignored' => ['libbaz' => '1.1']]);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.updates.approve-pending', $this->server))
+        ->assertSessionDoesntHaveErrors();
+
+    $stored = $this->server->refresh()->feature_data['package_updates'];
+    expect($stored['approved'])->toBe(['libbar', 'libfoo', 'libqux']);
+    expect($stored['ignored'])->toBe(['libbaz' => '1.1']);
+    expect($this->server->kernelUpdatesApproved())->toBeFalse();
+    expect($this->server->updateCounts()['awaiting_approval'])->toBe(0);
+});
+
+test('approve all pending fails when nothing is pending', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo']);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.updates.approve-pending', $this->server))
+        ->assertSessionHasErrors('package');
+});
+
+test('approve all pending requires update permission', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server);
+    $this->actingAs(vitoPestFeatureSecurityTestProjectMember($this->server, UserRole::USER));
+
+    $this->post(route('security.updates.approve-pending', $this->server))
+        ->assertForbidden();
+});
+
+test('approve held-back package', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.updates.approvals', $this->server), [
+        'package' => 'libfoo',
+        'approved' => true,
+    ])->assertSessionDoesntHaveErrors();
+
+    expect($this->server->refresh()->feature_data['package_updates']['approved'])->toBe(['libfoo']);
+});
+
+test('revoke update approval', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo']);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.updates.approvals', $this->server), [
+        'package' => 'libfoo',
+        'approved' => false,
+    ])->assertSessionDoesntHaveErrors();
+
+    expect($this->server->refresh()->feature_data['package_updates']['approved'])->toBe([]);
+});
+
+test('cannot approve packages that are not held back', function (string $package) {
+    vitoPestFeatureSecurityTestSeedPackages($this->server);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.updates.approvals', $this->server), [
+        'package' => $package,
+        'approved' => true,
+    ])->assertSessionHasErrors('package');
+
+    expect($this->server->refresh()->feature_data['package_updates']['approved'])->toBe([]);
+})->with([
+    'regular' => ['curl'],
+    'kernel' => ['linux-generic'],
+    'unknown' => ['nope'],
+    'injection' => ['libfoo; rm -rf /'],
+]);
+
+test('approval requires update permission', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server);
+    $member = vitoPestFeatureSecurityTestProjectMember($this->server, UserRole::USER);
+    $member->update(['current_project_id' => $this->server->project_id]);
+    $this->actingAs($member);
+
+    $this->post(route('security.updates.approvals', $this->server), [
+        'package' => 'libfoo',
+        'approved' => true,
+    ])->assertForbidden();
+});
+
+test('update installs approved packages and clears approvals', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo']);
+    SSH::fake("VITO_PKG|libfoo|1.0|1.1|noble-updates|held_back\nPackages upgraded:2\nReboot required:0\nAvailable updates:1\nKernel updates:0");
+
+    app(Update::class)->update($this->server);
+
+    SSH::assertExecutedContains("install --only-upgrade --no-remove -y 'libfoo=1.1'");
+    SSH::assertExecutedContains("apt-mark showauto 'libfoo'");
+    expect($this->server->refresh()->feature_data['package_updates']['approved'])->toBe([]);
+});
+
+test('approved install template refuses removals', function () {
+    $script = view('ssh.os.upgrade', ['packages' => "'libfoo=1.1'", 'packageNames' => "'libfoo'", 'kernelPackages' => "'linux-generic=6.8.0.50'", 'kernelPackageNames' => "'linux-generic'"])->render();
+
+    $lines = collect(explode("\n", $script))->filter(fn (string $line) => str_contains($line, 'install --only-upgrade'));
+
+    expect($lines)->toHaveCount(2);
+    $lines->each(fn (string $line) => expect($line)->toContain('--no-remove'));
+});
+
+test('upgrade script installs regular, then held-back, then kernel packages', function () {
+    $lines = collect(explode("\n", view('ssh.os.upgrade', ['packages' => "'libfoo=1.1'", 'packageNames' => "'libfoo'", 'kernelPackages' => "'linux-generic=6.8.0.50'", 'kernelPackageNames' => "'linux-generic'"])->render()));
+
+    $upgrade = $lines->search(fn (string $line) => str_contains($line, ' upgrade -y'));
+    $heldBack = $lines->search(fn (string $line) => str_contains($line, "install --only-upgrade --no-remove -y 'libfoo=1.1'"));
+    $kernel = $lines->search(fn (string $line) => str_contains($line, "install --only-upgrade --no-remove -y 'linux-generic=6.8.0.50'"));
+
+    expect($upgrade)->toBeInt()
+        ->and($heldBack)->toBeGreaterThan($upgrade)
+        ->and($kernel)->toBeGreaterThan($heldBack);
+});
+
+test('approve and revoke kernel updates', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.updates.approvals', $this->server), ['kernel' => true, 'approved' => true])
+        ->assertSessionDoesntHaveErrors();
+    expect($this->server->refresh()->kernelUpdatesApproved())->toBeTrue();
+
+    $this->post(route('security.updates.approvals', $this->server), ['kernel' => true, 'approved' => false])
+        ->assertSessionDoesntHaveErrors();
+    expect($this->server->refresh()->kernelUpdatesApproved())->toBeFalse();
+});
+
+test('cannot approve kernel updates when none are pending', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server, packages: [
+        ['name' => 'curl', 'current' => '8.5.0-1', 'candidate' => '8.5.0-2', 'security' => true, 'kind' => 'regular'],
+    ]);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.updates.approvals', $this->server), ['kernel' => true, 'approved' => true])
+        ->assertSessionHasErrors('kernel');
+
+    expect($this->server->refresh()->kernelUpdatesApproved())->toBeFalse();
+});
+
+test('update installs approved kernel packages and restarts the server', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo'], kernelApproved: true);
+    SSH::fake("Packages upgraded:3\nKernel upgraded:2\nReboot required:1\nAvailable updates:0\nKernel updates:0");
+
+    app(Update::class)->update($this->server);
+
+    SSH::assertExecutedContains("install --only-upgrade --no-remove -y 'libfoo=1.1'");
+    SSH::assertExecutedContains("install --only-upgrade --no-remove -y 'linux-generic=6.8.0.50'");
+    SSH::assertExecutedContains('sudo reboot');
+    $this->server->refresh();
+    expect($this->server->status)->toBe(ServerStatus::DISCONNECTED);
+    expect($this->server->kernelUpdatesApproved())->toBeFalse();
+});
+
+test('update does not restart when the approved kernel step installed nothing', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server, kernelApproved: true);
+    SSH::fake("Packages upgraded:0\nKernel upgraded:0\nReboot required:0\nAvailable updates:0\nKernel updates:0");
+
+    app(Update::class)->update($this->server);
+
+    SSH::assertExecutedContains("install --only-upgrade --no-remove -y 'linux-generic=6.8.0.50'");
+    SSH::assertNotExecutedContains('sudo reboot');
+    expect($this->server->refresh()->status)->not->toBe(ServerStatus::DISCONNECTED);
+});
+
+test('upgrade rejects unsafe package versions', function () {
+    SSH::fake();
+
+    expect(fn () => $this->server->os()->upgrade(['libfoo' => '1.1; reboot']))
+        ->toThrow(SSHCommandError::class);
+});
+
+test('foreign architecture packages keep their qualifier', function () {
+    SSH::fake("VITO_PKG|libfoo:i386|1.0|1.1|noble-updates|held_back\nAvailable updates:1\nKernel updates:0\nPackages classified:1");
+
+    expect($this->server->os()->availableUpdates()['packages'][0]['name'])->toBe('libfoo:i386');
+});
+
+test('update still restarts for approved kernels when the post-update check fails', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    vitoPestFeatureSecurityTestSeedPackages($this->server, kernelApproved: true);
+    SSH::fake("Packages upgraded:2\nKernel upgraded:1\nReboot required:1");
+    SSH::execWillFail('apt list --upgradable');
+
+    app(Update::class)->update($this->server);
+
+    SSH::assertExecutedContains('sudo reboot');
+    expect($this->server->refresh()->status)->toBe(ServerStatus::DISCONNECTED);
+    $this->assertDatabaseHas('server_logs', ['server_id' => $this->server->id, 'type' => 'check-for-updates-failed']);
+    Queue::assertPushed(CheckForUpdatesJob::class);
+    $this->server->refresh();
+    expect(array_column($this->server->packageUpdates(), 'name'))->toBe(['libfoo']);
+    expect($this->server->kernel_updates)->toBe(0);
+    expect($this->server->updateCounts())->toBe(['installable' => 0, 'awaiting_approval' => 1, 'kernel' => 0]);
+});
+
+test('update without kernel approval does not restart the server', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo']);
+    SSH::fake("Packages upgraded:3\nReboot required:1\nAvailable updates:0\nKernel updates:1");
+
+    app(Update::class)->update($this->server);
+
+    SSH::assertNotExecutedContains("'linux-generic'");
+    SSH::assertNotExecutedContains('sudo reboot');
+    expect($this->server->refresh()->status)->not->toBe(ServerStatus::DISCONNECTED);
+});
+
+test('check prunes kernel approval when no kernel updates are pending', function () {
+    Notification::fake();
+    vitoPestFeatureSecurityTestSeedPackages($this->server, kernelApproved: true);
+    SSH::fake("VITO_PKG|curl|8.5.0-1|8.5.0-2|noble-updates,noble-security|regular\nAvailable updates:1\nKernel updates:0");
+
+    $this->server->checkForUpdates();
+
+    expect($this->server->refresh()->kernelUpdatesApproved())->toBeFalse();
+});
+
+test('check keeps kernel approval while kernel updates are pending', function () {
+    Notification::fake();
+    vitoPestFeatureSecurityTestSeedPackages($this->server, kernelApproved: true);
+    SSH::fake(VITO_UPDATES_OUTPUT);
+
+    $this->server->checkForUpdates();
+
+    expect($this->server->refresh()->kernelUpdatesApproved())->toBeTrue();
+});
+
+test('warnings count installable updates, held-back awaiting approval and kernel approval', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo'], [
+        ['name' => 'curl', 'current' => '8.5.0-1', 'candidate' => '8.5.0-2', 'security' => true, 'kind' => 'regular'],
+        ['name' => 'libfoo', 'current' => '1.0', 'candidate' => '1.1', 'security' => false, 'kind' => 'held_back'],
+        ['name' => 'libbar', 'current' => '2.0', 'candidate' => '2.1', 'security' => false, 'kind' => 'held_back'],
+        ['name' => 'libbaz', 'current' => '3.0', 'candidate' => '3.1', 'security' => false, 'kind' => 'held_back'],
+        ['name' => 'linux-generic', 'current' => '6.8.0.49', 'candidate' => '6.8.0.50', 'security' => false, 'kind' => 'kernel'],
+    ], kernelApproved: true);
+    $this->server->update(['updates' => 4, 'kernel_updates' => 1]);
+
+    expect($this->server->refresh()->getWarnings())->toBe([
+        ['key' => 'updates_available', 'count' => 2],
+        ['key' => 'held_back_awaiting_approval', 'count' => 2],
+        ['key' => 'kernel_update_available', 'count' => 1, 'approved' => true],
+    ]);
+});
+
+test('updates warning falls back to the stored count without package data', function () {
+    $this->server->update(['updates' => 5, 'kernel_updates' => 1]);
+
+    expect($this->server->refresh()->getWarnings())->toBe([
+        ['key' => 'updates_available', 'count' => 5],
+        ['key' => 'kernel_update_available', 'count' => 1, 'approved' => false],
+    ]);
+});
+
+test('server resource exposes kernel approval', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server, kernelApproved: true);
+
+    $resource = (new ServerResource($this->server->refresh()))->toArray(new Request);
+
+    expect($resource['kernel_updates_approved'])->toBeTrue();
+});
+
+test('update without approvals does not install extras', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server);
+    SSH::fake("Packages upgraded:2\nReboot required:0\nAvailable updates:0\nKernel updates:0");
+
+    app(Update::class)->update($this->server);
+
+    SSH::assertNotExecutedContains('--only-upgrade');
+});
+
+test('see updates page', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo']);
+    $this->actingAs($this->user);
+
+    $this->get(route('security.updates', $this->server))
+        ->assertSuccessful()
+        ->assertInertia(fn (AssertableInertia $page) => $page->component('security/updates')
+            ->has('packages', 3)
+            ->where('packages.1.name', 'libfoo')
+            ->where('packages.1.approved', true)
+            ->where('packages.0.approved', false));
+});
+
+test('updates page shows automatic updates off', function () {
+    $this->server->update(['auto_update' => false]);
+    $this->actingAs($this->user);
+
+    $this->get(route('security.updates', $this->server))
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('autoUpdate.enabled', false)
+            ->where('autoUpdate.next_run_at', null));
+});
+
+test('updates page shows the next automatic update run', function () {
+    $this->travelTo(now()->setTimezone(config('app.timezone'))->setDate(2026, 12, 15)->setTime(10, 0));
+    $this->server->update(['auto_update' => true, 'auto_update_schedule' => '30 3 * * *']);
+    $this->actingAs($this->user);
+
+    $this->get(route('security.updates', $this->server))
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('autoUpdate.enabled', true)
+            ->where('autoUpdate.schedule', '30 3 * * *')
+            ->where('autoUpdate.timezone', config('app.timezone'))
+            ->where('autoUpdate.next_run_at', now()->setDate(2026, 12, 16)->setTime(3, 30)->toIso8601String()));
 });
 
 function vitoPestFeatureSecurityTestJobServerId(UpdateJob $job): int

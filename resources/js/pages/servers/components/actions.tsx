@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { LoaderCircleIcon, MoreVerticalIcon } from 'lucide-react';
 import { useForm } from '@inertiajs/react';
 import { useDialog } from '@/hooks/use-dialog';
+import { canUpdate, updateConfirmation } from '@/lib/server-update';
 
 function CheckForUpdates({ server }: { server: Server }) {
   const form = useForm();
@@ -76,35 +77,8 @@ export default function ServerActions({ server }: { server: Server }) {
           Restart
         </DropdownMenuItem>
         <CheckForUpdates server={server} />
-        <DropdownMenuItem
-          disabled={server.updates == 0}
-          onSelect={() =>
-            dialog.confirm.open({
-              title: `Update ${server.name}?`,
-              description: `Apply ${server.updates} pending OS package ${server.updates === 1 ? 'update' : 'updates'} to this server? The upgrade can take several minutes and may briefly restart affected services. A server restart may be required afterwards.`,
-              variant: 'destructive',
-              confirmLabel: 'Update',
-              method: 'post',
-              url: `/servers/${server.id}/update`,
-            })
-          }
-        >
+        <DropdownMenuItem disabled={!canUpdate(server)} onSelect={() => dialog.confirm.open(updateConfirmation(server))}>
           Update
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          disabled={server.kernel_updates == 0}
-          onSelect={() =>
-            dialog.confirm.open({
-              title: `Update kernel on ${server.name}?`,
-              description: `This installs the pending kernel ${server.kernel_updates === 1 ? 'package' : 'packages'} (a full upgrade that may install or remove packages), then restarts the server to boot the new kernel. The server will be unavailable for a minute or two and connections in flight will be dropped.`,
-              variant: 'destructive',
-              confirmLabel: 'Update & restart',
-              method: 'post',
-              url: `/servers/${server.id}/update-kernel`,
-            })
-          }
-        >
-          Update kernel
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
