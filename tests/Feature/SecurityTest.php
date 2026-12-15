@@ -646,6 +646,32 @@ test('kernel approval clears when a kernel version changes to a numerically equa
     expect($this->server->refresh()->kernelUpdatesApproved())->toBeFalse();
 });
 
+test('kernel approval does not cover a package newly classified as kernel', function () {
+    Notification::fake();
+    vitoPestFeatureSecurityTestSeedPackages($this->server, packages: [
+        ['name' => 'linux-generic', 'current' => '1.0', 'candidate' => '1.1', 'security' => false, 'kind' => 'kernel'],
+        ['name' => 'linux-tools-common', 'current' => '1.0', 'candidate' => '1.1', 'security' => false, 'kind' => 'regular'],
+    ], kernelApproved: true);
+    SSH::fake("VITO_PKG|linux-generic|1.0|1.1|noble-updates|kernel\nVITO_PKG|linux-tools-common|1.0|1.1|noble-updates|kernel\nAvailable updates:0\nKernel updates:2\nPackages classified:1");
+
+    $this->server->checkForUpdates();
+
+    expect($this->server->refresh()->kernelUpdatesApproved())->toBeFalse();
+});
+
+test('kernel approval survives a check with unchanged kernel versions', function () {
+    Notification::fake();
+    vitoPestFeatureSecurityTestSeedPackages($this->server, packages: [
+        ['name' => 'linux-headers-generic', 'current' => '1.0', 'candidate' => '1.1', 'security' => false, 'kind' => 'kernel'],
+        ['name' => 'linux-generic', 'current' => '1.0', 'candidate' => '1.1', 'security' => false, 'kind' => 'kernel'],
+    ], kernelApproved: true);
+    SSH::fake("VITO_PKG|linux-generic|1.0|1.1|noble-updates|kernel\nVITO_PKG|linux-headers-generic|1.0|1.1|noble-updates|kernel\nAvailable updates:0\nKernel updates:2\nPackages classified:1");
+
+    $this->server->checkForUpdates();
+
+    expect($this->server->refresh()->kernelUpdatesApproved())->toBeTrue();
+});
+
 test('skipped approved packages stay listed when the post-update check fails', function () {
     Queue::fake([CheckForUpdatesJob::class]);
     vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo'], [

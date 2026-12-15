@@ -854,7 +854,7 @@ class Server extends AbstractModel
                 fn (string $candidate, string $name): bool => $packages->contains(fn (array $package): bool => $package['name'] === $name && $package['kind'] === 'held_back' && $package['candidate'] === $candidate),
                 ARRAY_FILTER_USE_BOTH
             ),
-            'kernel_approved' => ($stored['kernel_approved'] ?? false) && $kernel !== [] && self::sameCandidates(array_intersect_key($previous, $kernel), $kernel),
+            'kernel_approved' => ($stored['kernel_approved'] ?? false) && $kernel !== [] && self::sameCandidates(collect($stored['packages'] ?? [])->where('kind', 'kernel')->pluck('candidate', 'name')->all(), $kernel),
             'notified' => $notified,
             'check_started' => max((int) ($stored['check_started'] ?? 0), $token),
             'checked' => $token,
