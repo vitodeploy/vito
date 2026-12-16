@@ -443,3 +443,36 @@ test('modern deployment carries the assets of the previous releases into the new
     expect(strpos(implode("\n", SSH::getExecutedCommands()), 'NEW_ASSETS='))
         ->toBeLessThan(strpos(implode("\n", SSH::getExecutedCommands()), "ln -sfn -- '".$base.'/releases/20260103000000'));
 });
+
+test('modern deployment carries the assets after the pre flight script and before switching the release', function () {
+    SSH::fake();
+    Http::fake(['https://api.github.com/repos/*' => Http::response(['sha' => str_repeat('a', 40), 'commit' => ['message' => 'm']])]);
+
+    $this->site->update([
+        'type' => Laravel::id(),
+        'type_data' => [
+            'modern_deployment' => true,
+            'modern_deployment_history' => 10,
+            'modern_deployment_shared_resources' => ['.env'],
+        ],
+    ]);
+    $this->site->ensureDeploymentScriptsExist();
+    $this->site->buildScript->update(['content' => 'echo vito-build-script']);
+    $this->site->preFlightScript->update(['content' => 'echo vito-pre-flight-script']);
+
+    $new = Deployment::factory()->create(['site_id' => $this->site->id, 'deployment_script_id' => $this->site->preFlightScript->id, 'release' => '20260103000000', 'status' => DeploymentStatus::DEPLOYING]);
+
+    (new DeployJob($new))->handle();
+
+    $commands = collect(SSH::getExecutedCommands());
+    $positions = collect([
+        'vito-build-script',
+        "'.env linked'",
+        'vito-pre-flight-script',
+        'NEW_ASSETS=',
+        "ln -sfn -- '".$this->site->basePath().'/releases/20260103000000',
+    ])->map(fn (string $needle): int|false => $commands->search(fn (string $command): bool => str_contains($command, $needle)));
+
+    expect($positions->all())->each->toBeInt()
+        ->and($positions->all())->toBe($positions->sort()->values()->all());
+});
