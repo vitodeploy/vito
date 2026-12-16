@@ -434,11 +434,11 @@ test('modern deployment carries the assets of the previous releases into the new
     $script = collect(SSH::getExecutedCommands())->first(fn (string $command): bool => str_contains($command, 'NEW_ASSETS='));
     expect($script)->not->toBeNull()
         ->toContain('NEW_ASSETS='.escapeshellarg($base.'/releases/20260103000000/public/build'))
-        ->toContain(escapeshellarg($base.'/releases/initial/public/build'))
-        ->toContain(escapeshellarg($base.'/releases/20260101000000/public/build'))
+        ->toContain('if [ -d '.escapeshellarg($base.'/releases/initial/public/build').' ]; then')
+        ->toContain('if [ -d '.escapeshellarg($base.'/releases/20260101000000/public/build').' ]; then')
         ->toContain('rsync -a --ignore-existing')
         ->not->toContain('releases/20260102000000')
-        ->not->toContain('releases/20260103000000/public/build\'; then')
+        ->not->toContain('if [ -d '.escapeshellarg($base.'/releases/20260103000000/public/build').' ]; then')
         ->not->toContain('--delete');
     expect(strpos(implode("\n", SSH::getExecutedCommands()), 'NEW_ASSETS='))
         ->toBeLessThan(strpos(implode("\n", SSH::getExecutedCommands()), "ln -sfn -- '".$base.'/releases/20260103000000'));
