@@ -157,6 +157,27 @@ class DeployJob implements ShouldQueue
             aliases: $site->environmentAliases(),
         );
 
+        $previousPaths = $site->deployments()
+            ->whereNotNull('release')
+            ->where('status', DeploymentStatus::FINISHED)
+            ->whereKeyNot($this->deployment->id)
+            ->orderBy('id')
+            ->pluck('release')
+            ->prepend('initial')
+            ->unique()
+            ->map(fn (string $release): string => $site->basePath().'/releases/'.$release)
+            ->values()
+            ->all();
+
+        $site->server->ssh($site->user)->exec(
+            view('ssh.modern-deployment.carry-assets', [
+                'releasePath' => $this->deployment->path(),
+                'previousPaths' => $previousPaths,
+            ]),
+            'carry-assets',
+            $site->id
+        );
+
         $site->server->ssh($site->user)->exec(
             view('ssh.modern-deployment.release', [
                 'basePath' => $site->basePath(),
