@@ -1,16 +1,21 @@
 @php($assetPath = 'public/build')
+@php($listPath = '.git/vito-assets')
 NEW_ASSETS={!! escapeshellarg($releasePath.'/'.$assetPath) !!}
+if [ -d "$NEW_ASSETS" ]; then
+    (cd "$NEW_ASSETS" && find . -type f -print0) > {!! escapeshellarg($releasePath.'/'.$listPath) !!}
+else
+    : > {!! escapeshellarg($releasePath.'/'.$listPath) !!}
+fi
 @foreach ($previousPaths as $previousPath)
 @php($previousAssets = $previousPath.'/'.$assetPath)
-@php($reference = $previousPath.'/.git/HEAD')
+@php($previousList = $previousPath.'/'.$listPath)
 if [ -d {!! escapeshellarg($previousAssets) !!} ]; then
-    if [ -e {!! escapeshellarg($reference) !!} ]; then
-        NEWER=(-newer {!! escapeshellarg($reference) !!})
-    else
-        NEWER=()
-    fi
     mkdir -p "$NEW_ASSETS"
-    (cd {!! escapeshellarg($previousAssets) !!} && find . -type f "${NEWER[@]}" -print0) | rsync -a --ignore-existing --from0 --files-from=- {!! escapeshellarg($previousAssets.'/') !!} "$NEW_ASSETS"/
+    if [ -f {!! escapeshellarg($previousList) !!} ]; then
+        rsync -a --ignore-existing --ignore-missing-args --from0 --files-from={!! escapeshellarg($previousList) !!} {!! escapeshellarg($previousAssets.'/') !!} "$NEW_ASSETS"/
+    else
+        rsync -a --ignore-existing {!! escapeshellarg($previousAssets.'/') !!} "$NEW_ASSETS"/
+    fi
     printf '%s\n' {!! escapeshellarg('Assets of release '.basename($previousPath).' carried over') !!}
 fi
 @endforeach
