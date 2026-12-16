@@ -72,6 +72,8 @@ for LINK in "${SHARED_LINKS[@]}"; do
     esac
 done
 
+rm -f "$RELEASE_PATH"/.vito-assets
+
 if [ "$RELEASE_PATH" != {!! escapeshellarg($tmpPath) !!} ]; then
     mv "$RELEASE_PATH" {!! escapeshellarg($tmpPath) !!}
 fi

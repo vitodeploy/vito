@@ -1,5 +1,5 @@
 @php($assetPath = 'public/build')
-@php($listPath = '.git/vito-assets')
+@php($listPath = '.vito-assets')
 NEW_ASSETS={!! escapeshellarg($releasePath.'/'.$assetPath) !!}
 if [ -d "$NEW_ASSETS" ]; then
     (cd "$NEW_ASSETS" && find . -type f -print0) > {!! escapeshellarg($releasePath.'/'.$listPath) !!}
