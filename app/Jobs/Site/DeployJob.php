@@ -156,17 +156,15 @@ class DeployJob implements ShouldQueue
             aliases: $site->environmentAliases(),
         );
 
-        $previousPaths = collect([$site->basePath().'/releases/initial'])
-            ->merge(
-                $site->deployments()
-                    ->whereNotNull('release')
-                    ->where('status', DeploymentStatus::FINISHED)
-                    ->whereKeyNot($this->deployment->id)
-                    ->orderBy('id')
-                    ->get()
-                    ->map(fn (Deployment $previous): string => $previous->path())
-            )
+        $previousPaths = $site->deployments()
+            ->whereNotNull('release')
+            ->where('status', DeploymentStatus::FINISHED)
+            ->whereKeyNot($this->deployment->id)
+            ->orderBy('id')
+            ->pluck('release')
+            ->prepend('initial')
             ->unique()
+            ->map(fn (string $release): string => $site->basePath().'/releases/'.$release)
             ->values()
             ->all();
 
