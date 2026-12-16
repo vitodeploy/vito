@@ -75,7 +75,7 @@ However, if you would like to use the latest code on the `4.x` branch, you may c
 
 ### ARM based images
 
-Release images published after `4.4.0-beta-1` are multi-architecture, so `vitodeploy/vito:latest`, `vitodeploy/vito:4.x` and the version tags work on both amd64 and arm64 hosts. Each of these tags also has architecture-specific `-amd64` and `-arm64` variants, for example `vitodeploy/vito:4.x-arm64`.
+Releases published after `4.4.0-beta-1` are multi-architecture: their version tag and `vitodeploy/vito:4.x` work on both amd64 and arm64 hosts. `vitodeploy/vito:latest` follows stable releases only, so it becomes multi-architecture with the first stable release after `4.4.0-beta-1`. Releases also publish architecture-specific `-amd64` and `-arm64` variants of each tag, for example `vitodeploy/vito:4.x-arm64`.
 
 Images up to and including `4.4.0-beta-1` are amd64 only. For arm based architectures, add `-arm64` to the image name, for example `vitodeploy/vito:4.3.0-arm64`.
 
