@@ -3,6 +3,7 @@
 namespace App\Actions\Server\Security;
 
 use App\Actions\Server\BroadcastServerUpdate;
+use App\Enums\ServerStatus;
 use App\Models\Server;
 use Closure;
 use Illuminate\Contracts\Cache\LockTimeoutException;
@@ -186,7 +187,13 @@ class ManageUpdateApproval
     private function locked(Server $server, callable $callback): void
     {
         try {
-            $server->withPackageUpdatesLock($callback);
+            $server->withPackageUpdatesLock(function () use ($server, $callback): void {
+                if ($server->status === ServerStatus::UPDATING) {
+                    throw ValidationException::withMessages(['package' => 'Updates are being applied. Try again once the update run finishes.']);
+                }
+
+                $callback();
+            });
         } catch (LockTimeoutException) {
             throw ValidationException::withMessages(['package' => 'Updates are being refreshed. Try again in a moment.']);
         }

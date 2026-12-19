@@ -868,6 +868,26 @@ test('approve all pending requires update permission', function () {
         ->assertForbidden();
 });
 
+test('approval changes are rejected while the server is updating', function (string $route, array $input) {
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo'], [
+        ['name' => 'libfoo', 'current' => '1.0', 'candidate' => '1.1', 'security' => false, 'kind' => 'held_back'],
+        ['name' => 'libbar', 'current' => '1.0', 'candidate' => '1.1', 'security' => false, 'kind' => 'held_back'],
+    ]);
+    $this->server->update(['status' => ServerStatus::UPDATING]);
+    $before = $this->server->refresh()->feature_data;
+    $this->actingAs($this->user);
+
+    $this->post(route($route, $this->server), $input)
+        ->assertSessionHasErrors(['package' => 'Updates are being applied. Try again once the update run finishes.']);
+
+    expect($this->server->refresh()->feature_data)->toBe($before);
+})->with([
+    'approve' => ['security.updates.approvals', ['package' => 'libbar', 'candidate' => '1.1', 'approved' => true]],
+    'revoke' => ['security.updates.approvals', ['package' => 'libfoo', 'candidate' => '1.1', 'approved' => false]],
+    'ignore' => ['security.updates.approvals', ['package' => 'libbar', 'candidate' => '1.1', 'ignored' => true]],
+    'approve pending' => ['security.updates.approve-pending', ['candidates' => ['libbar' => '1.1']]],
+]);
+
 test('approve held-back package', function () {
     vitoPestFeatureSecurityTestSeedPackages($this->server);
     $this->actingAs($this->user);
