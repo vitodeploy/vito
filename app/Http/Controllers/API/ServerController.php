@@ -71,7 +71,7 @@ class ServerController extends Controller
 
         $this->validateRoute($project, $server);
 
-        app(Update::class)->update($server);
+        app(Update::class)->update($server, includeKernel: false);
 
         return response()->noContent();
     }

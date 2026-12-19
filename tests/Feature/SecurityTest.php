@@ -16,6 +16,7 @@ use App\Jobs\Server\UpdateJob;
 use App\Models\Server;
 use App\Models\User;
 use App\Notifications\PackageUpdatesAwaitingAction;
+use App\Notifications\ServerUpdateFailed;
 use App\Services\Fail2ban\Fail2ban;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Contracts\Cache\LockTimeoutException;
@@ -679,7 +680,7 @@ test('skipped approved packages stay listed when the post-update check fails', f
         ['name' => 'libbar', 'current' => '1.0', 'candidate' => '1.1', 'security' => false, 'kind' => 'held_back'],
     ]);
     $this->server->jsonUpdate('feature_data', 'package_updates', [...$this->server->feature_data['package_updates'], 'approved' => ['libfoo', 'libbar']]);
-    SSH::fake("Skipped package:libfoo\nPackages upgraded:1\nKernel upgraded:0\nReboot required:0");
+    SSH::fake("Skipped package:libfoo|would remove libbar\nPackages upgraded:1\nKernel upgraded:0\nReboot required:0");
     SSH::execWillFail('apt list --upgradable');
 
     (new UpdateJob($this->server))->handle();
@@ -938,7 +939,7 @@ test('update installs approved packages and clears approvals', function () {
 test('approved install template refuses removals', function () {
     $script = view('ssh.os.upgrade', ['packages' => "'libfoo=1.1'", 'packageNames' => "'libfoo'", 'kernelPackages' => "'linux-generic=6.8.0.50'", 'kernelPackageNames' => "'linux-generic'"])->render();
 
-    $lines = collect(explode("\n", $script))->filter(fn (string $line) => str_contains($line, 'install --only-upgrade'));
+    $lines = collect(explode("\n", $script))->filter(fn (string $line) => str_contains($line, 'install --only-upgrade') && str_contains($line, ' -y '));
 
     expect($lines)->toHaveCount(2);
     $lines->each(fn (string $line) => expect($line)->toContain('--no-remove'));
@@ -952,11 +953,77 @@ test('upgrade script installs regular, then held-back, then kernel packages', fu
     $kernel = $lines->search(fn (string $line) => str_contains($line, 'install --only-upgrade --no-remove -y $KERNEL'));
 
     expect($lines->contains("HELD_BACK=$(vito_current_pins 'libfoo=1.1') || true"))->toBeTrue()
-        ->and($lines->contains(fn (string $line) => str_starts_with($line, "KERNEL=$(vito_current_pins 'linux-generic=6.8.0.50') || { KERNEL=\"\"; printf '%s\\n' 'linux-generic' >> \"\$SKIPPED_LOG\"; }")))->toBeTrue();
+        ->and($lines->contains(fn (string $line) => str_starts_with($line, "KERNEL=$(vito_current_pins 'linux-generic=6.8.0.50') || { KERNEL=\"\"; printf '%s|approved kernel version is no longer the candidate\\n' 'linux-generic' >> \"\$SKIPPED_LOG\"; }")))->toBeTrue();
 
     expect($upgrade)->toBeInt()
         ->and($heldBack)->toBeGreaterThan($upgrade)
         ->and($kernel)->toBeGreaterThan($heldBack);
+});
+
+test('upgrade script checks approved pins before installing them', function () {
+    $lines = collect(explode("\n", view('ssh.os.upgrade', ['packages' => "'libfoo=1.1'", 'packageNames' => "'libfoo'", 'kernelPackages' => "'linux-generic=6.8.0.50'", 'kernelPackageNames' => "'linux-generic'"])->render()));
+
+    $heldBackCheck = $lines->search(fn (string $line) => str_contains($line, 'HELD_BACK=$(vito_unblocked $HELD_BACK)'));
+    $heldBackCombined = $lines->search(fn (string $line) => str_contains($line, 'HELD_BACK_BLOCKER=$(vito_blocker $HELD_BACK)'));
+    $heldBack = $lines->search(fn (string $line) => str_contains($line, 'install --only-upgrade --no-remove -y $HELD_BACK'));
+    $kernelCheck = $lines->search(fn (string $line) => str_contains($line, 'vito_blocker $KERNEL'));
+    $kernel = $lines->search(fn (string $line) => str_contains($line, 'install --only-upgrade --no-remove -y $KERNEL'));
+
+    expect($heldBackCheck)->toBeInt()
+        ->and($heldBackCombined)->toBeGreaterThan($heldBackCheck)
+        ->and($heldBack)->toBeGreaterThan($heldBackCombined)
+        ->and($kernelCheck)->toBeGreaterThan($heldBack)
+        ->and($kernel)->toBeGreaterThan($kernelCheck);
+});
+
+test('skip reasons are recorded and shown until the candidate changes', function () {
+    Notification::fake();
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo'], kernelApproved: true);
+    SSH::fake("Skipped package:libfoo|would remove libbar\nSkipped package:linux-generic|Unable to correct problems\nVITO_PKG|libfoo|1.0|1.1|noble-updates|held_back\nVITO_PKG|linux-generic|6.8.0.49|6.8.0.50|noble-updates|kernel\nPackages upgraded:0\nKernel upgraded:0\nReboot required:0\nAvailable updates:0\nKernel updates:1\nPackages classified:1");
+
+    (new UpdateJob($this->server))->handle();
+
+    $reasons = array_column($this->server->refresh()->packageUpdates(), 'skipped_reason', 'name');
+    expect($reasons)->toBe(['libfoo' => 'would remove libbar', 'linux-generic' => 'Unable to correct problems']);
+    SSH::assertNotExecutedContains('sudo reboot');
+
+    SSH::fake("VITO_PKG|libfoo|1.0|1.2|noble-updates|held_back\nVITO_PKG|linux-generic|6.8.0.49|6.8.0.50|noble-updates|kernel\nAvailable updates:0\nKernel updates:1\nPackages classified:1");
+    $this->server->checkForUpdates();
+
+    $reasons = array_column($this->server->refresh()->packageUpdates(), 'skipped_reason', 'name');
+    expect($reasons)->toBe(['libfoo' => null, 'linux-generic' => 'Unable to correct problems']);
+});
+
+test('a failed update run restores the approvals it consumed', function () {
+    Notification::fake();
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo'], kernelApproved: true);
+    SSH::fake();
+    SSH::execWillFail('apt-get clean');
+
+    app(Update::class)->update($this->server);
+
+    $this->server->refresh();
+    expect($this->server->feature_data['package_updates']['approved'])->toBe(['libfoo'])
+        ->and($this->server->kernelUpdatesApproved())->toBeTrue();
+    Notification::assertSentTo($this->notificationChannel, ServerUpdateFailed::class);
+});
+
+test('restore skips approvals whose candidate changed or that were ignored, and keeps approvals made since', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libbar'], [
+        ['name' => 'libfoo', 'current' => '1.0', 'candidate' => '1.2', 'security' => false, 'kind' => 'held_back'],
+        ['name' => 'libbar', 'current' => '1.0', 'candidate' => '1.1', 'security' => false, 'kind' => 'held_back'],
+        ['name' => 'libbaz', 'current' => '1.0', 'candidate' => '1.1', 'security' => false, 'kind' => 'held_back'],
+    ]);
+    $this->server->jsonUpdate('feature_data', 'package_updates', [...$this->server->feature_data['package_updates'], 'ignored' => ['libbaz' => '1.1']]);
+
+    app(ManageUpdateApproval::class)->restore($this->server, [
+        'held_back' => ['libfoo' => '1.1', 'libbaz' => '1.1', 'libbar' => '1.1'],
+        'kernel' => ['linux-generic' => '6.8.0.49'],
+    ]);
+
+    $this->server->refresh();
+    expect($this->server->feature_data['package_updates']['approved'])->toBe(['libbar'])
+        ->and($this->server->kernelUpdatesApproved())->toBeFalse();
 });
 
 test('approvals are rejected when the shown version is out of date', function (array $input) {
@@ -1180,6 +1247,17 @@ test('server resource exposes kernel approval', function () {
     expect($resource['kernel_updates_approved'])->toBeTrue();
 });
 
+test('server resource counts only installable updates', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server);
+    $this->server->update(['updates' => 2]);
+
+    expect((new ServerResource($this->server->refresh()))->toArray(new Request)['updates'])->toBe(1);
+
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo']);
+
+    expect((new ServerResource($this->server->refresh()))->toArray(new Request)['updates'])->toBe(2);
+});
+
 test('update without approvals does not install extras', function () {
     vitoPestFeatureSecurityTestSeedPackages($this->server);
     SSH::fake("Packages upgraded:2\nReboot required:0\nAvailable updates:0\nKernel updates:0");
@@ -1199,7 +1277,21 @@ test('see updates page', function () {
             ->has('packages', 3)
             ->where('packages.1.name', 'libfoo')
             ->where('packages.1.approved', true)
-            ->where('packages.0.approved', false));
+            ->where('packages.1.skipped_reason', null)
+            ->where('packages.0.approved', false)
+            ->where('can.update', true));
+});
+
+test('updates page hides write controls from members without update permission', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server);
+    $member = vitoPestFeatureSecurityTestProjectMember($this->server, UserRole::USER);
+    $member->update(['current_project_id' => $this->server->project_id]);
+    $this->actingAs($member);
+
+    $this->get(route('security.updates', $this->server))
+        ->assertSuccessful()
+        ->assertInertia(fn (AssertableInertia $page) => $page->component('security/updates')
+            ->where('can.update', false));
 });
 
 test('updates page shows automatic updates off', function () {

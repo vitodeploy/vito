@@ -81,23 +81,23 @@ Packages pinned with `apt-mark hold` are excluded from every group, as Vito neve
 
 Each held-back package has a **Status**: **pending** (awaiting a decision), **approved** or **ignored**. Use the **⋮** menu at the end of the row to **Approve** a package, include it in the next update run (manual or scheduled), or **Revoke approval** before the run starts. **Approve all pending** in the card header approves every pending package at once; ignored packages are left as they are.
 
-Approvals are one-shot: they are cleared as soon as the next update run starts, whether or not the package installs. If a package is still held back after the run, approve it again to retry. Approvals for packages that are no longer held back are dropped on the next check.
+Approvals are one-shot: they are cleared when the next update run starts, whether or not the package installs. If the run fails, Vito puts back the approvals it used, except for packages that have a newer version or were ignored in the meantime. If a package is still held back after a completed run, approve it again to retry. Approvals for packages that are no longer held back are dropped on the next check.
 
 If you'd rather wait, choose **Ignore**. An ignored package stays in the list but no longer counts towards the **held-back upgrades need approval** alert. This suits phased updates, which Ubuntu rolls out gradually: once the rollout reaches your server, the package becomes a regular update, the next update run installs it, and the ignore is dropped automatically. Approvals work the same way: an approval covers the version shown when you approved it. The update run installs exactly that version. If a newer version has appeared by the time the run starts, the package is skipped and returns to pending so you can approve the new version; kernel updates are skipped as a group. If a newer version is found by a check before the run, the approval is cleared and the package needs approving again. Kernel approval is cleared if any kernel package gets a newer version. Ignoring an approved package removes its approval. Choose **Unignore** to set it back to pending, or **Approve** to approve it directly.
 
 An ignore applies to the version you ignored. If a newer version of the package is published while it is still held back, the ignore is cleared, its status returns to **pending**, and it counts towards the alert again.
 
 :::info
-An approved package is installed without removing any other package. If installing it would require a removal, the update run fails instead and you're notified, so nothing is uninstalled behind your back. The regular updates in that run have already been applied by then.
+An approved package is installed without removing any other package. Before installing, Vito checks each approved package, then the approved packages together. A package that would remove another package, or that apt can't plan, is skipped while the rest still install, and the Updates page shows **Skipped in an earlier update run** with the reason under the package until a newer version appears. If the approved packages only conflict together, all of them are skipped. Nothing is uninstalled behind your back.
 :::
 
 ### Kernel Updates
 
 Kernel updates need your approval too, but they are approved as a group. Click **Approve** on the **Kernel updates** card to install all pending kernel packages in the next update run, manual or scheduled, or **Revoke** to withdraw the approval before the run starts.
 
-Each update run installs packages in a fixed order: the regular updates first, then the approved held-back upgrades, then the approved kernel packages. Like held-back upgrades, kernel packages are installed without removing any other package, and the approval is one-shot.
+Each update run installs packages in a fixed order: the regular updates first, then the approved held-back upgrades, then the approved kernel packages. Like held-back upgrades, kernel packages are installed without removing any other package, and the approval is one-shot. They are checked as a group the same way: if the group would remove a package or can't be planned, every kernel package is skipped with the reason shown, the server is not restarted, and the held-back upgrades in that run still install.
 
-When the run installs or upgrades at least one approved kernel package, Vito restarts the server afterwards to boot the new kernel. The server is unavailable for a minute or two while it restarts. If the kernel step installs nothing, for example because the packages were already upgraded by hand, the server is not restarted. Without an approved kernel update, an update run never restarts the server.
+When the run installs or upgrades at least one approved kernel package, Vito restarts the server afterwards to boot the new kernel. The server is unavailable for a minute or two while it restarts. If the kernel step installs nothing, for example because the packages were already upgraded by hand, the server is not restarted. Without an approved kernel update, an update run never restarts the server. An update started through the [API](../api.md) never installs kernel updates or restarts the server; the kernel approval stays in place for the next manual or scheduled update.
 
 :::warning
 While a kernel update is approved, every **Update** action warns that the server will restart, and its button reads **Update & restart**. Approve kernel updates when a short outage is acceptable, or before a scheduled update that runs at a quiet time.

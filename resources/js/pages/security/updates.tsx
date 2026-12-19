@@ -85,7 +85,12 @@ function PackagesCard({
             ) : (
               visible.map((pkg) => (
                 <TableRow key={pkg.name}>
-                  <TableCell className="py-2">{pkg.name}</TableCell>
+                  <TableCell className="py-2">
+                    <div className="flex flex-col gap-0.5">
+                      <span>{pkg.name}</span>
+                      {pkg.skipped_reason && <span className="text-warning text-xs">Skipped in an earlier update run: {pkg.skipped_reason}</span>}
+                    </div>
+                  </TableCell>
                   <TableCell className="py-2">{pkg.current}</TableCell>
                   <TableCell className="py-2">{pkg.candidate}</TableCell>
                   <TableCell className="py-2">
@@ -132,7 +137,7 @@ function PackagesCard({
   );
 }
 
-function AutoUpdateBanner({ serverId, autoUpdate }: { serverId: number; autoUpdate: AutoUpdateState }) {
+function AutoUpdateBanner({ serverId, autoUpdate, editable }: { serverId: number; autoUpdate: AutoUpdateState; editable: boolean }) {
   const settingsUrl = `/servers/${serverId}/security#automatic-updates`;
 
   if (!autoUpdate.enabled) {
@@ -145,9 +150,11 @@ function AutoUpdateBanner({ serverId, autoUpdate }: { serverId: number; autoUpda
             Regular updates, approved held-back upgrades and approved kernel updates are only applied when someone runs Update manually.
           </p>
         </div>
-        <Button variant="outline" size="sm" asChild>
-          <Link href={settingsUrl}>Enable automatic updates</Link>
-        </Button>
+        {editable && (
+          <Button variant="outline" size="sm" asChild>
+            <Link href={settingsUrl}>Enable automatic updates</Link>
+          </Button>
+        )}
       </div>
     );
   }
@@ -168,15 +175,17 @@ function AutoUpdateBanner({ serverId, autoUpdate }: { serverId: number; autoUpda
           server after the run.
         </p>
       </div>
-      <Button variant="outline" size="sm" asChild>
-        <Link href={settingsUrl}>Change schedule</Link>
-      </Button>
+      {editable && (
+        <Button variant="outline" size="sm" asChild>
+          <Link href={settingsUrl}>Change schedule</Link>
+        </Button>
+      )}
     </div>
   );
 }
 
 export default function Updates() {
-  const page = usePage<{ server: Server; packages: UpdatePackage[]; autoUpdate: AutoUpdateState }>();
+  const page = usePage<{ server: Server; packages: UpdatePackage[]; autoUpdate: AutoUpdateState; can: { update: boolean } }>();
   const dialog = useDialog();
   const server = page.props.server;
   const serverId = server.id;
@@ -214,6 +223,7 @@ export default function Updates() {
   const byKind = (kind: UpdatePackage['kind']) => page.props.packages.filter((pkg) => pkg.kind === kind);
   const kernelPackages = byKind('kernel');
   const kernelApproved = server.kernel_updates_approved;
+  const can = page.props.can;
 
   return (
     <ServerLayout>
@@ -225,20 +235,22 @@ export default function Updates() {
             title="Updates"
             description={server.last_update_check ? `Last checked ${moment(server.last_update_check).fromNow()}.` : 'Not checked yet.'}
           />
-          <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={check} disabled={checking || updating} aria-label="Check for updates">
-              {checking ? <LoaderCircleIcon className="animate-spin" /> : <RefreshCwIcon />}
-              <span className="hidden lg:block">Check for updates</span>
-            </Button>
-            <Button onClick={() => dialog.confirm.open(updateConfirmation(server))} disabled={updating || !canUpdate(server)}>
-              {updating && <LoaderCircleIcon className="animate-spin" />}
-              {kernelApproved ? 'Update & restart' : 'Update'}
-            </Button>
-          </div>
+          {can.update && (
+            <div className="flex items-center gap-2">
+              <Button variant="outline" onClick={check} disabled={checking || updating} aria-label="Check for updates">
+                {checking ? <LoaderCircleIcon className="animate-spin" /> : <RefreshCwIcon />}
+                <span className="hidden lg:block">Check for updates</span>
+              </Button>
+              <Button onClick={() => dialog.confirm.open(updateConfirmation(server))} disabled={updating || !canUpdate(server)}>
+                {updating && <LoaderCircleIcon className="animate-spin" />}
+                {kernelApproved ? 'Update & restart' : 'Update'}
+              </Button>
+            </div>
+          )}
         </HeaderContainer>
 
         <div className="flex flex-col gap-4">
-          <AutoUpdateBanner serverId={serverId} autoUpdate={page.props.autoUpdate} />
+          <AutoUpdateBanner serverId={serverId} autoUpdate={page.props.autoUpdate} editable={can.update} />
           <PackagesCard
             title="Regular updates"
             description="Installed by the next update run."
@@ -251,21 +263,23 @@ export default function Updates() {
             description="Skipped by a normal upgrade. Approve a package to install it in the next update run (approvals are cleared once the run starts), or ignore it until it becomes a regular update."
             packages={byKind('held_back')}
             action={
-              <Button
-                variant="outline"
-                disabled={updating || !byKind('held_back').some((pkg) => !pkg.approved && !pkg.ignored)}
-                onClick={() =>
-                  post(`/servers/${serverId}/security/updates/approve-pending`, {
-                    candidates: Object.fromEntries(
-                      byKind('held_back')
-                        .filter((pkg) => !pkg.approved && !pkg.ignored)
-                        .map((pkg) => [pkg.name, pkg.candidate]),
-                    ),
-                  })
-                }
-              >
-                Approve all pending
-              </Button>
+              can.update ? (
+                <Button
+                  variant="outline"
+                  disabled={updating || !byKind('held_back').some((pkg) => !pkg.approved && !pkg.ignored)}
+                  onClick={() =>
+                    post(`/servers/${serverId}/security/updates/approve-pending`, {
+                      candidates: Object.fromEntries(
+                        byKind('held_back')
+                          .filter((pkg) => !pkg.approved && !pkg.ignored)
+                          .map((pkg) => [pkg.name, pkg.candidate]),
+                      ),
+                    })
+                  }
+                >
+                  Approve all pending
+                </Button>
+              ) : undefined
             }
             empty="No held-back upgrades available."
             renderStatus={(pkg) =>
@@ -277,40 +291,44 @@ export default function Updates() {
                 <Badge variant="warning">pending</Badge>
               )
             }
-            renderAction={(pkg) => (
-              <div className="flex items-center justify-end">
-                <DropdownMenu modal={false}>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" className="h-8 w-8 p-0" disabled={updating}>
-                      <span className="sr-only">Open menu</span>
-                      <MoreVerticalIcon />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    {pkg.approved && (
-                      <DropdownMenuItem onSelect={() => approve({ package: pkg.name, candidate: pkg.candidate, approved: false })}>
-                        Revoke approval
-                      </DropdownMenuItem>
-                    )}
-                    {pkg.ignored && (
-                      <DropdownMenuItem onSelect={() => approve({ package: pkg.name, candidate: pkg.candidate, ignored: false })}>
-                        Unignore
-                      </DropdownMenuItem>
-                    )}
-                    {!pkg.approved && (
-                      <DropdownMenuItem onSelect={() => approve({ package: pkg.name, candidate: pkg.candidate, approved: true })}>
-                        Approve
-                      </DropdownMenuItem>
-                    )}
-                    {!pkg.ignored && (
-                      <DropdownMenuItem onSelect={() => approve({ package: pkg.name, candidate: pkg.candidate, ignored: true })}>
-                        Ignore
-                      </DropdownMenuItem>
-                    )}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-            )}
+            renderAction={
+              can.update
+                ? (pkg) => (
+                    <div className="flex items-center justify-end">
+                      <DropdownMenu modal={false}>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" className="h-8 w-8 p-0" disabled={updating}>
+                            <span className="sr-only">Open menu</span>
+                            <MoreVerticalIcon />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          {pkg.approved && (
+                            <DropdownMenuItem onSelect={() => approve({ package: pkg.name, candidate: pkg.candidate, approved: false })}>
+                              Revoke approval
+                            </DropdownMenuItem>
+                          )}
+                          {pkg.ignored && (
+                            <DropdownMenuItem onSelect={() => approve({ package: pkg.name, candidate: pkg.candidate, ignored: false })}>
+                              Unignore
+                            </DropdownMenuItem>
+                          )}
+                          {!pkg.approved && (
+                            <DropdownMenuItem onSelect={() => approve({ package: pkg.name, candidate: pkg.candidate, approved: true })}>
+                              Approve
+                            </DropdownMenuItem>
+                          )}
+                          {!pkg.ignored && (
+                            <DropdownMenuItem onSelect={() => approve({ package: pkg.name, candidate: pkg.candidate, ignored: true })}>
+                              Ignore
+                            </DropdownMenuItem>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+                  )
+                : undefined
+            }
           />
           <PackagesCard
             title="Kernel updates"
@@ -320,20 +338,22 @@ export default function Updates() {
             action={
               <div className="flex items-center gap-2">
                 {kernelApproved && <Badge variant="success">approved</Badge>}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={updating || (!kernelApproved && kernelPackages.length === 0)}
-                  onClick={() =>
-                    approve(
-                      kernelApproved
-                        ? { kernel: true, approved: false }
-                        : { kernel: true, approved: true, candidates: Object.fromEntries(kernelPackages.map((pkg) => [pkg.name, pkg.candidate])) },
-                    )
-                  }
-                >
-                  {kernelApproved ? 'Revoke' : 'Approve'}
-                </Button>
+                {can.update && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={updating || (!kernelApproved && kernelPackages.length === 0)}
+                    onClick={() =>
+                      approve(
+                        kernelApproved
+                          ? { kernel: true, approved: false }
+                          : { kernel: true, approved: true, candidates: Object.fromEntries(kernelPackages.map((pkg) => [pkg.name, pkg.candidate])) },
+                      )
+                    }
+                  >
+                    {kernelApproved ? 'Revoke' : 'Approve'}
+                  </Button>
+                )}
               </div>
             }
           />

@@ -89,3 +89,27 @@ test('upgrade server', function () {
     ]))
         ->assertNoContent();
 });
+
+test('upgrade server never installs kernel updates or restarts the server', function () {
+    $this->server->jsonUpdate('feature_data', 'package_updates', [
+        'packages' => [
+            ['name' => 'linux-generic', 'current' => '6.8.0.49', 'candidate' => '6.8.0.50', 'security' => false, 'kind' => 'kernel'],
+        ],
+        'approved' => [],
+        'kernel_approved' => true,
+        'notified' => [],
+    ]);
+    SSH::fake("VITO_PKG|linux-generic|6.8.0.49|6.8.0.50|noble-updates|kernel\nPackages upgraded:1\nKernel upgraded:0\nReboot required:1\nAvailable updates:0\nKernel updates:1\nPackages classified:1");
+
+    Sanctum::actingAs($this->user, ['read', 'write']);
+
+    $this->json('POST', route('api.projects.servers.upgrade', [
+        'project' => $this->server->project_id,
+        'server' => $this->server->id,
+    ]))
+        ->assertNoContent();
+
+    SSH::assertNotExecutedContains('vito_current_pins \'linux-generic');
+    SSH::assertNotExecutedContains('sudo reboot');
+    expect($this->server->refresh()->kernelUpdatesApproved())->toBeTrue();
+});

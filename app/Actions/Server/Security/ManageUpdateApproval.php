@@ -114,6 +114,28 @@ class ManageUpdateApproval
     }
 
     /**
+     * @param  array{held_back: array<string, string>, kernel: array<string, string>}  $consumed
+     */
+    public function restore(Server $server, array $consumed): void
+    {
+        $server->withPackageUpdatesLock(function () use ($server, $consumed): void {
+            $stored = $server->feature_data['package_updates'] ?? [];
+            $ignored = $stored['ignored'] ?? [];
+            $heldBack = array_keys(array_filter(
+                array_intersect_assoc($consumed['held_back'], $this->candidates($server, 'held_back')),
+                fn (string $candidate, string $name): bool => ($ignored[$name] ?? null) !== $candidate,
+                ARRAY_FILTER_USE_BOTH
+            ));
+            $kernel = $consumed['kernel'] !== [] && Server::sameCandidates($consumed['kernel'], $this->candidates($server, 'kernel'));
+
+            $server->jsonUpdate('feature_data', 'package_updates', array_merge($stored, [
+                'approved' => array_values(array_unique([...$stored['approved'] ?? [], ...$heldBack])),
+                'kernel_approved' => (bool) ($stored['kernel_approved'] ?? false) || $kernel,
+            ]));
+        });
+    }
+
+    /**
      * @param  array<string, mixed>  $input
      */
     private function validate(Server $server, array $input): void

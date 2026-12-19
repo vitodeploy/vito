@@ -15,9 +15,9 @@ class Update
      *
      * @throws ValidationException
      */
-    public function update(Server $server, bool $notify = false, ?array $input = null): void
+    public function update(Server $server, bool $notify = false, ?array $input = null, bool $includeKernel = true): void
     {
-        $kernelConfirmed = null;
+        $kernelConfirmed = $includeKernel ? null : false;
 
         if ($input !== null) {
             Validator::make($input, ['kernel_approved' => ['required', 'boolean']])->validate();

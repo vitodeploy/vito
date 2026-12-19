@@ -336,7 +336,7 @@ paths:
   /api/projects/{project}/servers/{server}/upgrade:
     post:
       summary: Upgrade server
-      description: Upgrade a server's packages and services
+      description: Apply regular package updates and approved held-back upgrades. Never installs kernel updates or restarts the server; the kernel approval is kept for the next manual or scheduled update in Vito.
       tags:
         - Servers
       security:

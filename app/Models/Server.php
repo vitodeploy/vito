@@ -854,6 +854,11 @@ class Server extends AbstractModel
                 fn (string $candidate, string $name): bool => $packages->contains(fn (array $package): bool => $package['name'] === $name && $package['kind'] === 'held_back' && $package['candidate'] === $candidate),
                 ARRAY_FILTER_USE_BOTH
             ),
+            'skipped' => array_filter(
+                $stored['skipped'] ?? [],
+                fn (array $entry, string $name): bool => ($awaiting[$name] ?? null) === $entry['candidate'],
+                ARRAY_FILTER_USE_BOTH
+            ),
             'kernel_approved' => ($stored['kernel_approved'] ?? false) && $kernel !== [] && self::sameCandidates(collect($stored['packages'] ?? [])->where('kind', 'kernel')->pluck('candidate', 'name')->all(), $kernel),
             'notified' => $notified,
             'check_started' => max((int) ($stored['check_started'] ?? 0), $token),
@@ -888,13 +893,14 @@ class Server extends AbstractModel
     }
 
     /**
-     * @return list<array{name: string, current: string, candidate: string, security: bool, kind: string, approved: bool, ignored: bool}>
+     * @return list<array{name: string, current: string, candidate: string, security: bool, kind: string, approved: bool, ignored: bool, skipped_reason: string|null}>
      */
     public function packageUpdates(): array
     {
         $stored = $this->feature_data['package_updates'] ?? [];
         $approved = $stored['approved'] ?? [];
         $ignored = $stored['ignored'] ?? [];
+        $skipped = $stored['skipped'] ?? [];
 
         return array_map(fn (array $package): array => [
             'name' => $package['name'],
@@ -904,6 +910,7 @@ class Server extends AbstractModel
             'kind' => $package['kind'],
             'approved' => in_array($package['name'], $approved, true),
             'ignored' => ($ignored[$package['name']] ?? null) === $package['candidate'],
+            'skipped_reason' => ($skipped[$package['name']]['candidate'] ?? null) === $package['candidate'] ? $skipped[$package['name']]['reason'] : null,
         ], array_values($stored['packages'] ?? []));
     }
 
@@ -973,6 +980,29 @@ class Server extends AbstractModel
             $this->updates = count($heldBack);
             $this->kernel_updates = $packages->where('kind', 'kernel')->count();
             $this->save();
+        });
+    }
+
+    /**
+     * @param  array<string, string>  $skipped
+     * @param  array<string, string>  $candidates
+     */
+    public function recordSkippedUpdates(array $skipped, array $candidates): void
+    {
+        $entries = [];
+        foreach (array_intersect_key($skipped, $candidates) as $name => $reason) {
+            $entries[$name] = ['candidate' => $candidates[$name], 'reason' => $reason];
+        }
+
+        if ($entries === []) {
+            return;
+        }
+
+        $this->withPackageUpdatesLock(function () use ($entries): void {
+            $stored = $this->feature_data['package_updates'] ?? [];
+            $this->jsonUpdate('feature_data', 'package_updates', array_merge($stored, [
+                'skipped' => [...$stored['skipped'] ?? [], ...$entries],
+            ]));
         });
     }
 

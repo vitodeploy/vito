@@ -43,4 +43,5 @@ export interface UpdatePackage {
   kind: 'regular' | 'held_back' | 'kernel';
   approved: boolean;
   ignored: boolean;
+  skipped_reason: string | null;
 }

@@ -35,7 +35,7 @@ class ServerResource extends JsonResource
             'auto_update_schedule' => $this->auto_update_schedule,
             'progress' => $this->progress,
             'progress_step' => $this->progress_step,
-            'updates' => $this->updates,
+            'updates' => $this->updateCounts()['installable'],
             'kernel_updates' => $this->kernel_updates,
             'kernel_updates_approved' => $this->kernelUpdatesApproved(),
             'last_update_check' => $this->last_update_check,

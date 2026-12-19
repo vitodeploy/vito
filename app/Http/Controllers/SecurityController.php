@@ -86,6 +86,9 @@ class SecurityController extends Controller
                 'next_run_at' => $server->nextAutoUpdateAt()?->toIso8601String(),
                 'timezone' => config('app.timezone'),
             ],
+            'can' => [
+                'update' => user()->can('update', $server),
+            ],
         ]);
     }
 

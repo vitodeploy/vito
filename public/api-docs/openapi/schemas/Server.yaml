@@ -76,8 +76,7 @@ properties:
     example: 'Installing services'
   updates:
     type: integer
-    nullable: true
-    description: 'Number of available package updates detected on the server.'
+    description: 'Number of package updates the next update run will install: regular updates plus approved held-back upgrades. Ignored or unapproved held-back upgrades and kernel updates are not counted. Matches the `updates_available` warning count.'
     example: 5
   kernel_updates:
     type: integer

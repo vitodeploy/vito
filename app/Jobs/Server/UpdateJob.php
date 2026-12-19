@@ -18,6 +18,7 @@ use Exception;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Throwable;
 
 class UpdateJob implements ShouldQueue
 {
@@ -30,7 +31,19 @@ class UpdateJob implements ShouldQueue
     {
         $this->run("server-{$this->server->id}", function () {
             $approvals = app(ManageUpdateApproval::class)->consume($this->server, $this->kernelConfirmed !== false);
-            $result = $this->server->os()->upgrade($approvals['held_back'], $approvals['kernel']);
+            try {
+                $result = $this->server->os()->upgrade($approvals['held_back'], $approvals['kernel']);
+            } catch (Throwable $e) {
+                rescue(fn () => app(ManageUpdateApproval::class)->restore($this->server, $approvals));
+                throw $e;
+            }
+
+            try {
+                $this->server->recordSkippedUpdates($result['skipped'], [...$approvals['held_back'], ...$approvals['kernel']]);
+            } catch (LockTimeoutException $e) {
+                ServerLog::log($this->server, 'record-skipped-updates-failed', $e->getMessage());
+            }
+
             $this->server->checkConnection();
 
             try {
@@ -40,7 +53,7 @@ class UpdateJob implements ShouldQueue
                 try {
                     $this->server->forgetInstalledUpdates(array_values(array_diff(
                         [...array_keys($approvals['held_back']), ...array_keys($approvals['kernel'])],
-                        $result['skipped'],
+                        array_keys($result['skipped']),
                     )));
                 } catch (LockTimeoutException) {
                     $this->server->refresh();
