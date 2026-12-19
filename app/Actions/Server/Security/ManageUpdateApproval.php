@@ -93,7 +93,7 @@ class ManageUpdateApproval
     }
 
     /**
-     * @return array{held_back: array<string, string>, kernel: array<string, string>}
+     * @return array{held_back: array<string, string>, kernel: array<string, string>, project_id: int}
      */
     public function consume(Server $server, bool $includeKernel = true): array
     {
@@ -110,16 +110,21 @@ class ManageUpdateApproval
             return [
                 'held_back' => $packages,
                 'kernel' => $kernel,
+                'project_id' => $server->project_id,
             ];
         });
     }
 
     /**
-     * @param  array{held_back: array<string, string>, kernel: array<string, string>}  $consumed
+     * @param  array{held_back: array<string, string>, kernel: array<string, string>, project_id: int}  $consumed
      */
     public function restore(Server $server, array $consumed): void
     {
         $server->withPackageUpdatesLock(function () use ($server, $consumed): void {
+            if ($server->project_id !== $consumed['project_id']) {
+                return;
+            }
+
             $stored = $server->feature_data['package_updates'] ?? [];
             $ignored = $stored['ignored'] ?? [];
             $heldBack = array_keys(array_filter(

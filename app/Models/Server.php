@@ -802,10 +802,12 @@ class Server extends AbstractModel
      * @param  callable(): TReturn  $callback
      * @return TReturn
      */
-    public function withPackageUpdatesLock(callable $callback): mixed
+    public function withPackageUpdatesLock(callable $callback, bool $refresh = true): mixed
     {
-        return Cache::lock("server:{$this->id}:package-updates", 30)->block(10, function () use ($callback): mixed {
-            $this->refresh();
+        return Cache::lock("server:{$this->id}:package-updates", 30)->block(10, function () use ($callback, $refresh): mixed {
+            if ($refresh) {
+                $this->refresh();
+            }
 
             return $callback();
         });

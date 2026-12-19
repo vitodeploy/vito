@@ -14,7 +14,7 @@ if ! sudo DEBIAN_FRONTEND=noninteractive apt list --upgradable < /dev/null > "$U
   echo "Unable to list upgradable packages" >&2
   exit 1
 fi
-PACKAGES=$(awk -v native="$(dpkg --print-architecture)" -v kernel='^linux-(image|headers|modules|modules-extra|generic|virtual|lowlatency|hwe|tools|cloud-tools|aws|azure|gcp|oracle|kvm)' '
+PACKAGES=$(awk -v native="$(dpkg --print-architecture)" -v kernel='{!! \App\SSH\OS\OS::KERNEL_PACKAGE !!}' '
   FILENAME == ARGV[1] { pinned[$1] = 1; next }
   FILENAME == ARGV[2] { inst[$1] = 1; next }
   /\[upgradable from: / {

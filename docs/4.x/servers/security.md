@@ -88,7 +88,7 @@ If you'd rather wait, choose **Ignore**. An ignored package stays in the list bu
 An ignore applies to the version you ignored. If a newer version of the package is published while it is still held back, the ignore is cleared, its status returns to **pending**, and it counts towards the alert again.
 
 :::info
-An approved package is installed without removing any other package. Before installing, Vito checks each approved package, then the approved packages together. A package that would remove another package, or that apt can't plan, is skipped while the rest still install, and the Updates page shows **Skipped in an earlier update run** with the reason under the package until a newer version appears. If the approved packages only conflict together, all of them are skipped. Nothing is uninstalled behind your back.
+An approved package is installed without removing any other package. Before installing, Vito checks each approved package, then the approved packages together. A package that would remove another package, or that apt can't plan, is skipped while the rest still install, and the Updates page shows **Skipped in an earlier update run** with the reason under the package until a newer version appears. If the approved packages only conflict together, all of them are skipped. A package whose install would also upgrade kernel packages is skipped too, even if the kernel update is approved in the same run: install the kernel update first, then approve the package again. The only removals an update run makes are the usual `apt-get autoremove` clean-up of automatically installed dependencies that nothing needs any more.
 :::
 
 ### Kernel Updates

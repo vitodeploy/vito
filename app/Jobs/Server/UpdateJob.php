@@ -74,7 +74,15 @@ class UpdateJob implements ShouldQueue
             }
 
             if ($result['kernel_upgraded'] > 0) {
-                app(RebootServer::class)->reboot($this->server);
+                try {
+                    $this->server->withPackageUpdatesLock(function () use ($approvals): void {
+                        if ($this->server->project_id === $approvals['project_id']) {
+                            app(RebootServer::class)->reboot($this->server);
+                        }
+                    });
+                } catch (LockTimeoutException $e) {
+                    ServerLog::log($this->server, 'reboot-after-update-skipped', $e->getMessage());
+                }
             }
         });
     }

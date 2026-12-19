@@ -13,6 +13,7 @@ use App\Facades\SSH;
 use App\Http\Resources\ServerResource;
 use App\Jobs\Server\CheckForUpdatesJob;
 use App\Jobs\Server\UpdateJob;
+use App\Models\Project;
 use App\Models\Server;
 use App\Models\User;
 use App\Notifications\PackageUpdatesAwaitingAction;
@@ -988,12 +989,17 @@ test('upgrade script checks approved pins before installing them', function () {
     $heldBack = $lines->search(fn (string $line) => str_contains($line, 'install --only-upgrade --no-remove -y $HELD_BACK'));
     $kernelCheck = $lines->search(fn (string $line) => str_contains($line, 'vito_blocker $KERNEL'));
     $kernel = $lines->search(fn (string $line) => str_contains($line, 'install --only-upgrade --no-remove -y $KERNEL'));
+    $guardOn = $lines->search(fn (string $line) => $line === 'VITO_KERNEL_GUARD=1');
+    $guardOff = $lines->search(fn (string $line) => $line === 'VITO_KERNEL_GUARD=0');
 
-    expect($heldBackCheck)->toBeInt()
+    expect($guardOn)->toBeInt()
+        ->and($heldBackCheck)->toBeGreaterThan($guardOn)
         ->and($heldBackCombined)->toBeGreaterThan($heldBackCheck)
         ->and($heldBack)->toBeGreaterThan($heldBackCombined)
-        ->and($kernelCheck)->toBeGreaterThan($heldBack)
-        ->and($kernel)->toBeGreaterThan($kernelCheck);
+        ->and($guardOff)->toBeGreaterThan($heldBack)
+        ->and($kernelCheck)->toBeGreaterThan($guardOff)
+        ->and($kernel)->toBeGreaterThan($kernelCheck)
+        ->and($lines->implode("\n"))->toContain(\App\SSH\OS\OS::KERNEL_PACKAGE);
 });
 
 test('skip reasons are recorded and shown until the candidate changes', function () {
@@ -1039,6 +1045,7 @@ test('restore skips approvals whose candidate changed or that were ignored, and 
     app(ManageUpdateApproval::class)->restore($this->server, [
         'held_back' => ['libfoo' => '1.1', 'libbaz' => '1.1', 'libbar' => '1.1'],
         'kernel' => ['linux-generic' => '6.8.0.49'],
+        'project_id' => $this->server->project_id,
     ]);
 
     $this->server->refresh();
@@ -1347,3 +1354,34 @@ function vitoPestFeatureSecurityTestJobServerId(UpdateJob $job): int
 
     return $server->id;
 }
+
+test('restore does nothing after the server moved to another project', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo'], kernelApproved: true);
+    $consumed = app(ManageUpdateApproval::class)->consume($this->server);
+    $this->server->update(['project_id' => Project::factory()->create()->id]);
+
+    app(ManageUpdateApproval::class)->restore($this->server, $consumed);
+
+    $this->server->refresh();
+    expect($this->server->feature_data['package_updates']['approved'])->toBe([])
+        ->and($this->server->kernelUpdatesApproved())->toBeFalse();
+});
+
+test('an update run does not restart a server that moved to another project mid-run', function () {
+    Notification::fake();
+    vitoPestFeatureSecurityTestSeedPackages($this->server, kernelApproved: true);
+    $newProject = Project::factory()->create();
+    $moved = false;
+    Event::listen('eloquent.saved: '.Server::class, function (Server $server) use ($newProject, &$moved): void {
+        if (! $moved) {
+            $moved = true;
+            Server::query()->whereKey($server->id)->update(['project_id' => $newProject->id]);
+        }
+    });
+    SSH::fake("VITO_PKG|linux-generic|6.8.0.49|6.8.0.50|noble-updates|kernel\nPackages upgraded:1\nKernel upgraded:1\nReboot required:1\nAvailable updates:0\nKernel updates:0\nPackages classified:1");
+
+    (new UpdateJob($this->server))->handle();
+
+    expect($this->server->refresh()->project_id)->toBe($newProject->id);
+    SSH::assertNotExecutedContains('sudo reboot');
+});

@@ -24,7 +24,8 @@ vito_current_pins() {
 vito_blocker() {
   if plan=$(DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a UCF_FORCE_CONFFOLD=1 apt-get -s -o Debug::NoLocking=1 -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" -o APT::Get::Always-Include-Phased-Updates=true install --only-upgrade "$@" 2>&1 < /dev/null); then
     removed=$(printf '%s\n' "$plan" | awk '/^Remv / {printf "%s%s", sep, $2; sep = ", "}')
-    if [ -n "$removed" ]; then echo "would remove $removed"; fi
+    kernel=$(printf '%s\n' "$plan" | awk -v guard="$VITO_KERNEL_GUARD" -v kernel='{!! \App\SSH\OS\OS::KERNEL_PACKAGE !!}' 'guard == 1 && /^Inst / && $2 ~ kernel {printf "%s%s", sep, $2; sep = ", "}')
+    if [ -n "$removed" ]; then echo "would remove $removed"; elif [ -n "$kernel" ]; then echo "needs kernel packages ($kernel): run the kernel update first, then approve this package again"; fi
   else
     printf '%s\n' "$plan" | awk '/^E: / {line = substr($0, 4)} END {print (line != "" ? line : "apt could not plan the upgrade")}'
   fi
@@ -41,6 +42,7 @@ vito_unblocked() {
 }
 @endif
 @if (($packages ?? '') !== '')
+VITO_KERNEL_GUARD=1
 HELD_BACK=$(vito_current_pins {!! $packages !!}) || true
 HELD_BACK=$(vito_unblocked $HELD_BACK) || true
 HELD_BACK_BLOCKER=""
@@ -56,6 +58,7 @@ if [ -n "$HELD_BACK" ]; then
 fi
 @endif
 @if (($kernelPackages ?? '') !== '')
+VITO_KERNEL_GUARD=0
 KERNEL=$(vito_current_pins {!! $kernelPackages !!}) || { KERNEL=""; printf '%s|approved kernel version is no longer the candidate\n' {!! $kernelPackageNames !!} >> "$SKIPPED_LOG"; }
 KERNEL_BLOCKER=""
 if [ -n "$KERNEL" ]; then KERNEL_BLOCKER=$(vito_blocker $KERNEL) || KERNEL_BLOCKER="apt could not plan the upgrade"; fi

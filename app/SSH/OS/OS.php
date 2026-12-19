@@ -22,6 +22,8 @@ class OS
 
     public const PACKAGE_VERSION = '/\A[A-Za-z0-9][A-Za-z0-9.+~:\-]*\z/';
 
+    public const KERNEL_PACKAGE = '^linux-(image|headers|modules|modules-extra|generic|virtual|lowlatency|hwe|tools|cloud-tools|aws|azure|gcp|oracle|kvm)';
+
     private const SHELL_IDENTIFIER = '/\A[A-Za-z_][A-Za-z0-9_]*\z/';
 
     public function __construct(protected Server $server) {}
