@@ -18,9 +18,9 @@ PACKAGES=$(awk -v native="$(dpkg --print-architecture)" -v kernel='{!! \App\SSH\
   FILENAME == ARGV[1] { pinned[$1] = 1; next }
   FILENAME == ARGV[2] { inst[$1] = 1; next }
   /\[upgradable from: / {
-    split($1, p, "/"); name = ($3 == native || $3 == "all") ? p[1] : p[1] ":" $3
+    split($1, p, "/"); base = p[1]; sub(/:.*/, "", base); name = ($3 == native || $3 == "all") ? base : base ":" $3
     if ((name in pinned) || seen[name]++) next; cur = $NF; sub(/\]$/, "", cur)
-    kind = (name in inst) ? "regular" : ((p[1] ~ kernel) ? "kernel" : "held_back")
+    kind = (name in inst) ? "regular" : ((base ~ kernel) ? "kernel" : "held_back")
     print "VITO_PKG|" name "|" cur "|" $2 "|" p[2] "|" kind
   }' "$PINNED" "$INSTALLABLE" "$UPGRADABLE")
 printf '%s\n' "$PACKAGES"

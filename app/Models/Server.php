@@ -796,6 +796,19 @@ class Server extends AbstractModel
         return true;
     }
 
+    public function updateRunLock(): Lock
+    {
+        return Cache::lock("server:{$this->id}:update-run", (int) config('horizon.defaults.ssh.timeout', 3630));
+    }
+
+    /**
+     * @param  callable(array<string, mixed>): array<string, mixed>  $mutate
+     */
+    public function updateSecurity(callable $mutate): void
+    {
+        $this->withPackageUpdatesLock(fn () => $this->jsonUpdate('feature_data', 'security', $mutate($this->feature_data['security'] ?? [])));
+    }
+
     /**
      * @template TReturn
      *

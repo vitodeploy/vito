@@ -29,17 +29,11 @@ class DetectSecurityJob implements ShouldQueue
             $passwordAuth = $this->server->security()->passwordAuthEnabled();
             $rootLogin = $this->server->security()->rootLoginEnabled();
 
-            $this->server->refresh();
-            $security = $this->server->feature_data['security'] ?? [];
-            $security['password_authentication'] = array_merge(
-                $security['password_authentication'] ?? [],
-                ['detected' => $passwordAuth]
-            );
-            $security['root_login'] = array_merge(
-                $security['root_login'] ?? [],
-                ['detected' => $rootLogin]
-            );
-            $this->server->jsonUpdate('feature_data', 'security', $security);
+            $this->server->updateSecurity(fn (array $security): array => [
+                ...$security,
+                'password_authentication' => array_merge($security['password_authentication'] ?? [], ['detected' => $passwordAuth]),
+                'root_login' => array_merge($security['root_login'] ?? [], ['detected' => $rootLogin]),
+            ]);
 
             SocketEvent::dispatch(new SocketEventDTO(
                 projectId: $this->server->project_id,

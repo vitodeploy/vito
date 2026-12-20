@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Server\Security\ManagePasswordAuth;
 use App\Actions\Server\Security\ManageUpdateApproval;
 use App\Actions\Server\Update;
 use App\Enums\OperatingSystem;
@@ -12,6 +13,7 @@ use App\Exceptions\SSHCommandError;
 use App\Facades\SSH;
 use App\Http\Resources\ServerResource;
 use App\Jobs\Server\CheckForUpdatesJob;
+use App\Jobs\Server\Security\ApplyPasswordAuthJob;
 use App\Jobs\Server\UpdateJob;
 use App\Models\Project;
 use App\Models\Server;
@@ -19,6 +21,7 @@ use App\Models\User;
 use App\Notifications\PackageUpdatesAwaitingAction;
 use App\Notifications\ServerUpdateFailed;
 use App\Services\Fail2ban\Fail2ban;
+use App\SSH\OS\OS;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -853,6 +856,30 @@ test('approvals report busy instead of failing while updates are being refreshed
         ->toThrow(ValidationException::class, 'Updates are being refreshed. Try again in a moment.');
 });
 
+test('security toggles report busy instead of failing while updates are being refreshed', function () {
+    $lock = Mockery::mock(Lock::class);
+    $lock->shouldReceive('block')->andThrow(new LockTimeoutException);
+    Cache::shouldReceive('lock')->andReturn($lock);
+
+    expect(fn () => app(ManagePasswordAuth::class)->update($this->server, ['enabled' => false]))
+        ->toThrow(ValidationException::class, 'Updates are being refreshed. Try again in a moment.');
+});
+
+test('a failed password auth job marks the control failed even while the update lock is busy', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo']);
+    $this->server->jsonUpdate('feature_data', 'security', ['password_authentication' => ['enabled' => false, 'status' => SecurityControlStatus::UPDATING->value]]);
+    $lock = Mockery::mock(Lock::class);
+    $lock->shouldReceive('block')->andThrow(new LockTimeoutException);
+    Cache::shouldReceive('lock')->andReturn($lock);
+
+    (new ApplyPasswordAuthJob($this->server, false))->failed(new Exception('ssh failed'));
+
+    $featureData = $this->server->refresh()->feature_data;
+    expect($featureData['security']['password_authentication']['status'])->toBe(SecurityControlStatus::FAILED->value)
+        ->and($featureData['security']['password_authentication']['enabled'])->toBeFalse()
+        ->and($featureData['package_updates']['approved'])->toBe(['libfoo']);
+});
+
 test('approve all pending fails when nothing is pending', function () {
     vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo']);
     $this->actingAs($this->user);
@@ -970,6 +997,7 @@ test('upgrade script installs regular, then held-back, then kernel packages', fu
     $lines = collect(explode("\n", view('ssh.os.upgrade', ['packages' => "'libfoo=1.1'", 'packageNames' => "'libfoo'", 'kernelPackages' => "'linux-generic=6.8.0.50'", 'kernelPackageNames' => "'linux-generic'"])->render()));
 
     $upgrade = $lines->search(fn (string $line) => str_contains($line, ' upgrade -y'));
+    $autoremove = $lines->search(fn (string $line) => str_contains($line, 'apt-get autoremove -y'));
     $heldBack = $lines->search(fn (string $line) => str_contains($line, 'install --only-upgrade --no-remove -y $HELD_BACK'));
     $kernel = $lines->search(fn (string $line) => str_contains($line, 'install --only-upgrade --no-remove -y $KERNEL'));
 
@@ -977,7 +1005,8 @@ test('upgrade script installs regular, then held-back, then kernel packages', fu
         ->and($lines->contains(fn (string $line) => str_starts_with($line, "KERNEL=$(vito_current_pins 'linux-generic=6.8.0.50') || { KERNEL=\"\"; printf '%s|approved kernel version is no longer the candidate\\n' 'linux-generic' >> \"\$SKIPPED_LOG\"; }")))->toBeTrue();
 
     expect($upgrade)->toBeInt()
-        ->and($heldBack)->toBeGreaterThan($upgrade)
+        ->and($autoremove)->toBeGreaterThan($upgrade)
+        ->and($heldBack)->toBeGreaterThan($autoremove)
         ->and($kernel)->toBeGreaterThan($heldBack);
 });
 
@@ -999,7 +1028,7 @@ test('upgrade script checks approved pins before installing them', function () {
         ->and($guardOff)->toBeGreaterThan($heldBack)
         ->and($kernelCheck)->toBeGreaterThan($guardOff)
         ->and($kernel)->toBeGreaterThan($kernelCheck)
-        ->and($lines->implode("\n"))->toContain(\App\SSH\OS\OS::KERNEL_PACKAGE);
+        ->and($lines->implode("\n"))->toContain(OS::KERNEL_PACKAGE);
 });
 
 test('skip reasons are recorded and shown until the candidate changes', function () {
@@ -1382,6 +1411,46 @@ test('an update run does not restart a server that moved to another project mid-
 
     (new UpdateJob($this->server))->handle();
 
-    expect($this->server->refresh()->project_id)->toBe($newProject->id);
+    $this->assertDatabaseHas('servers', ['id' => $this->server->id, 'project_id' => $newProject->id]);
     SSH::assertNotExecutedContains('sudo reboot');
+});
+
+test('a queued update run does nothing once the server moved to another project', function () {
+    Notification::fake();
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo'], kernelApproved: true);
+    $job = new UpdateJob($this->server);
+    $this->server->update(['project_id' => Project::factory()->create()->id]);
+    SSH::fake('Packages upgraded:0');
+
+    $job->handle();
+
+    SSH::assertNotExecutedContains('apt-get');
+    $stored = $this->server->refresh()->feature_data['package_updates'];
+    expect($stored['approved'])->toBe(['libfoo'])
+        ->and($this->server->kernelUpdatesApproved())->toBeTrue();
+});
+
+test('an update job waits while a transfer holds the run lock', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo']);
+    $runLock = $this->server->updateRunLock();
+    $runLock->get();
+    SSH::fake('Packages upgraded:0');
+
+    try {
+        (new UpdateJob($this->server))->handle();
+    } finally {
+        $runLock->release();
+    }
+
+    SSH::assertNotExecutedContains('apt-get');
+    expect($this->server->refresh()->feature_data['package_updates']['approved'])->toBe(['libfoo']);
+});
+
+test('an approval change is rejected when the server moved to another project while waiting', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo']);
+    $stale = Server::query()->findOrFail($this->server->id);
+    Server::query()->whereKey($this->server->id)->update(['project_id' => Project::factory()->create()->id]);
+
+    expect(fn () => app(ManageUpdateApproval::class)->update($stale, ['package' => 'libfoo', 'candidate' => '1.1', 'approved' => true]))
+        ->toThrow(ValidationException::class, 'This server was moved to another project.');
 });

@@ -30,10 +30,17 @@ class TransferServer
         $project = Project::query()->findOrFail($input['project_id']);
         Gate::forUser($user)->authorize('create', [Server::class, $project]);
 
+        $runLock = $server->updateRunLock();
+        if (! $runLock->get()) {
+            throw ValidationException::withMessages(['project_id' => 'Wait for the update run to finish before transferring this server.']);
+        }
+
         try {
             return $server->withPackageUpdatesLock(fn (): Server => DB::transaction(fn (): Server => $this->move($server, $project)), false);
         } catch (LockTimeoutException) {
             throw ValidationException::withMessages(['project_id' => 'Updates are being refreshed. Try again in a moment.']);
+        } finally {
+            $runLock->release();
         }
     }
 

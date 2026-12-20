@@ -944,7 +944,35 @@ test('a server cannot be transferred while an update run is in progress', functi
     $this->post(route('servers.transfer', $this->server), ['project_id' => $newProject->id])
         ->assertSessionHasErrors(['project_id' => 'Wait for the update run to finish before transferring this server.']);
 
-    expect($this->server->refresh()->project_id)->toBe($projectId);
+    $this->assertDatabaseHas('servers', ['id' => $this->server->id, 'project_id' => $projectId]);
+});
+
+test('a server cannot be transferred while an update job holds the run lock, whatever its status', function () {
+    $this->actingAs($this->user);
+    $this->server->project->users()->where('user_id', $this->user->id)->update(['role' => UserRole::OWNER]);
+
+    /** @var Project $newProject */
+    $newProject = $this->user->projects()->create(['name' => 'New Project']);
+    $newProject->users()->create(['user_id' => $this->user->id, 'role' => UserRole::OWNER]);
+
+    $this->server->update(['status' => ServerStatus::READY]);
+    $projectId = $this->server->project_id;
+    $runLock = $this->server->updateRunLock();
+    $runLock->get();
+
+    try {
+        $this->post(route('servers.transfer', $this->server), ['project_id' => $newProject->id])
+            ->assertSessionHasErrors(['project_id' => 'Wait for the update run to finish before transferring this server.']);
+    } finally {
+        $runLock->release();
+    }
+
+    $this->assertDatabaseHas('servers', ['id' => $this->server->id, 'project_id' => $projectId]);
+
+    $this->post(route('servers.transfer', $this->server), ['project_id' => $newProject->id])
+        ->assertSessionDoesntHaveErrors();
+
+    $this->assertDatabaseHas('servers', ['id' => $this->server->id, 'project_id' => $newProject->id]);
 });
 
 test('transferring a server clears its pending update approvals', function () {
@@ -966,6 +994,7 @@ test('transferring a server clears its pending update approvals', function () {
     $this->post(route('servers.transfer', $this->server), ['project_id' => $newProject->id])
         ->assertSessionDoesntHaveErrors();
 
+    $this->assertDatabaseHas('servers', ['id' => $this->server->id, 'project_id' => $newProject->id]);
     $stored = $this->server->refresh()->feature_data['package_updates'];
     expect($stored['approved'])->toBe([])
         ->and($stored['kernel_approved'])->toBeFalse()

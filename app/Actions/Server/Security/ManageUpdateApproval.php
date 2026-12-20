@@ -191,8 +191,14 @@ class ManageUpdateApproval
      */
     private function locked(Server $server, callable $callback): void
     {
+        $projectId = $server->project_id;
+
         try {
-            $server->withPackageUpdatesLock(function () use ($server, $callback): void {
+            $server->withPackageUpdatesLock(function () use ($server, $callback, $projectId): void {
+                if ($server->project_id !== $projectId) {
+                    throw ValidationException::withMessages(['package' => 'This server was moved to another project. Refresh the page and try again.']);
+                }
+
                 if ($server->status === ServerStatus::UPDATING) {
                     throw ValidationException::withMessages(['package' => 'Updates are being applied. Try again once the update run finishes.']);
                 }
