@@ -20,7 +20,7 @@ class HostedDomainFactory extends Factory
     {
         return [
             'site_id' => Site::factory(),
-            'domain' => $this->faker->domainName(),
+            'domain' => $this->faker->unique()->domainName(),
             'type' => HostedDomainType::ALIAS,
             'status' => HostedDomainStatus::ACTIVE,
             'ssl_method' => SslMethod::LETSENCRYPT,
