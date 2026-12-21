@@ -52,24 +52,29 @@ Additional tooling can always be installed via the [Site Tooling](./site-tooling
 
 ### Laravel Rust
 
-Deploys a [Laravel Rust](https://laravel.com/rust/docs) application as a reverse proxy site. You pick the Rust and
-Node.js versions, the port, and the repository. Install a webserver and Supervisor on the server first; PHP is not
-needed. Vito installs the Rust toolchain and Node.js with [Site Tooling](./site-tooling.md) and creates `.env` from
+Deploys a [Laravel Rust](https://laravel.com/rust/docs) application as a reverse proxy site. You pick the Rust
+(1.99 or later) and Node.js versions, the port, and the repository. Install a webserver and Supervisor on the server
+first; PHP is not needed. Vito installs the Rust toolchain and Node.js with [Site Tooling](./site-tooling.md) and creates `.env` from
 `.env.example` when the site has none.
 
-The default deployment script builds the binary with `cargo build --release --locked`, builds the frontend with
-`npm ci` and `npm run build`, generates `APP_KEY` when `.env` has none, and runs
-`./target/release/app migrate --force`. The start command is
+The default deployment script builds the binary with `cargo build --release`, links it as `target/release/app` when your
+Cargo package has another name, builds the frontend with `npm run build`, generates `APP_KEY` when `.env` has none, and
+runs `./target/release/app migrate --force`. The start command is
 `env SERVER_HOST=127.0.0.1 SERVER_PORT=<port> ./target/release/app`.
 
 - Review `.env` before the first deploy. It starts as a copy of `.env.example`, so set `APP_ENV=production`,
-  `APP_DEBUG=false`, `APP_URL` and `DATABASE_URL`.
-- The binary is named after the Cargo package (`app` in the starter). If yours differs, edit the deployment script and
-  start command.
-- If you change the site's port, update `SERVER_PORT` in the start command too.
-- For queues, add a worker that runs `./target/release/app queue:work`. For scheduled tasks, add a cron job that runs
+  `APP_DEBUG=false`, `APP_URL` and `DATABASE_URL`. Outside `local` and `testing`, the app answers only requests for the
+  `APP_URL` host and its subdomains. To serve aliases, list them **and** the `APP_URL` host in `trust_hosts` in
+  `src/app.rs`, because that list replaces the default.
+- The starter supports only PostgreSQL. For MySQL or MariaDB, enable the `database-mysql` Cargo feature.
+- Add `trust_proxies(["127.0.0.1"])` in `src/app.rs`, so the app sees the visitor's IP address and `https`.
+- If `Cargo.toml` defines the binary under `[[bin]]` with its own name, or the app is a workspace member, change `app`
+  in the deployment script and start command to that name.
+- Changing the site's port updates the default start command and restarts the app. If you wrote your own start command,
+  change the port there too.
+- For queues, add a worker that runs `env ./target/release/app queue:work`. For scheduled tasks, add a cron job that runs
   `cd /home/<user>/<domain> && ./target/release/app schedule:run` every minute.
-- Builds run on the server, so it needs enough memory and disk for a Rust release build.
+- Builds run on the server. Allow about 4 GB of memory and 4 GB of disk for the starter.
 
 ### Node.js & Bun
 

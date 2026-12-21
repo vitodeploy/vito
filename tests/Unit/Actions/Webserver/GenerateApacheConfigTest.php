@@ -482,11 +482,16 @@ test('proxy redirects follow nginx path forwarding and upstream handling', funct
         ->toContain("<LocationMatch \"^/docs(/.*)?$\">\n        ProxyPreserveHost Off");
 });
 
-test('reverse proxy sites pass the incoming forwarded scheme through like nginx', function () {
+test('reverse proxy sites pass the incoming forwarded scheme through like nginx and fill it in when missing', function () {
     $this->site->update(['type' => 'nodejs', 'port' => 3000]);
     $this->site->refresh();
 
-    expect($this->site->webserver()->generateVhost($this->site))->not->toContain('RequestHeader set X-Forwarded-Proto');
+    expect($this->site->webserver()->generateVhost($this->site))
+        ->toContain(
+            'RequestHeader set X-Forwarded-Proto "expr=%{REQUEST_SCHEME}" "expr=%{HTTP:X-Forwarded-Proto} !~ /^https?$/"',
+            'RequestHeader unset X-Forwarded-Host',
+        )
+        ->not->toContain('RequestHeader set X-Forwarded-Proto "http');
 });
 
 test('load balancer sites set the forwarded scheme', function () {

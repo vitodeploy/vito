@@ -33,21 +33,37 @@ final class RepositoryFiles
 
     public function tomlString(string $path, string $table, string $key): ?string
     {
-        $contents = preg_replace(
+        if (! preg_match('/^\h*'.preg_quote($key, '/').'\h*=\h*(["\'])([^"\'\r\n]*)\1\h*(?:#[^\r\n]*)?\r?$/m', $this->tomlTable($path, $table), $value)) {
+            return null;
+        }
+
+        return $value[2];
+    }
+
+    public function tomlHasKey(string $path, string $table, string $key): bool
+    {
+        $key = '(["\']?)'.preg_quote($key, '/').'\1\h*';
+
+        return preg_match('/^\h*'.$key.'[.=]/m', $this->tomlTable($path, $table)) === 1
+            || preg_match('/^\h*\[\h*'.preg_quote($table, '/').'\h*\.\h*'.$key.'[.\]]/m', $this->toml($path)) === 1;
+    }
+
+    private function toml(string $path): string
+    {
+        return preg_replace(
             <<<'REGEX'
             /"""(?:\\.|(?!""").)*"""|'''.*?'''|(?:"(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*'|#[^\r\n]*)(*SKIP)(*F)/s
             REGEX,
             '',
             $this->get($path) ?? '',
         ) ?? '';
-        if (! preg_match('/^\h*\[\h*'.preg_quote($table, '/').'\h*\]\h*(?:#[^\r\n]*)?\r?$(.*?)(?=^\h*\[|\z)/ms', $contents, $section)) {
-            return null;
-        }
-        if (! preg_match('/^\h*'.preg_quote($key, '/').'\h*=\h*(["\'])([^"\'\r\n]*)\1\h*(?:#[^\r\n]*)?\r?$/m', $section[1], $value)) {
-            return null;
-        }
+    }
 
-        return $value[2];
+    private function tomlTable(string $path, string $table): string
+    {
+        preg_match('/^\h*\[\h*'.preg_quote($table, '/').'\h*\]\h*(?:#[^\r\n]*)?\r?$(.*?)(?=^\h*\[|\z)/ms', $this->toml($path), $section);
+
+        return $section[1] ?? '';
     }
 
     /**

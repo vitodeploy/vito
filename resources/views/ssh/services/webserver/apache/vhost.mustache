@@ -198,6 +198,9 @@
 {{/is_php}}
 {{#is_reverse_proxy}}
     ProxyPreserveHost On
+    RequestHeader unset X-Forwarded-Host
+    RequestHeader unset X-Real-IP
+    RequestHeader set X-Forwarded-Proto "expr=%{REQUEST_SCHEME}" "expr=%{HTTP:X-Forwarded-Proto} !~ /^https?$/"
     ProxyPass /.well-known/acme-challenge/ !
 {{#verification_key}}
     ProxyPass /.well-known/vito/{{verification_key}}/ !

@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Webserver\GenerateNginxConfig;
 use App\Enums\DeploymentStatus;
 use App\Enums\WorkerStatus;
 use App\Events\SocketEvent;
@@ -7,9 +8,11 @@ use App\Facades\SSH;
 use App\Models\Component;
 use App\Models\ComponentCapability;
 use App\Models\Deployment;
+use App\Models\HostedDomain;
 use App\Models\Server;
 use App\Models\Site;
 use App\Models\Worker;
+use App\SiteTypes\LaravelRust;
 use App\SiteTypes\NodeSite;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -58,6 +61,81 @@ test('update port updates site and regenerates vhost', function () {
     expect($this->proxiedSite->port)->toBe(4000);
 
     Event::assertDispatched(SocketEvent::class, fn (SocketEvent $event) => $event->data->type === 'site.updated');
+});
+
+test('update port moves a generated start command to the new port and keeps custom ones', function (?string $custom) {
+    SSH::fake();
+    $this->proxiedSite->update(['type' => LaravelRust::id()]);
+    $command = $custom ?? $this->proxiedSite->type()->suggestedStartCommand();
+    $worker = Worker::factory()->create([
+        'server_id' => $this->server->id,
+        'site_id' => $this->proxiedSite->id,
+        'user' => 'isolated-foo',
+        'name' => 'app',
+        'command' => $command,
+        'status' => WorkerStatus::RUNNING,
+    ]);
+    $this->proxiedSite->update(['type_data' => ['start_command' => $command, 'bootstrap_worker_id' => $worker->id]]);
+
+    $this->patch(route('site-settings.update-port', ['server' => $this->server, 'site' => $this->proxiedSite]), ['port' => 4000])
+        ->assertSessionHasNoErrors();
+
+    $expected = $custom ?? 'env SERVER_HOST=127.0.0.1 SERVER_PORT=4000 ./target/release/app';
+    expect($this->proxiedSite->refresh()->type_data['start_command'])->toBe($expected)
+        ->and($worker->refresh()->command)->toBe($expected);
+    if ($custom === null) {
+        SSH::assertExecutedContains('supervisorctl restart '.$worker->id);
+    }
+})->with(['generated' => null, 'custom' => 'env SERVER_PORT=3000 ./target/release/app --custom']);
+
+test('changing the port restarts only a running worker with a generated start command', function (string $type, WorkerStatus $status, bool $restarts) {
+    SSH::fake();
+    $this->proxiedSite->update(['type' => $type]);
+    $command = $this->proxiedSite->type()->suggestedStartCommand();
+    $worker = Worker::factory()->create([
+        'server_id' => $this->server->id,
+        'site_id' => $this->proxiedSite->id,
+        'user' => 'isolated-foo',
+        'name' => 'app',
+        'command' => $command,
+        'status' => $status,
+    ]);
+    $this->proxiedSite->update(['type_data' => ['start_command' => $command, 'bootstrap_worker_id' => $worker->id]]);
+
+    $this->patch(route('site-settings.update-port', ['server' => $this->server, 'site' => $this->proxiedSite]), ['port' => 3000])
+        ->assertSessionHasNoErrors();
+
+    expect(collect(SSH::getExecutedCommands())->contains(fn (string $command): bool => str_contains($command, 'supervisorctl restart')))->toBe($restarts);
+})->with([
+    'generated' => [LaravelRust::id(), WorkerStatus::RUNNING, true],
+    'stopped by the user' => [LaravelRust::id(), WorkerStatus::STOPPED, false],
+    'no port in the command' => [NodeSite::id(), WorkerStatus::RUNNING, false],
+]);
+
+test('update port keeps a worker command edited by hand', function () {
+    SSH::fake();
+    $this->proxiedSite->update(['type' => LaravelRust::id()]);
+    $command = $this->proxiedSite->type()->suggestedStartCommand();
+    $worker = Worker::factory()->create(['server_id' => $this->server->id, 'site_id' => $this->proxiedSite->id, 'name' => 'app', 'command' => $command.' --verbose']);
+    $this->proxiedSite->update(['type_data' => ['start_command' => $command, 'bootstrap_worker_id' => $worker->id]]);
+
+    $this->patch(route('site-settings.update-port', ['server' => $this->server, 'site' => $this->proxiedSite]), ['port' => 4000])
+        ->assertSessionHasNoErrors();
+
+    expect($worker->refresh()->command)->toBe($command.' --verbose');
+});
+
+test('nginx tells proxied sites the visitor address and scheme', function () {
+    HostedDomain::factory()->primary()->create(['site_id' => $this->proxiedSite->id, 'domain' => 'app.test']);
+
+    $vhost = app(GenerateNginxConfig::class)->generate($this->proxiedSite->refresh());
+
+    expect($vhost)->toContain(
+        'proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;',
+        'if ($http_x_forwarded_proto ~ ^https?$) {',
+        'proxy_set_header X-Forwarded-Host $host;',
+        'proxy_set_header X-Forwarded-Proto $vito_forwarded_proto;',
+    );
 });
 
 test('update port rejects component reservations without persistence or ssh', function (int|string $port) {

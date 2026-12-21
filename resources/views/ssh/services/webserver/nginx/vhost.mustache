@@ -196,6 +196,14 @@ server {
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection 'upgrade';
         proxy_set_header Host $host;
+        set $vito_forwarded_proto $scheme;
+        if ($http_x_forwarded_proto ~ ^https?$) {
+            set $vito_forwarded_proto $http_x_forwarded_proto;
+        }
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $vito_forwarded_proto;
+        proxy_set_header X-Forwarded-Host $host;
         proxy_cache_bypass $http_upgrade;
     }
     {{/is_reverse_proxy}}

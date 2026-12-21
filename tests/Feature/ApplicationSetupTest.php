@@ -27,6 +27,7 @@ use App\Models\GitHook;
 use App\Models\Project;
 use App\Models\SourceControl;
 use App\RuntimePresets\Laravel;
+use App\RuntimePresets\LaravelRust;
 use App\SourceControlProviders\SupportsApplications;
 use App\Tooling\NodeTooling;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -515,7 +516,7 @@ test('compiled and python application runtimes are detected ahead of frontend as
     [['Cargo.toml' => '[package]', 'rust-toolchain.toml' => "[toolchain]\nchannel = \"1.98.0\""], 'rust', ['1.98']],
     [['requirements.txt' => '', '.python-version' => '3.13'], 'python', ['3.13']],
     [['pyproject.toml' => "[project]\nrequires-python = \">=3.12,<3.14\""], 'python', ['3.13', '3.12']],
-    [['Cargo.toml' => "[package]\nrust-version = \"1.98\"\n\n[dependencies]\nlaravel-rust = { version = \"0.2\" }"], 'laravel-rust', ['1.99', '1.98']],
+    [['Cargo.toml' => "[package]\nrust-version = \"1.98\"\n\n[dependencies]\nlaravel-rust = { version = \"0.2\" }"], 'laravel-rust', ['1.99']],
 ]);
 
 test('compiled and python applications provision isolated tooling and editable deployment defaults', function (string $runtime, string $version, string $start) {
@@ -570,12 +571,19 @@ test('laravel rust applications provision rust and node, seed laravel variables 
 
     SSH::assertExecutedContains('mise use --path '.escapeshellarg($component->path.'/mise.toml').' '.escapeshellarg('rust@1.99'));
     SSH::assertExecutedContains('mise use --path '.escapeshellarg($component->path.'/mise.toml').' '.escapeshellarg('node@'.NodeTooling::supportedVersions()[0]));
-    expect($environment->application->preset()->warnings($environment))->toHaveCount(1)->each->toContain('APP_URL');
-
-    $environment->variables()->create(['key' => 'APP_URL', 'value' => 'https://shop.example.com', 'is_secret' => false]);
-
-    expect($environment->application->preset()->warnings($environment))->toBe([]);
 });
+
+test('laravel rust warns until app url is a real host', function (string $url, bool $warns) {
+    $environment = Environment::factory()->create();
+    $environment->variables()->create(['key' => 'APP_URL', 'value' => $url, 'is_secret' => false]);
+
+    expect((new LaravelRust)->warnings($environment))->toHaveCount($warns ? 1 : 0)->each->toContain('APP_URL');
+})->with([
+    'real host' => ['https://shop.example.com', false],
+    'empty' => ['', true],
+    'starter default' => ['http://localhost:8000', true],
+    'no scheme' => ['shop.example.com', true],
+]);
 
 test('laravel components get node on their path and keep it from being uninstalled', function () {
     $this->post(route('applications.store'), $this->input)->assertSessionDoesntHaveErrors();

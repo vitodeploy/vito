@@ -3,6 +3,7 @@
 use App\Models\Site;
 use App\SiteTypes\LaravelRust;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\File;
 
 uses(RefreshDatabase::class);
 
@@ -30,10 +31,10 @@ test('identity and requirements', function () {
 test('default deployment script builds the binary and assets then migrates', function () {
     expect($this->siteType->defaultDeploymentScript())->toBe(implode("\n\n", [
         'git pull origin $BRANCH',
-        'cargo build --release --locked',
-        'npm ci',
-        'npm run build',
-        "grep -q '^APP_KEY=.' .env || ./target/release/app key:generate",
+        trim(File::get(resource_path('deployment-scripts/presets/laravel-rust/build.sh'))),
+        <<<'BASH'
+        grep -Eq "^[[:space:]]*(export[[:space:]]+)?APP_KEY[[:space:]]*=[[:space:]]*[\"']?[^\"'#[:space:]]" .env || ./target/release/app key:generate
+        BASH,
         './target/release/app migrate --force',
     ])."\n");
 });
@@ -53,8 +54,8 @@ test('data defaults to the newest toolchains and the site port', function () {
         'rust_version' => '1.99',
         'node_version' => '24',
         'start_command' => 'env SERVER_HOST=127.0.0.1 SERVER_PORT=8080 ./target/release/app',
-    ])->and($this->siteType->data(['rust_version' => '1.98', 'node_version' => '22', 'start_command' => './app']))->toBe([
-        'rust_version' => '1.98',
+    ])->and($this->siteType->data(['rust_version' => '1.99', 'node_version' => '22', 'start_command' => './app']))->toBe([
+        'rust_version' => '1.99',
         'node_version' => '22',
         'start_command' => './app',
     ]);
@@ -67,6 +68,7 @@ test('create rules require supported toolchain versions', function (array $input
 })->with([
     'supported' => [['rust_version' => '1.99', 'node_version' => '24', 'port' => 3000], true],
     'unsupported rust' => [['rust_version' => '1.50', 'node_version' => '24', 'port' => 3000], false],
+    'rust older than the framework needs' => [['rust_version' => '1.98', 'node_version' => '24', 'port' => 3000], false],
     'missing node' => [['rust_version' => '1.99', 'port' => 3000], false],
     'privileged port' => [['rust_version' => '1.99', 'node_version' => '24', 'port' => 80], false],
 ]);

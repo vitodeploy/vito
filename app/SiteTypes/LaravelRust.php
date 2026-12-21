@@ -6,6 +6,7 @@ use App\DTOs\DynamicField;
 use App\Exceptions\FailedToDeployGitKey;
 use App\Exceptions\SSHError;
 use App\Models\Site;
+use App\RuntimePresets\LaravelRust as LaravelRustPreset;
 use App\Tooling\NodeTooling;
 use App\Tooling\RustTooling;
 use Illuminate\Validation\Rule;
@@ -45,7 +46,8 @@ class LaravelRust extends AbstractProxiedSiteType
         return array_merge(
             [
                 DynamicField::make('rust_version')
-                    ->toolingPicker(RustTooling::class),
+                    ->toolingPicker(RustTooling::class)
+                    ->description('Laravel Rust needs Rust 1.99 or later.'),
                 DynamicField::make('node_version')
                     ->toolingPicker(NodeTooling::class)
                     ->description('Builds the frontend assets.'),
@@ -57,7 +59,7 @@ class LaravelRust extends AbstractProxiedSiteType
     public function createRules(array $input): array
     {
         return array_merge(parent::createRules($input), [
-            'rust_version' => ['required', Rule::in(RustTooling::supportedVersions())],
+            'rust_version' => ['required', Rule::in((new LaravelRustPreset)->versions())],
             'node_version' => ['required', Rule::in(NodeTooling::supportedVersions())],
         ]);
     }
@@ -65,7 +67,7 @@ class LaravelRust extends AbstractProxiedSiteType
     public function data(array $input): array
     {
         return [
-            'rust_version' => $input['rust_version'] ?? RustTooling::supportedVersions()[0],
+            'rust_version' => $input['rust_version'] ?? (new LaravelRustPreset)->versions()[0],
             'node_version' => $input['node_version'] ?? NodeTooling::supportedVersions()[0],
             'start_command' => ! empty($input['start_command']) ? $input['start_command'] : $this->defaultStartCommand(),
         ];
@@ -83,12 +85,14 @@ class LaravelRust extends AbstractProxiedSiteType
 
     protected function deployCommands(): array
     {
+        $scripts = (new LaravelRustPreset)->defaultScripts();
+
         return [
-            'cargo build --release --locked',
-            'npm ci',
-            'npm run build',
-            "grep -q '^APP_KEY=.' .env || ./target/release/app key:generate",
-            './target/release/app migrate --force',
+            trim($scripts['build']),
+            <<<'BASH'
+            grep -Eq "^[[:space:]]*(export[[:space:]]+)?APP_KEY[[:space:]]*=[[:space:]]*[\"']?[^\"'#[:space:]]" .env || ./target/release/app key:generate
+            BASH,
+            trim($scripts['pre-release']),
         ];
     }
 

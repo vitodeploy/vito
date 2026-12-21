@@ -410,6 +410,7 @@ export default function CreateSite({
               </SelectContent>
             </Select>
           )}
+          {field.description && <p className="text-muted-foreground text-xs">{field.description}</p>}
           <InputError message={(form.errors as Record<string, string | undefined>)[formKey]} />
         </FormField>
       );

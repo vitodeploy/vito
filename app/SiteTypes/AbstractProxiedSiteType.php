@@ -108,6 +108,11 @@ abstract class AbstractProxiedSiteType extends AbstractSiteType
 
     abstract protected function defaultStartCommand(): string;
 
+    public function suggestedStartCommand(): string
+    {
+        return $this->defaultStartCommand();
+    }
+
     protected function startCommand(): string
     {
         $command = $this->site->type_data['start_command'] ?? null;

@@ -27,6 +27,7 @@ use App\RuntimePresets\Yarn;
 use App\Support\RepositoryFiles;
 use App\Tooling\ToolingRegistry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Validator;
 
 uses(RefreshDatabase::class);
@@ -143,7 +144,7 @@ test('laravel rust suggests release-local build, migration, process and schedule
     $preset = new LaravelRust;
 
     expect($preset->defaultScripts())->toBe([
-        'build' => "if [ -f Cargo.lock ]; then\n  cargo build --release --locked\nelse\n  cargo build --release\nfi\nif [ -f package.json ]; then\n  if [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then\n    npm ci\n  else\n    npm install\n  fi\n  npm run build --if-present\nfi\n",
+        'build' => File::get(resource_path('deployment-scripts/presets/laravel-rust/build.sh')),
         'pre-release' => "./target/release/app migrate --force\n",
         'post-release' => '',
     ])
@@ -288,9 +289,16 @@ test('runtime detection recognizes repositories and narrows versions to their co
     'rust minimum version from the manifest' => ['rust', ['Cargo.toml' => "[package]\nname = \"app\"\nrust-version = \"1.98\""], ['1.99', '1.98']],
     'rust toolchain wins over the manifest minimum' => ['rust', ['Cargo.toml' => "[package]\nrust-version = \"1.98\"", 'rust-toolchain' => '1.97'], ['1.97']],
     'laravel rust starter manifest' => ['laravel-rust', ['Cargo.toml' => "[package]\nname = \"app\"\nrust-version = \"1.99\"\n\n[dependencies]\nlaravel-rust = { version = \"0.2\", features = [\"database-postgres\"] }"], ['1.99']],
-    'laravel rust dependency table' => ['laravel-rust', ['Cargo.toml' => "[package]\nname = \"app\"\n\n[dependencies.laravel-rust]\nversion = \"0.2\""], ['1.99', '1.98', '1.97']],
+    'laravel rust dependency table' => ['laravel-rust', ['Cargo.toml' => "[package]\nname = \"app\"\n\n[dependencies.laravel-rust]\nversion = \"0.2\""], ['1.99']],
+    'laravel rust quoted key' => ['laravel-rust', ['Cargo.toml' => "[package]\nname = \"app\"\n\n[dependencies]\n\"laravel-rust\" = \"0.4\""], ['1.99']],
+    'laravel rust dotted key' => ['laravel-rust', ['Cargo.toml' => "[package]\nname = \"app\"\n\n[dependencies]\nlaravel-rust.workspace = true"], ['1.99']],
+    'laravel rust quoted dependency table' => ['laravel-rust', ['Cargo.toml' => "[package]\nname = \"app\"\n\n[dependencies.\"laravel-rust\"]\nversion = \"0.4\""], ['1.99']],
+    'laravel rust workspace dependency' => ['laravel-rust', ['Cargo.toml' => "[package]\nname = \"app\"\n\n[workspace.dependencies]\nlaravel-rust = \"0.4\""], ['1.99']],
+    'laravel rust ignores dev dependencies' => ['laravel-rust', ['Cargo.toml' => "[package]\nname = \"app\"\n\n[dependencies]\nserde = \"1\"\n\n[dev-dependencies]\nlaravel-rust = \"0.4\""], null],
+    'laravel rust ignores patches' => ['laravel-rust', ['Cargo.toml' => "[package]\nname = \"app\"\n\n[patch.crates-io]\nlaravel-rust = { path = \"../rust\" }"], null],
+    'laravel rust ignores features' => ['laravel-rust', ['Cargo.toml' => "[package]\nname = \"app\"\n\n[features]\nlaravel-rust = []"], null],
     'laravel rust ignores plain rust' => ['laravel-rust', ['Cargo.toml' => "[package]\nname = \"app\"\n\n[dependencies]\n# laravel-rust = \"0.2\"\nlaravel-rust-helpers = \"1\""], null],
-    'laravel rust skips php repositories' => ['laravel-rust', ['Cargo.toml' => 'laravel-rust = "0.2"', 'composer.json' => '{}'], null],
+    'laravel rust skips php repositories' => ['laravel-rust', ['Cargo.toml' => "[dependencies]\nlaravel-rust = \"0.2\"", 'composer.json' => '{}'], null],
     'python requirements' => ['python', ['requirements.txt' => 'gunicorn'], ['3.14', '3.13', '3.12', '3.11']],
     'python pyproject with version' => ['python', ['pyproject.toml' => '[project]', '.python-version' => "3.12.4\n"], ['3.12']],
     'python project bounded range' => ['python', ['pyproject.toml' => "[project]\nrequires-python = \">=3.12,<3.14\""], ['3.13', '3.12']],
@@ -405,12 +413,12 @@ test('laravel seeds environment variables and validates a pasted key', function 
         ->and((new LaravelRust)->defaultVariables($environment, ['app_key' => $key])['APP_KEY']['value'])->toBe($key);
 });
 
-test('a pasted laravel key must be one laravel can use', function (mixed $key, bool $valid) {
+test('a pasted laravel key must be one laravel can use', function (mixed $key, bool $valid, ?bool $validForRust = null) {
     expect(Validator::make(['app_key' => $key], (new Laravel)->creationRules())->passes())->toBe($valid)
-        ->and(Validator::make(['app_key' => $key], (new LaravelRust)->creationRules())->passes())->toBe($valid);
+        ->and(Validator::make(['app_key' => $key], (new LaravelRust)->creationRules())->passes())->toBe($validForRust ?? $valid);
 })->with([
     'aes-256 base64' => ['base64:'.base64_encode(str_repeat('a', 32)), true],
-    'aes-128 base64' => ['base64:'.base64_encode(str_repeat('a', 16)), true],
+    'aes-128 base64' => ['base64:'.base64_encode(str_repeat('a', 16)), true, false],
     'raw 32 characters' => [str_repeat('a', 32), true],
     'truncated base64' => ['base64:abc=', false],
     'not base64' => ['base64:!!!not-base64!!!', false],
