@@ -47,6 +47,7 @@ class LaravelRust extends AbstractProxiedSiteType
             [
                 DynamicField::make('rust_version')
                     ->toolingPicker(RustTooling::class)
+                    ->componentProps(['versions' => (new LaravelRustPreset)->versions()])
                     ->description('Laravel Rust needs Rust 1.99 or later.'),
                 DynamicField::make('node_version')
                     ->toolingPicker(NodeTooling::class)
@@ -90,7 +91,7 @@ class LaravelRust extends AbstractProxiedSiteType
         return [
             trim($scripts['build']),
             <<<'BASH'
-            grep -Eq "^[[:space:]]*(export[[:space:]]+)?APP_KEY[[:space:]]*=[[:space:]]*[\"']?[^\"'#[:space:]]" .env || ./target/release/app key:generate
+            grep -Eq "^[[:space:]]*(export[[:space:]]+)?APP_KEY[[:space:]]*=[[:space:]]*(\"[^\"]|'[^']|[^\"'#[:space:]])" .env || ./target/release/app key:generate
             BASH,
             trim($scripts['pre-release']),
         ];

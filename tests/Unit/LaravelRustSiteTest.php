@@ -25,7 +25,8 @@ test('identity and requirements', function () {
         ->and($this->siteType->requiredServices())->toBe(['webserver', 'process_manager'])
         ->and(LaravelRust::createTimeTools())->toBe(['rust', 'node'])
         ->and(LaravelRust::requiredTooling())->toBe(['rust', 'node'])
-        ->and(config('site.types.laravel-rust.label'))->toBe('Laravel Rust');
+        ->and(config('site.types.laravel-rust.label'))->toBe('Laravel Rust')
+        ->and(LaravelRust::formFields()[0]->toArray()['componentProps'])->toBe(['versions' => ['1.99']]);
 });
 
 test('default deployment script builds the binary and assets then migrates', function () {
@@ -33,7 +34,7 @@ test('default deployment script builds the binary and assets then migrates', fun
         'git pull origin $BRANCH',
         trim(File::get(resource_path('deployment-scripts/presets/laravel-rust/build.sh'))),
         <<<'BASH'
-        grep -Eq "^[[:space:]]*(export[[:space:]]+)?APP_KEY[[:space:]]*=[[:space:]]*[\"']?[^\"'#[:space:]]" .env || ./target/release/app key:generate
+        grep -Eq "^[[:space:]]*(export[[:space:]]+)?APP_KEY[[:space:]]*=[[:space:]]*(\"[^\"]|'[^']|[^\"'#[:space:]])" .env || ./target/release/app key:generate
         BASH,
         './target/release/app migrate --force',
     ])."\n");

@@ -369,8 +369,9 @@ export default function CreateSite({
 
       const formKey = `${toolId}_version`;
       const locked = lockedVersions[toolId] ?? null;
+      const versions = (field.componentProps?.versions as string[] | undefined) ?? descriptor.supported_versions;
       const labelFor = (v: string) => `${descriptor.label} ${v}`;
-      const value = ((form.data as Record<string, unknown>)[formKey] as string | undefined) ?? descriptor.supported_versions[0] ?? '';
+      const value = ((form.data as Record<string, unknown>)[formKey] as string | undefined) ?? versions[0] ?? '';
 
       return (
         <FormField key={`field-${field.name}`}>
@@ -401,7 +402,7 @@ export default function CreateSite({
               </SelectTrigger>
               <SelectContent>
                 <SelectGroup>
-                  {descriptor.supported_versions.map((v) => (
+                  {versions.map((v) => (
                     <SelectItem key={v} value={v}>
                       {labelFor(v)}
                     </SelectItem>

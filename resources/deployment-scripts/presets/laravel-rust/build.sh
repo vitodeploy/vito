@@ -4,7 +4,7 @@ else
   cargo build --release
 fi
 # Cargo names the binary after the package. Link it as "app" so every command below and in Vito works for any name.
-BIN=$(sed -n '/^\[package\]/,/^\[/s/^name *= *"\([^"]*\)".*/\1/p' Cargo.toml)
+BIN=$(sed -n "/^\[package\]/,/^\[/s/^ *name *= *[\"']\([^\"']*\)[\"'].*/\1/p" Cargo.toml)
 if [ -n "$BIN" ] && [ "$BIN" != app ] && [ "target/release/$BIN" -nt target/release/app ]; then
   ln -sfn "$BIN" target/release/app
 fi
