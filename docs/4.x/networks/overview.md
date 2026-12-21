@@ -4,6 +4,11 @@
 
 **Networks** let your servers talk to each other over private addresses instead of the public internet. A network belongs to a project, and every server in it can reach the others on an address that is never exposed publicly.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/networks/networks.dark.webp" />
+  <img src="../images/networks/networks.light.webp" alt="Networks" width="1024" height="374" loading="lazy" />
+</picture>
+
 This is useful when you want a web server to reach a database server, or a group of application servers to share a cache, without opening those services to the world.
 
 Networks live at the top of the sidebar, above **Servers**.
@@ -11,6 +16,11 @@ Networks live at the top of the sidebar, above **Servers**.
 ## Network Types
 
 Vito supports three kinds of network. The type is chosen when the network is created and cannot be changed afterwards.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/networks/networks-create.dark.webp" />
+  <img src="../images/networks/networks-create.light.webp" alt="The create network form" width="512" height="662" loading="lazy" />
+</picture>
 
 | Type | Membership | Addresses | Best for |
 | --- | --- | --- | --- |
@@ -68,5 +78,15 @@ Once you open a network you'll find these tabs:
 | **Firewall** | Rules controlling what traffic is allowed inside the network |
 | **Logs** | Activity recorded against the network and the servers it runs on |
 | **Settings** | Rename the network, review its details, and delete it |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/networks/network-overview.dark.webp" />
+  <img src="../images/networks/network-overview.light.webp" alt="The overview of a network" width="1024" height="641" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/networks/network-settings.dark.webp" />
+  <img src="../images/networks/network-settings.light.webp" alt="The settings of a network" width="1024" height="809" loading="lazy" />
+</picture>
 
 The **Peers** tab is only available on WireGuard networks. On custom and provider networks the peer count on the Overview shows `N/A`.

@@ -145,6 +145,25 @@ safe): `createsSiteSSLs()`, `siteDefaults()`, `canConfigureSSL()`, `allowedSslMe
 new `SslType::CSR` case. `createsSiteSSLs()` reads the `creates_site_ssls` flag from your service's
 data config.
 
+Capability methods were added so core code no longer checks web server names. `AbstractWebserver`
+gives each a safe default, so extending it is the recommended path; classes that implement the
+interface directly must add them: `deploySplash()`, `configGenerator()`, `basicAuthDir()`,
+`supportsBasicAuth()`, `supportsComponents()`, `supportsWeightedBackends()`, `loadBalancerMethods()`, `resolvesReleaseSymlinks()`, `configTestCommand()`
+and `siteAccessLog()`. `deleteSite()`, `setupSSL()` and `removeSSL()` are now implemented on
+`AbstractWebserver`. A webserver that relies on them must provide the
+`ssh.services.webserver.{id}.delete-site` view, and `ssh.services.webserver.{id}.create-letsencrypt-ssl` unless it
+overrides `letsEncryptCommand()`.
+
+Shared views and helpers also moved or changed:
+
+- The `nginx.create-custom-ssl` and `caddy.create-custom-ssl` views were replaced by
+  `ssh.services.webserver.shared.create-custom-ssl`.
+- `nginx.write-basic-auth-file` and `nginx.remove-basic-auth-file` moved to
+  `ssh.services.webserver.shared.*`, and their `nginxUser` variable is now `webserverUser`.
+- `Site::htpasswdPath()` now returns `?string`. It is `null` when the webserver has no basic-auth
+  directory, such as Caddy.
+- `RenderSiteStatsConf::render()` takes a `?Webserver` instance instead of a webserver id string.
+
 ### Source Control Providers
 
 The `SourceControlProvider` interface gained four new methods; `AbstractSourceControlProvider`

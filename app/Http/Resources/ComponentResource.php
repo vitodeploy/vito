@@ -34,7 +34,7 @@ class ComponentResource extends JsonResource
             'ssh_key' => $this->ssh_key,
             'load_balancer_method' => $this->load_balancer_method?->getText(),
             'backends' => ComponentBackendResource::collection($this->whenLoaded('backends')),
-            'webserver' => $this->whenLoaded('server', fn (): ?string => $this->server->webserver()?->name),
+            'webserver_supports_weighted_backends' => $this->whenLoaded('server', fn (): bool => (bool) $this->server->webserverHandler()?->supportsWeightedBackends()),
             'capabilities' => $this->whenLoaded('capabilities', fn (): array => $this->capabilities->pluck('capability')->all()),
             'capability_configs' => $this->whenLoaded('capabilities', fn (): array => $this->capabilities->map(fn (ComponentCapability $capability): array => [
                 'capability' => $capability->capability,

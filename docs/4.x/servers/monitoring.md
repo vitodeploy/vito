@@ -4,6 +4,11 @@
 
 VitoDeploy enables you to monitor your servers' resource usages like CPU Load, Memory, and Disk usage.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-monitoring.dark.webp" />
+  <img src="../images/servers/server-monitoring.light.webp" alt="Monitoring charts of a server" width="1024" height="660" loading="lazy" />
+</picture>
+
 Vito offers 2 ways of monitoring servers, which differ in how the metrics are collected:
 
 - **Remote Monitor** - your Vito instance **polls** each server over SSH every minute.
@@ -65,3 +70,9 @@ VitoAgent sends information to Vito instance once per minute.
 In the `Metrics` page you can modify the data retention time (in days) so Vito will delete older data
 to keep your Vito's database faster. The default is **7 days**. Vito prunes metrics older than the
 retention window automatically once a day.
+
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-monitoring-retention.dark.webp" />
+  <img src="../images/servers/server-monitoring-retention.light.webp" alt="Setting how long monitoring data is kept" width="448" height="212" loading="lazy" />
+</picture>

@@ -22,7 +22,7 @@ class ServerAutoUpdateCompleted extends AbstractNotification
         ]);
 
         if ($this->kernelUpdatesRemaining > 0) {
-            $text .= "\n".__('Kernel updates available: :count (not applied automatically)', [
+            $text .= "\n".__('Kernel updates available: :count (awaiting approval)', [
                 'count' => $this->kernelUpdatesRemaining,
             ]);
         }
@@ -47,7 +47,7 @@ class ServerAutoUpdateCompleted extends AbstractNotification
         if ($this->kernelUpdatesRemaining > 0) {
             $message
                 ->line(__('Kernel updates available: :count', ['count' => $this->kernelUpdatesRemaining]))
-                ->line(__('Kernel updates are not applied automatically — you can apply them from the server\'s page (this requires a reboot).'));
+                ->line(__('Kernel updates are only installed after you approve them on the server\'s Updates page. The server restarts after they are installed.'));
         }
 
         if ($this->rebootRequired) {

@@ -12,16 +12,7 @@ class FTP extends AbstractStorage
     public function upload(string $src, string $dest): array
     {
         $this->server->ssh()->exec(
-            view('ssh.storage.ftp.upload', [
-                'src' => $src,
-                'dest' => $dest,
-                'host' => $this->storageProvider->credentials['host'],
-                'port' => $this->storageProvider->credentials['port'],
-                'username' => $this->storageProvider->credentials['username'],
-                'password' => $this->storageProvider->credentials['password'],
-                'ssl' => $this->storageProvider->credentials['ssl'],
-                'passive' => $this->storageProvider->credentials['passive'],
-            ]),
+            view('ssh.storage.ftp.upload', $this->data($dest, ['src' => $src])),
             'upload-to-ftp'
         );
 
@@ -36,16 +27,7 @@ class FTP extends AbstractStorage
     public function download(string $src, string $dest): void
     {
         $this->server->ssh()->exec(
-            view('ssh.storage.ftp.download', [
-                'src' => $src,
-                'dest' => $dest,
-                'host' => $this->storageProvider->credentials['host'],
-                'port' => $this->storageProvider->credentials['port'],
-                'username' => $this->storageProvider->credentials['username'],
-                'password' => $this->storageProvider->credentials['password'],
-                'ssl' => $this->storageProvider->credentials['ssl'],
-                'passive' => $this->storageProvider->credentials['passive'],
-            ]),
+            view('ssh.storage.ftp.download', $this->data($src, ['dest' => $dest])),
             'download-from-ftp'
         );
     }
@@ -56,16 +38,24 @@ class FTP extends AbstractStorage
     public function delete(string $src): void
     {
         $this->server->ssh()->exec(
-            view('ssh.storage.ftp.delete-file', [
-                'src' => $src,
-                'host' => $this->storageProvider->credentials['host'],
-                'port' => $this->storageProvider->credentials['port'],
-                'username' => $this->storageProvider->credentials['username'],
-                'password' => $this->storageProvider->credentials['password'],
-                'ssl' => $this->storageProvider->credentials['ssl'],
-                'passive' => $this->storageProvider->credentials['passive'],
-            ]),
+            view('ssh.storage.ftp.delete-file', $this->data('', ['src' => $src])),
             'delete-from-ftp'
         );
+    }
+
+    /**
+     * @param  array<string, string>  $data
+     * @return array<string, string>
+     */
+    private function data(string $remotePath, array $data): array
+    {
+        $credentials = $this->storageProvider->credentials;
+
+        return [
+            ...$data,
+            'url' => $this->url('ftp', $remotePath),
+            'auth' => $credentials['username'].':'.$credentials['password'],
+            'flags' => ($credentials['ssl'] ? '--ssl-reqd ' : '').($credentials['passive'] ? '' : '--ftp-port - '),
+        ];
     }
 }

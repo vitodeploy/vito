@@ -16,6 +16,11 @@ class VerifyDomain
         'https://dns.google/resolve',
     ];
 
+    private const CHALLENGE_PATHS = [
+        '/.well-known/acme-challenge/vito/%s/%s',
+        '/.well-known/vito/%s/%s',
+    ];
+
     public function verify(Server $server, string $domain, string $key, string $owner, ?int $siteId = null): VerificationResult
     {
         $challengeId = bin2hex(random_bytes(16));
@@ -132,7 +137,25 @@ class VerifyDomain
      */
     private function fetchAndCompare(string $domain, string $ip, string $key, string $challengeId, string $expected): array
     {
-        $url = sprintf('http://%s/.well-known/vito/%s/%s?_=%s', $domain, $key, $challengeId, Str::random(8));
+        $result = ['matched' => false, 'code' => 0];
+
+        foreach (self::CHALLENGE_PATHS as $path) {
+            $result = $this->fetchChallenge($domain, $ip, sprintf($path, $key, $challengeId), $expected);
+
+            if ($result['matched']) {
+                break;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * @return array{matched: bool, code: int}
+     */
+    private function fetchChallenge(string $domain, string $ip, string $path, string $expected): array
+    {
+        $url = sprintf('http://%s%s?_=%s', $domain, $path, Str::random(8));
         $version = (string) config('app.version', '4.x');
 
         try {

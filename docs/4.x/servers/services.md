@@ -5,6 +5,11 @@
 Vito gives you the ability to manage some of the installed services on your server. All the managed services are
 `Systemd` services. Here you can run some of the `Systemd` commands on the supported services.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-services.dark.webp" />
+  <img src="../images/servers/server-services.light.webp" alt="Services installed on a server" width="1024" height="716" loading="lazy" />
+</picture>
+
 ## Supported Services
 
 - Nginx
@@ -46,6 +51,11 @@ For many services, Vito lets you edit the main configuration file directly from 
 - Valkey — `/etc/valkey/valkey.conf`
 - Supervisor — `/etc/supervisor/supervisord.conf`
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-services-config.dark.webp" />
+  <img src="../images/servers/server-services-config.light.webp" alt="Editing the nginx configuration" width="1024" height="1000" loading="lazy" />
+</picture>
+
 After saving, reload or restart the service for the changes to take effect.
 
 :::warning
@@ -59,6 +69,11 @@ Services that expose logs (for example Nginx, MySQL, PostgreSQL, Redis) have the
 ## Install
 
 You can install new services from the [Supported Services](#supported-services) section.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-services-create.dark.webp" />
+  <img src="../images/servers/server-services-create.light.webp" alt="The install service form" width="512" height="294" loading="lazy" />
+</picture>
 
 ## Uninstall
 

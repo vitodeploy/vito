@@ -105,7 +105,7 @@ test('component vhosts render each runtime mode without site or framework coupli
     $this->domain->forceFill(['status' => HostedDomainStatus::ACTIVE])->save();
     $vhost = app(SyncComponentVhost::class)->generate($this->component->fresh());
 
-    expect($vhost)->toContain('app.example.com')->toContain('/.well-known/vito/'.app(SyncComponentVhost::class)->verificationKey($this->environment));
+    expect($vhost)->toContain('app.example.com')->toContain('/.well-known/vito/'.app(SyncComponentVhost::class)->verificationKey($this->environment))->toContain('/.well-known/acme-challenge/vito/'.app(SyncComponentVhost::class)->verificationKey($this->environment));
     if ($runtime === 'node') {
         expect($vhost)->toContain('127.0.0.1:10000')->not->toContain('fastcgi');
     } elseif ($runtime === 'php') {
@@ -131,7 +131,8 @@ test('caddy component routes deny hidden files without changing site verificatio
     foreach (['/.env', '/.git/config', '/nested/.env'] as $path) {
         expect(preg_match('~'.$match[1].'~', $path))->toBe(1);
     }
-    expect(strpos($vhost, 'handle_path /.well-known/vito/'))->toBeLessThan(strpos($vhost, '@hidden'));
+    expect(strpos($vhost, 'handle_path /.well-known/vito/'))->toBeLessThan(strpos($vhost, '@hidden'))
+        ->and(strpos($vhost, 'handle_path /.well-known/acme-challenge/vito/'))->toBeLessThan(strpos($vhost, '@hidden'));
     HostedDomain::factory()->primary()->create(['site_id' => $this->site->id, 'domain' => $this->site->domain]);
     expect($this->site->fresh()->webserver()->generateVhost($this->site->fresh()))->not->toContain('@hidden');
 });
@@ -189,6 +190,7 @@ test('verification failure leaves hosts pending and never provisions ssl', funct
 test('verified hosts activate without ssl or with target server lets encrypt', function (string $method, string $webserver) {
     $this->server->services()->where('type', 'webserver')->update(['name' => $webserver]);
     $this->domain->forceFill(['ssl_method' => $method, 'force_ssl' => true])->save();
+    $this->server->creator->update(['email' => "a'b\$c@example.com"]);
     SSH::fake(vitoEnvironmentDomainTestCertificate()."\nSuccessfully received certificate");
     ($this->verify)();
     (new CheckEnvironmentDomainJob($this->domain->id, $this->server->id))->handle();
@@ -198,6 +200,7 @@ test('verified hosts activate without ssl or with target server lets encrypt', f
         $ssl = $this->domain->fresh()->ssl;
         expect($ssl->environment_id)->toBe($this->environment->id)->and($ssl->server_id)->toBe($this->server->id)->and($ssl->expires_at->isAfter(now()->addDays(80)))->toBeTrue();
         SSH::assertExecutedContains('certbot certonly');
+        SSH::assertExecutedContains('-m '.escapeshellarg("a'b\$c@example.com"));
     } else {
         $this->assertDatabaseCount('ssls', 0);
         SSH::assertNotExecutedContains('certbot');

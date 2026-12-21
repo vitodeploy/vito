@@ -28,6 +28,7 @@ export interface Server {
   progress_step?: string;
   updates: number;
   kernel_updates: number;
+  kernel_updates_approved: boolean;
   last_update_check?: string;
   features: ServerFeature[];
   created_at: string;
@@ -40,7 +41,8 @@ export interface Server {
 export type ServerWarning =
   | { key: 'updates_available'; count: number }
   | { key: 'reboot_required' }
-  | { key: 'kernel_update_available'; count: number };
+  | { key: 'held_back_awaiting_approval'; count: number }
+  | { key: 'kernel_update_available'; count: number; approved: boolean };
 
 export interface ServerFeature {
   label: string;

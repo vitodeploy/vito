@@ -169,8 +169,8 @@ class CreateComponent
         }
 
         if ($loadBalancer) {
-            if (! $server->services()->where('type', 'webserver')->whereIn('name', ['nginx', 'caddy'])->where('status', ServiceStatus::READY)->exists()) {
-                throw ValidationException::withMessages(['server_id' => 'Install a ready Nginx or Caddy webserver before adding a load balancer.']);
+            if ($server->webserver()?->status !== ServiceStatus::READY || ! $server->webserverHandler()?->supportsComponents()) {
+                throw ValidationException::withMessages(['server_id' => 'Install a ready webserver that supports components before adding a load balancer.']);
             }
 
             return;

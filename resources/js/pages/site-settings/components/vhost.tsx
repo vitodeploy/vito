@@ -3,6 +3,7 @@ import { router, useForm } from '@inertiajs/react';
 import { useQuery } from '@tanstack/react-query';
 import axios from 'axios';
 import { Editor, useMonaco } from '@monaco-editor/react';
+import InputError from '@/components/ui/input-error';
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Form } from '@/components/ui/form';
@@ -132,6 +133,7 @@ export default function VHost({ site, children }: { site: Site; children: ReactN
                 <p>This is the Mustache template used to generate the vhost. Changes here persist across SSL, domain, and redirect updates.</p>
               </AlertDescription>
             </Alert>
+            <InputError className="whitespace-pre-wrap" message={form.errors.template} />
           </div>
         </Form>
         <SheetFooter>

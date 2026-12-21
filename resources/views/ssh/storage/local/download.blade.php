@@ -1,1 +1,1 @@
-cp {{ $src }} {{ $dest }}
+cp {!! escapeshellarg($src) !!} {!! escapeshellarg($dest) !!}

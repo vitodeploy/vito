@@ -6,6 +6,11 @@ Environment domains route hosts to an explicit ready web component or [load bala
 
 If the domain is [managed in Vito](../domains.md), select it and enter a subdomain. Vito creates the `A` or `AAAA` record through your DNS provider, then verifies the domain automatically. Vito never overwrites an existing record: if the host already points somewhere else, change that record on the Domains page or add the host as another domain. Removing the application domain leaves the DNS record in place.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/applications/application-component-domain.dark.webp" />
+  <img src="../images/applications/application-component-domain.light.webp" alt="Adding a domain to a component" width="512" height="500" loading="lazy" />
+</picture>
+
 For any other domain:
 
 1. Add the host from the component's **Domains** section.
@@ -14,6 +19,8 @@ For any other domain:
 4. Wait for verification and activation before expecting the application route to serve traffic.
 
 A new or materially changed domain stays pending until DNS and the HTTP verification challenge identify the target server. Pending domains do not receive an application vhost or certificate. Host collisions, including wildcard overlaps, are checked against Sites and other environment domains on that server. The same host on a different server is not inherently a collision.
+
+Domains proxied by Cloudflare verify without disabling the proxy or Always Use HTTPS: the challenge is served under `/.well-known/acme-challenge/vito/`, which Cloudflare does not redirect.
 
 ## Aliases and redirects
 

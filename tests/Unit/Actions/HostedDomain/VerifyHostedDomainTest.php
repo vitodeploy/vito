@@ -52,6 +52,90 @@ test('succeeds when server returns expected hmac', function () {
     expect($result->verified)->toBeTrue();
 });
 
+function fakeChallengeResponses(HostedDomain $domain, object $test, array $statusByPrefix, array &$paths): void
+{
+    Http::fake(function (Request $request) use ($domain, $test, $statusByPrefix, &$paths) {
+        $url = $request->url();
+
+        if (str_contains($url, 'cloudflare-dns.com') || str_contains($url, 'dns.google')) {
+            return Http::response(['Answer' => str_contains($url, 'type=A') ? [['data' => '203.0.113.10']] : []], 200);
+        }
+
+        $path = parse_url($url, PHP_URL_PATH);
+
+        if (! str_starts_with($path, '/.well-known/')) {
+            return Http::response('', 200);
+        }
+
+        $paths[] = $path;
+        $expected = hash_hmac('sha256', implode("\n", [
+            (string) $test->site->server_id,
+            (string) $test->site->id,
+            $domain->domain,
+            basename($path),
+        ]), (string) config('app.key'));
+
+        foreach ($statusByPrefix as $prefix => $status) {
+            if (str_starts_with($path, $prefix)) {
+                return $status === 200 ? Http::response($expected, 200) : Http::response('', $status, $status === 301 ? ['Location' => 'https://'.$domain->domain.$path] : []);
+            }
+        }
+
+        return Http::response('', 404);
+    });
+}
+
+test('verifies through the acme-challenge path without touching the legacy path', function () {
+    SSH::fake();
+    $domain = HostedDomain::factory()->create([
+        'site_id' => $this->site->id,
+        'domain' => 'cf.example.com',
+        'status' => HostedDomainStatus::PENDING,
+    ]);
+    $paths = [];
+    fakeChallengeResponses($domain, $this, ['/.well-known/acme-challenge/vito/' => 200, '/.well-known/vito/' => 301], $paths);
+
+    $result = app(VerifyHostedDomain::class)->verify($domain);
+
+    expect($result->verified)->toBeTrue()
+        ->and($paths)->toHaveCount(1)
+        ->and($paths[0])->toStartWith('/.well-known/acme-challenge/vito/');
+});
+
+test('falls back to the legacy path when the new path returns 404 or redirects', function (int $newStatus) {
+    SSH::fake();
+    $domain = HostedDomain::factory()->create([
+        'site_id' => $this->site->id,
+        'domain' => 'legacy.example.com',
+        'status' => HostedDomainStatus::PENDING,
+    ]);
+    $paths = [];
+    fakeChallengeResponses($domain, $this, ['/.well-known/acme-challenge/vito/' => $newStatus, '/.well-known/vito/' => 200], $paths);
+
+    $result = app(VerifyHostedDomain::class)->verify($domain);
+
+    expect($result->verified)->toBeTrue()
+        ->and($paths)->toHaveCount(2)
+        ->and($paths[0])->toStartWith('/.well-known/acme-challenge/vito/')
+        ->and($paths[1])->toStartWith('/.well-known/vito/');
+})->with([404, 301]);
+
+test('fails when both challenge paths redirect', function () {
+    SSH::fake();
+    $domain = HostedDomain::factory()->create([
+        'site_id' => $this->site->id,
+        'domain' => 'redirected.example.com',
+        'status' => HostedDomainStatus::PENDING,
+    ]);
+    $paths = [];
+    fakeChallengeResponses($domain, $this, ['/.well-known/acme-challenge/vito/' => 301, '/.well-known/vito/' => 301], $paths);
+
+    $result = app(VerifyHostedDomain::class)->verify($domain);
+
+    expect($result->verified)->toBeFalse()
+        ->and($paths)->toHaveCount(2);
+});
+
 test('fails when response body does not match hmac', function () {
     SSH::fake();
 
@@ -127,7 +211,7 @@ test('generates a fresh challenge id per attempt', function () {
         }
 
         $path = parse_url($url, PHP_URL_PATH);
-        if (preg_match('#/\.well-known/vito/[^/]+/([a-f0-9]{32})$#', $path, $m)) {
+        if (preg_match('#^/\.well-known/acme-challenge/vito/[^/]+/([a-f0-9]{32})$#', $path, $m)) {
             $challengeIds[] = $m[1];
         }
 
@@ -137,7 +221,7 @@ test('generates a fresh challenge id per attempt', function () {
     app(VerifyHostedDomain::class)->verify($domain);
     app(VerifyHostedDomain::class)->verify($domain);
 
-    expect($challengeIds)->toHaveCount(2, 'expected exactly one verification fetch per verify()');
+    expect($challengeIds)->toHaveCount(2, 'expected exactly one primary-path fetch per verify()');
     $this->assertNotSame($challengeIds[0], $challengeIds[1]);
 });
 

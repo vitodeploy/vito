@@ -6,6 +6,11 @@ Vito supports URL redirections for your sites. A redirect maps a path on your si
 returning an HTTP redirect response (301/302/307/308) or by transparently reverse-proxying the request to another
 service (Proxy mode).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/sites/site-redirects.dark.webp" />
+  <img src="../images/sites/site-redirects.light.webp" alt="Redirects of a site" width="1024" height="322" loading="lazy" />
+</picture>
+
 This is useful when you want to move a path to a new URL, point part of your site at another application, or expose a
 background service (such as a WebSocket server) through your site's domain.
 
@@ -15,7 +20,7 @@ a redirect domain on the [Domains](./domains.md) page instead.
 :::
 
 :::warning
-Creating, editing, or deleting site redirects will regenerate the Nginx vhost file and any manual changes to the Nginx
+Creating, editing, or deleting site redirects will regenerate the site's vhost file and any manual changes to the
 vhost will be lost.
 :::
 
@@ -26,7 +31,7 @@ or delete a redirect, Vito connects to the server over SSH, regenerates the vhos
 redirect moves through a short status lifecycle (`creating` → `ready`) while this happens, and the row updates in place
 once it is applied.
 
-Both **Nginx** and **Caddy** are supported — Vito generates the appropriate directives for whichever web server your
+**Nginx**, **Caddy** and **Apache** are supported — Vito generates the appropriate directives for whichever web server your
 site uses.
 
 ## Supported Redirect Types
@@ -61,7 +66,9 @@ from the target.
 
 :::info
 In Proxy mode the **From** field is used as an Nginx `location` expression, so you can use a prefix (`/docs`) or a
-regular expression (`~ ^/app(s)?/`). The other modes use an exact match.
+regular expression (`~ ^/app(s)?/`, or `~* ` for a case-insensitive match). On Apache the regular expression becomes a
+`RewriteCond` on the request path, and a prefix only matches whole path segments (`/api` matches `/api/users` but not
+`/apix`). The `= /exact` and `^~ /prefix` modifiers are also supported in Proxy mode. The other modes use an exact match.
 :::
 
 #### WebSocket support
@@ -75,7 +82,7 @@ Enable this when the target serves WebSocket traffic — for example when proxyi
 
 :::info
 WebSocket support only applies to the `Proxy` mode. Caddy proxies WebSocket connections automatically, so this option
-only affects Nginx.
+only affects Nginx and Apache.
 :::
 
 ## Create a Redirect
@@ -90,6 +97,11 @@ To create a redirect, fill in the following fields:
   address of the target service, which may be an internal address (e.g. `http://0.0.0.0:8089`).
 - **WebSocket support**: Only shown when the mode is `Proxy`. Enable it to proxy WebSocket connections (see
   [WebSocket support](#websocket-support)).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/sites/site-redirects-create.dark.webp" />
+  <img src="../images/sites/site-redirects-create.light.webp" alt="The create redirect form" width="512" height="376" loading="lazy" />
+</picture>
 
 ## Edit a Redirect
 

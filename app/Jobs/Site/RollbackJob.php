@@ -9,18 +9,18 @@ use App\Events\SocketEvent;
 use App\Facades\Notifier;
 use App\Http\Resources\DeploymentResource;
 use App\Models\Deployment;
+use App\Models\Site;
 use App\Notifications\DeploymentCompleted;
 use App\Traits\UniqueQueue;
 use Exception;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Throwable;
 
 class RollbackJob implements ShouldQueue
 {
     use Queueable;
     use UniqueQueue;
-
-    protected ?Deployment $current = null;
 
     public function __construct(
         protected Deployment $deployment,
@@ -31,25 +31,45 @@ class RollbackJob implements ShouldQueue
     public function handle(): void
     {
         $site = $this->deployment->site;
-        $this->current = $site->deployments()->where('active', 1)->whereNotNull('release')->first();
 
         $this->run("site-{$site->id}", function () use ($site) {
-            $this->deployment->site->server->ssh($site->user)->exec(
-                view('ssh.modern-deployment.release', [
-                    'basePath' => $site->basePath(),
-                    'releasePath' => $this->deployment->path(),
-                ]),
-                'release',
-                $site->id
-            );
-            if ($site->deploymentScriptFor(true)?->shouldReloadPhpFpm()) {
-                app(ReloadSitePhpFpm::class)->reload($site);
+            $current = $site->deployments()->where('active', 1)->whereNotNull('release')->first();
+
+            try {
+                $this->switchRelease($site, $this->deployment);
+                app(ReloadSitePhpFpm::class)->reloadAfterRelease($site, $this->deployment->log);
+                $this->deployment->activate();
+            } catch (Throwable $e) {
+                if ($current) {
+                    try {
+                        $this->switchRelease($site, $current);
+                        app(ReloadSitePhpFpm::class)->reloadAfterRestore($site, $this->deployment->log);
+                        $current->activate();
+                    } catch (Throwable $restoreError) {
+                        report($restoreError);
+                        $this->deployment->log?->write('Failed to restore release '.$current->release.': '.$restoreError->getMessage());
+                    }
+                }
+
+                throw $e;
             }
-            $this->deployment->activate();
+
             $this->deployment->status = DeploymentStatus::FINISHED;
             $this->deployment->save();
             $this->broadcastDeploymentUpdate();
         });
+    }
+
+    private function switchRelease(Site $site, Deployment $release): void
+    {
+        $site->server->ssh($site->user)->exec(
+            view('ssh.modern-deployment.release', [
+                'basePath' => $site->basePath(),
+                'releasePath' => $release->path(),
+            ]),
+            'release',
+            $site->id
+        );
     }
 
     public function failed(Exception $e): void
@@ -61,18 +81,6 @@ class RollbackJob implements ShouldQueue
         $this->deployment->log?->write("Rollback failed: {$e->getMessage()}");
         $this->broadcastDeploymentUpdate();
         Notifier::send($site, new DeploymentCompleted($this->deployment, $site));
-
-        if ($this->current) {
-            $this->deployment->site->server->ssh($site->user)->exec(
-                view('ssh.modern-deployment.release', [
-                    'basePath' => $site->basePath(),
-                    'releasePath' => $this->current->path(),
-                ]),
-                'release',
-                $site->id
-            );
-            $this->current->activate();
-        }
     }
 
     private function broadcastDeploymentUpdate(): void

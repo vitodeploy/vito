@@ -114,9 +114,11 @@ return [
     'aliases' => Facade::defaultAliases()->merge([
     ])->toArray(),
 
-    'version' => '4.3.0',
+    'version' => '4.4.0-beta-1',
 
     'demo' => env('APP_DEMO', false),
+
+    'screenshots_now' => env('SCREENSHOTS_NOW'),
 
     'force_https' => env('FORCE_HTTPS', false),
 

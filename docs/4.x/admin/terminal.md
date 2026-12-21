@@ -4,7 +4,8 @@
 
 Some of your Vito instance can be managed from the command line. These commands are run on the Vito
 host itself, from the project root (for example `/home/vito/vito`). For the Docker version, run them
-inside the container.
+inside the container as `www-data`, so the files they create stay readable by Vito, for example
+`docker exec -u www-data <container> php artisan logs:clear`.
 
 ## Clear Logs
 

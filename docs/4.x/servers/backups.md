@@ -4,6 +4,11 @@
 
 Vito provides a simple interface so you can backup your server's files, directories or even databases.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-backups.dark.webp" />
+  <img src="../images/servers/server-backups.light.webp" alt="Database backups of a server" width="1024" height="265" loading="lazy" />
+</picture>
+
 ## Storage Provider
 
 In order to start backing up, you need to first configure a storage provider where the backups will be stored.
@@ -13,6 +18,11 @@ See [Storage Providers](../settings/storage-providers.md) documentation for more
 ## Database Backups
 
 Navigate to the `Backups` section in the server's menu and click on the `Create Backup` button. Select `Database` as backup type and then select the database to backup and storage provider and how many backups you want vito to keep and then backup interval and start the backup.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-backups-create.dark.webp" />
+  <img src="../images/servers/server-backups-create.light.webp" alt="The create backup form" width="768" height="600" loading="lazy" />
+</picture>
 
 Vito will backup the selected databases into the connected storage provider automatically when you choose one of the predefined intervals.
 
@@ -54,9 +64,19 @@ Installing `pigz` (see above) and the streamed compression also help large dumps
 
 To restore a database backup, navigate to the `Backups` section and find the backup you want to restore and then navigate to its files by selecting the actions dropdown and then `Files`.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-backup-files.dark.webp" />
+  <img src="../images/servers/server-backup-files.light.webp" alt="The files of a backup" width="1024" height="778" loading="lazy" />
+</picture>
+
 In the files section, select the backup file you want to restore and then click on the `Restore` button.
 
 Select the target database and then click on the `Restore` button.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-backups-restore.dark.webp" />
+  <img src="../images/servers/server-backups-restore.light.webp" alt="Restoring a backup file" width="448" height="338" loading="lazy" />
+</picture>
 
 :::tip
 You can restore a database backup to another database.

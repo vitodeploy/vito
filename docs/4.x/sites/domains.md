@@ -11,6 +11,11 @@ Every site in Vito is reachable through one or more **hosted domains**. The doma
 creating a site becomes its **primary** domain, and you can attach additional domains to the same
 site at any time, either as aliases or as redirects.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/sites/site-domains.dark.webp" />
+  <img src="../images/sites/site-domains.light.webp" alt="Domains of a site" width="1024" height="322" loading="lazy" />
+</picture>
+
 Each domain has its own DNS resolution status and its own SSL configuration, and Vito keeps the
 webserver vhost in sync as you add, change, or remove domains.
 
@@ -29,6 +34,11 @@ From the site's **Domains** page, click **Add Domain** and fill in:
 - **Domain** - the hostname to add, for example `sub.example.com`.
 - **Type** - **Alias** or **Redirect** (see above).
 - **SSL** - how the domain's certificate is handled (see [SSL per domain](#ssl-per-domain)).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/sites/site-domains-create.dark.webp" />
+  <img src="../images/sites/site-domains-create.light.webp" alt="The add domain form" width="512" height="376" loading="lazy" />
+</picture>
 
 A domain must be unique per server. Vito will reject a domain that is already in use by another
 site on the same server.
@@ -61,8 +71,12 @@ clears.
 
 If your server sits behind a proxy or load balancer, a plain DNS-to-IP check is not always enough.
 For these cases Vito performs an HTTP/HTTPS challenge: it writes a short-lived token and serves it
-from `/.well-known/vito` on the site, then fetches that path over each address the domain resolves
-to and confirms the response matches.
+from `/.well-known/acme-challenge/vito/` on the site (falling back to `/.well-known/vito/` for older
+vhosts), then fetches that path over each address the domain resolves to and confirms the response
+matches.
+
+Domains proxied by Cloudflare verify without disabling the proxy or Always Use HTTPS, because
+Cloudflare does not redirect `/.well-known/acme-challenge/`.
 
 :::info
 The challenge is signed with your instance's `APP_KEY`, so another Vito installation cannot spoof

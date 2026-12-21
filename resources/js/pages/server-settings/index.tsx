@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input';
 import React, { useState } from 'react';
 import DeleteServer from '@/pages/servers/components/delete-server';
 import TransferServer from '@/pages/servers/components/transfer-server';
+import { heldBackAwaitingApproval, installableUpdates } from '@/lib/server-update';
 
 export default function Databases() {
   const page = usePage<{
@@ -193,7 +194,9 @@ export default function Databases() {
             <div className="flex items-center justify-between p-4">
               <span>Available updates</span>
               <span className="text-muted-foreground">
-                <span className="text-muted-foreground">{page.props.server.updates ?? '-'}</span>
+                {page.props.server.last_update_check
+                  ? `${installableUpdates(page.props.server)} ready to install, ${heldBackAwaitingApproval(page.props.server)} held back, ${page.props.server.kernel_updates ?? 0} kernel`
+                  : '-'}
               </span>
             </div>
             <Separator />

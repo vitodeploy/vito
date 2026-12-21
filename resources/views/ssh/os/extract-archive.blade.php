@@ -1,14 +1,14 @@
 echo 'Starting archive extraction...'
-echo 'Archive path: {{ $backupPath }}'
-echo 'Extract path: {{ $restorePath }}'
+echo {!! escapeshellarg('Archive path: '.$backupPath) !!}
+echo {!! escapeshellarg('Extract path: '.$restorePath) !!}
 echo 'Owner: {{ $owner }}'
 echo 'Permissions: {{ $permissions ?? '755' }}'
 
-if ! test -f '{{ $backupPath }}'; then
+if ! test -f {!! escapeshellarg($backupPath) !!}; then
     echo 'VITO_SSH_ERROR: Archive does not exist' && exit 1
 fi
 
-DEST_DIR=$(dirname '{{ $restorePath }}')
+DEST_DIR=$(dirname {!! escapeshellarg($restorePath) !!})
 echo "Destination directory: $DEST_DIR"
 if ! sudo test -d "$DEST_DIR"; then
     echo "Creating destination directory..."
@@ -16,13 +16,13 @@ if ! sudo test -d "$DEST_DIR"; then
 fi
 
 SWAP_PENDING=
-TEMP_DIR=$(sudo mktemp -d "$(dirname '{{ $backupPath }}')/.vito-restore.XXXXXX")
+TEMP_DIR=$(sudo mktemp -d "$(dirname {!! escapeshellarg($backupPath) !!})/.vito-restore.XXXXXX")
 trap 'if [ -z "$SWAP_PENDING" ]; then sudo rm -rf --one-file-system "$TEMP_DIR" || true; fi' EXIT
 echo "Temporary extraction directory: $TEMP_DIR"
 sudo mkdir "$TEMP_DIR/new"
 
 echo "Archive exists, extracting..."
-if ! sudo tar -xzf '{{ $backupPath }}' -C "$TEMP_DIR/new"; then
+if ! sudo tar -xzf {!! escapeshellarg($backupPath) !!} -C "$TEMP_DIR/new"; then
     echo 'VITO_SSH_ERROR: Failed to extract archive' && exit 1
 fi
 
@@ -46,9 +46,9 @@ if ! sudo test -L "$RESTORED" && ! sudo chmod '{{ $permissions ?? '755' }}' "$RE
 fi
 
 echo "Moving extracted item to exact restore path..."
-if sudo test -e '{{ $restorePath }}' || sudo test -L '{{ $restorePath }}'; then
+if sudo test -e {!! escapeshellarg($restorePath) !!} || sudo test -L {!! escapeshellarg($restorePath) !!}; then
     SWAP_PENDING=1
-    if ! sudo mv -T '{{ $restorePath }}' "$TEMP_DIR/old"; then
+    if ! sudo mv -T {!! escapeshellarg($restorePath) !!} "$TEMP_DIR/old"; then
         if sudo test -e "$TEMP_DIR/old" || sudo test -L "$TEMP_DIR/old"; then
             echo "VITO_SSH_ERROR: Failed to move existing restore path aside, the previous content may be kept at $TEMP_DIR/old" && exit 1
         fi
@@ -57,8 +57,8 @@ if sudo test -e '{{ $restorePath }}' || sudo test -L '{{ $restorePath }}'; then
     fi
 fi
 
-if ! sudo mv -T "$RESTORED" '{{ $restorePath }}'; then
-    if [ -n "$SWAP_PENDING" ] && sudo mv -T "$TEMP_DIR/old" '{{ $restorePath }}'; then
+if ! sudo mv -T "$RESTORED" {!! escapeshellarg($restorePath) !!}; then
+    if [ -n "$SWAP_PENDING" ] && sudo mv -T "$TEMP_DIR/old" {!! escapeshellarg($restorePath) !!}; then
         SWAP_PENDING=
     fi
     if [ -n "$SWAP_PENDING" ]; then
@@ -69,4 +69,4 @@ fi
 SWAP_PENDING=
 
 echo 'Archive extraction completed successfully!'
-echo 'Extracted to: {{ $restorePath }}'
+echo {!! escapeshellarg('Extracted to: '.$restorePath) !!}

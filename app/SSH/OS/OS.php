@@ -18,6 +18,12 @@ class OS
 
     public const SCAN_LIMIT = 16777216;
 
+    public const PACKAGE_NAME = '/\A[a-z0-9][a-z0-9+.\-]+(:[a-z0-9]+)?\z/';
+
+    public const PACKAGE_VERSION = '/\A[A-Za-z0-9][A-Za-z0-9.+~:\-]*\z/';
+
+    public const KERNEL_PACKAGE = '^linux-(image|headers|modules|modules-extra|generic|virtual|lowlatency|hwe|tools|cloud-tools|aws|azure|gcp|oracle|kvm)';
+
     private const SHELL_IDENTIFIER = '/\A[A-Za-z_][A-Za-z0-9_]*\z/';
 
     public function __construct(protected Server $server) {}
@@ -59,36 +65,50 @@ class OS
     }
 
     /**
-     * @return array{upgraded: int, reboot_required: bool}
+     * @param  array<string, string>  $packages
+     * @param  array<string, string>  $kernelPackages
+     * @return array{upgraded: int, kernel_upgraded: int, reboot_required: bool, skipped: array<string, string>}
      *
      * @throws SSHError
      */
-    public function upgrade(): array
+    public function upgrade(array $packages = [], array $kernelPackages = []): array
     {
+        foreach ([...$packages, ...$kernelPackages] as $package => $version) {
+            if (preg_match(self::PACKAGE_NAME, (string) $package) !== 1 || preg_match(self::PACKAGE_VERSION, $version) !== 1) {
+                throw new SSHCommandError('Invalid package name or version.');
+            }
+        }
+
+        $pinned = fn (array $list): string => implode(' ', array_map(fn (int|string $name, string $version): string => escapeshellarg((string) $name.'='.$version), array_keys($list), $list));
+        $names = fn (array $list): string => implode(' ', array_map(fn (int|string $name): string => escapeshellarg((string) $name), array_keys($list)));
+
         $result = $this->server->ssh()->exec(
-            view('ssh.os.upgrade'),
+            view('ssh.os.upgrade', [
+                'packages' => $pinned($packages),
+                'packageNames' => $names($packages),
+                'kernelPackages' => $pinned($kernelPackages),
+                'kernelPackageNames' => $names($kernelPackages),
+                'isDebian' => $this->server->os->isDebian(),
+            ]),
             'upgrade'
         );
 
+        $skipped = [];
+        preg_match_all('/^Skipped package:([^|\s]+)\|(.+)$/m', $result, $matches, PREG_SET_ORDER);
+        foreach ($matches as $match) {
+            $skipped[$match[1]] ??= trim($match[2]);
+        }
+
         return [
             'upgraded' => max(str($result)->after('Packages upgraded:')->trim()->toInteger(), 0),
+            'kernel_upgraded' => max(str($result)->after('Kernel upgraded:')->trim()->toInteger(), 0),
+            'skipped' => $skipped,
             'reboot_required' => str($result)->after('Reboot required:')->trim()->toInteger() === 1,
         ];
     }
 
     /**
-     * @throws SSHError
-     */
-    public function upgradeKernel(): void
-    {
-        $this->server->ssh()->exec(
-            view('ssh.os.upgrade-kernel'),
-            'upgrade-kernel'
-        );
-    }
-
-    /**
-     * @return array{updates: int, kernel: int}
+     * @return array{updates: int, kernel: int, classified: bool, packages: list<array{name: string, current: string, candidate: string, security: bool, kind: 'regular'|'held_back'|'kernel'}>}
      *
      * @throws SSHError
      */
@@ -99,9 +119,28 @@ class OS
             'check-available-updates'
         );
 
+        preg_match_all('/^VITO_PKG\|([^|]+)\|([^|]*)\|([^|]*)\|([^|]*)\|(regular|held_back|kernel)$/m', $result, $matches, PREG_SET_ORDER);
+
+        $packages = [];
+        foreach ($matches as $match) {
+            if (preg_match(self::PACKAGE_NAME, $match[1]) !== 1) {
+                continue;
+            }
+
+            $packages[] = [
+                'name' => $match[1],
+                'current' => $match[2],
+                'candidate' => $match[3],
+                'security' => str_contains($match[4], '-security'),
+                'kind' => $match[5],
+            ];
+        }
+
         return [
             'updates' => max(str($result)->after('Available updates:')->trim()->toInteger(), 0),
             'kernel' => max(str($result)->after('Kernel updates:')->trim()->toInteger(), 0),
+            'classified' => ! str_contains($result, 'Packages classified:0'),
+            'packages' => $packages,
         ];
     }
 
@@ -402,7 +441,7 @@ class OS
     public function resourceInfo(): array
     {
         $info = $this->server->ssh()->exec(
-            command: view('ssh.os.resource-info'),
+            command: view('ssh.os.resource-info', ['isDebian' => $this->server->os->isDebian()]),
             timeout: 5,
         );
 

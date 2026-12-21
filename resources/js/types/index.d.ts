@@ -109,6 +109,7 @@ export interface Configs {
         unavailable_versions: Record<string, string[]>;
         data?: {
           extensions?: string[];
+          default?: boolean;
         };
       };
     };

@@ -1,1 +1,1 @@
-curl -k --ftp-create-dirs -T "{{ $src }}" -u "{{ $username }}:{{ $password }}" sftp://{{ $host }}:{{ $port }}/{{ $dest }}
+curl -k --ftp-create-dirs -T {!! escapeshellarg($src) !!} -u {!! escapeshellarg($auth) !!} {!! escapeshellarg($url) !!}
