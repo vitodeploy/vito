@@ -76,14 +76,17 @@ properties:
     example: 'Installing services'
   updates:
     type: integer
-    nullable: true
-    description: 'Number of available package updates detected on the server.'
+    description: 'Number of package updates the next update run will install: regular updates plus approved held-back upgrades. Ignored or unapproved held-back upgrades and kernel updates are not counted. Matches the `updates_available` warning count.'
     example: 5
   kernel_updates:
     type: integer
     nullable: true
     description: 'Number of available kernel updates detected on the server.'
     example: 1
+  kernel_updates_approved:
+    type: boolean
+    description: 'Whether pending kernel updates are approved to be installed by the next update run, after which the server restarts.'
+    example: false
   last_update_check:
     type: string
     format: date-time
@@ -99,18 +102,22 @@ properties:
     example: ['ssl', 'backups', 'monitoring']
   warnings:
     type: array
-    description: 'Active warnings for the server (available updates, kernel updates, reboot required).'
+    description: 'Active warnings for the server (installable updates, held-back upgrades awaiting approval, kernel updates, reboot required).'
     items:
       type: object
       properties:
         key:
           type: string
-          enum: ['updates_available', 'kernel_update_available', 'reboot_required']
+          enum: ['updates_available', 'held_back_awaiting_approval', 'kernel_update_available', 'reboot_required']
           example: 'updates_available'
         count:
           type: integer
           description: 'Present for update-related warnings; absent for reboot_required.'
           example: 5
+        approved:
+          type: boolean
+          description: 'Present for kernel_update_available only: whether the kernel updates are approved for the next update run.'
+          example: false
     example:
       - key: 'updates_available'
         count: 5

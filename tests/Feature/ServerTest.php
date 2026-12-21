@@ -819,7 +819,7 @@ test('update server', function () {
 
     $this->actingAs($this->user);
 
-    $this->post(route('servers.update', $this->server))
+    $this->post(route('servers.update', $this->server), ['kernel_approved' => false])
         ->assertSessionDoesntHaveErrors();
 
     $this->server->refresh();
@@ -876,20 +876,6 @@ test('auto update is silent when nothing changed', function () {
     Notifier::shouldNotHaveReceived('send');
 });
 
-test('update kernel', function () {
-    SSH::fake("Available updates:0\nKernel updates:0");
-
-    $this->actingAs($this->user);
-
-    $this->post(route('servers.update-kernel', $this->server))
-        ->assertSessionDoesntHaveErrors();
-
-    $this->server->refresh();
-
-    expect($this->server->status)->toEqual(ServerStatus::DISCONNECTED);
-    expect($this->server->kernel_updates)->toEqual(0);
-});
-
 test('only owner can transfer server', function () {
     $this->actingAs($this->user);
 
@@ -943,6 +929,79 @@ test('transfer server', function (UserRole $role): void {
 
     expect($this->user->refresh()->current_project_id)->toEqual($newProject->id);
 })->with([UserRole::OWNER, UserRole::ADMIN]);
+
+test('a server cannot be transferred while an update run is in progress', function () {
+    $this->actingAs($this->user);
+    $this->server->project->users()->where('user_id', $this->user->id)->update(['role' => UserRole::OWNER]);
+
+    /** @var Project $newProject */
+    $newProject = $this->user->projects()->create(['name' => 'New Project']);
+    $newProject->users()->create(['user_id' => $this->user->id, 'role' => UserRole::OWNER]);
+
+    $this->server->update(['status' => ServerStatus::UPDATING]);
+    $projectId = $this->server->project_id;
+
+    $this->post(route('servers.transfer', $this->server), ['project_id' => $newProject->id])
+        ->assertSessionHasErrors(['project_id' => 'Wait for the update run to finish before transferring this server.']);
+
+    $this->assertDatabaseHas('servers', ['id' => $this->server->id, 'project_id' => $projectId]);
+});
+
+test('a server cannot be transferred while an update job holds the run lock, whatever its status', function () {
+    $this->actingAs($this->user);
+    $this->server->project->users()->where('user_id', $this->user->id)->update(['role' => UserRole::OWNER]);
+
+    /** @var Project $newProject */
+    $newProject = $this->user->projects()->create(['name' => 'New Project']);
+    $newProject->users()->create(['user_id' => $this->user->id, 'role' => UserRole::OWNER]);
+
+    $this->server->update(['status' => ServerStatus::READY]);
+    $projectId = $this->server->project_id;
+    $runLock = $this->server->updateRunLock();
+    $runLock->get();
+
+    try {
+        $this->post(route('servers.transfer', $this->server), ['project_id' => $newProject->id])
+            ->assertSessionHasErrors(['project_id' => 'Wait for the update run to finish before transferring this server.']);
+    } finally {
+        $runLock->release();
+    }
+
+    $this->assertDatabaseHas('servers', ['id' => $this->server->id, 'project_id' => $projectId]);
+
+    $this->post(route('servers.transfer', $this->server), ['project_id' => $newProject->id])
+        ->assertSessionDoesntHaveErrors();
+
+    $this->assertDatabaseHas('servers', ['id' => $this->server->id, 'project_id' => $newProject->id]);
+});
+
+test('transferring a server clears its pending update approvals', function () {
+    $this->actingAs($this->user);
+    $this->server->project->users()->where('user_id', $this->user->id)->update(['role' => UserRole::OWNER]);
+
+    /** @var Project $newProject */
+    $newProject = $this->user->projects()->create(['name' => 'New Project']);
+    $newProject->users()->create(['user_id' => $this->user->id, 'role' => UserRole::OWNER]);
+
+    $this->server->jsonUpdate('feature_data', 'package_updates', [
+        'packages' => [['name' => 'libfoo', 'current' => '1.0', 'candidate' => '1.1', 'security' => false, 'kind' => 'held_back']],
+        'approved' => ['libfoo'],
+        'kernel_approved' => true,
+        'ignored' => ['libbar' => '2.0'],
+        'notified' => ['libfoo' => '1.1'],
+    ]);
+
+    $this->post(route('servers.transfer', $this->server), ['project_id' => $newProject->id])
+        ->assertSessionDoesntHaveErrors();
+
+    $this->assertDatabaseHas('servers', ['id' => $this->server->id, 'project_id' => $newProject->id]);
+    $stored = $this->server->refresh()->feature_data['package_updates'];
+    expect($stored['approved'])->toBe([])
+        ->and($stored['kernel_approved'])->toBeFalse()
+        ->and($stored['ignored'])->toBe([])
+        ->and($stored['notified'])->toBe([])
+        ->and($stored['packages'])->toHaveCount(1);
+});
 
 test('server transfer refreshes placement under a transaction before saving', function () {
     $project = Project::factory()->create();
@@ -1289,10 +1348,7 @@ test('user role cannot manage server operations', function () {
     $this->post(route('servers.check-for-updates', $this->server))
         ->assertForbidden();
 
-    $this->post(route('servers.update', $this->server))
-        ->assertForbidden();
-
-    $this->post(route('servers.update-kernel', $this->server))
+    $this->post(route('servers.update', $this->server), ['kernel_approved' => false])
         ->assertForbidden();
 });
 
@@ -1314,7 +1370,7 @@ test('admin role can manage server operations', function () {
         ->assertSessionDoesntHaveErrors();
 
     SSH::fake('Available updates:0');
-    $this->post(route('servers.update', $this->server))
+    $this->post(route('servers.update', $this->server), ['kernel_approved' => false])
         ->assertSessionDoesntHaveErrors();
 });
 
@@ -1336,7 +1392,7 @@ test('owner role can manage server operations', function () {
         ->assertSessionDoesntHaveErrors();
 
     SSH::fake('Available updates:0');
-    $this->post(route('servers.update', $this->server))
+    $this->post(route('servers.update', $this->server), ['kernel_approved' => false])
         ->assertSessionDoesntHaveErrors();
 });
 

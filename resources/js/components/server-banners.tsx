@@ -2,6 +2,8 @@ import { Button } from '@/components/ui/button';
 import { Server, ServerWarning } from '@/types/server';
 import { BannerItem, WarningsBlock } from '@/components/banners';
 import { useDialog } from '@/hooks/use-dialog';
+import { router } from '@inertiajs/react';
+import { updateConfirmation } from '@/lib/server-update';
 
 export default function ServerBanners({ server }: { server: Server }) {
   const dialog = useDialog();
@@ -10,7 +12,9 @@ export default function ServerBanners({ server }: { server: Server }) {
 
   const rebootRequiredWarning = warnings.find((w) => w.key === 'reboot_required');
   const updatesWarning = warnings.find((w) => w.key === 'updates_available');
+  const heldBackWarning = warnings.find((w) => w.key === 'held_back_awaiting_approval');
   const kernelUpdateWarning = warnings.find((w) => w.key === 'kernel_update_available');
+  const updatesUrl = `/servers/${server.id}/security/updates`;
 
   if (rebootRequiredWarning) {
     items.push({
@@ -45,50 +49,51 @@ export default function ServerBanners({ server }: { server: Server }) {
       title: `${updatesCount} package ${updatesCount === 1 ? 'update' : 'updates'} available`,
       description: <>Install pending OS package updates to keep this server patched.</>,
       action: (
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() =>
-            dialog.confirm.open({
-              title: `Update ${server.name}?`,
-              description: `Apply ${updatesCount} pending OS package ${updatesCount === 1 ? 'update' : 'updates'} to this server? The upgrade can take several minutes and may briefly restart affected services. A server restart may be required afterwards.`,
-              confirmLabel: 'Update',
-              method: 'post',
-              url: `/servers/${server.id}/update`,
-            })
-          }
-        >
-          Update
+        <Button variant="outline" size="sm" onClick={() => dialog.confirm.open(updateConfirmation(server))}>
+          {server.kernel_updates_approved ? <>Update &amp; restart</> : 'Update'}
+        </Button>
+      ),
+    });
+  }
+
+  if (heldBackWarning) {
+    const heldBackCount = heldBackWarning.count;
+    items.push({
+      key: 'held-back-updates',
+      title: `${heldBackCount} held-back ${heldBackCount === 1 ? 'upgrade needs' : 'upgrades need'} approval`,
+      description: <>A normal update skips these packages. Approve them to install them in the next update run.</>,
+      action: (
+        <Button variant="outline" size="sm" onClick={() => router.visit(updatesUrl)}>
+          Review
         </Button>
       ),
     });
   }
 
   if (kernelUpdateWarning) {
-    const kernelCount = kernelUpdateWarning.count;
-    items.push({
-      key: 'kernel-update',
-      title: `Kernel update available`,
-      description: <>Install the pending kernel {kernelCount === 1 ? 'package' : 'packages'} and restart to apply the new kernel.</>,
-      action: (
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() =>
-            dialog.confirm.open({
-              title: `Update kernel on ${server.name}?`,
-              description: `This installs the pending kernel ${kernelCount === 1 ? 'package' : 'packages'} (a full upgrade that may install or remove packages), then restarts the server to boot the new kernel. The server will be unavailable for a minute or two and connections in flight will be dropped.`,
-              variant: 'destructive',
-              confirmLabel: 'Update & restart',
-              method: 'post',
-              url: `/servers/${server.id}/update-kernel`,
-            })
+    items.push(
+      kernelUpdateWarning.approved
+        ? {
+            key: 'kernel-update',
+            title: 'Kernel update approved',
+            description: <>The server will restart after the next update run.</>,
+            action: (
+              <Button variant="outline" size="sm" onClick={() => dialog.confirm.open(updateConfirmation(server))}>
+                Update &amp; restart
+              </Button>
+            ),
           }
-        >
-          Update &amp; restart
-        </Button>
-      ),
-    });
+        : {
+            key: 'kernel-update',
+            title: 'Kernel update needs approval',
+            description: <>Approve the pending kernel updates to install them in the next update run, followed by a restart.</>,
+            action: (
+              <Button variant="outline" size="sm" onClick={() => router.visit(updatesUrl)}>
+                Review
+              </Button>
+            ),
+          },
+    );
   }
 
   if (items.length === 0) return null;

@@ -11,6 +11,7 @@ use App\Traits\UniqueQueue;
 use Exception;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Throwable;
 
 class ApplyRootLoginJob implements ShouldQueue
 {
@@ -46,7 +47,11 @@ class ApplyRootLoginJob implements ShouldQueue
 
     public function failed(Exception $e): void
     {
-        $this->writeState(['status' => SecurityControlStatus::FAILED->value]);
+        try {
+            $this->writeState(['status' => SecurityControlStatus::FAILED->value]);
+        } catch (Throwable) {
+            Server::query()->whereKey($this->server->id)->update(['feature_data->security->root_login->status' => SecurityControlStatus::FAILED->value]);
+        }
 
         ServerLog::log($this->server, ($this->enabled ? 'enable' : 'disable').'-root-login-failed', $e->getMessage());
 
@@ -58,10 +63,7 @@ class ApplyRootLoginJob implements ShouldQueue
      */
     private function writeState(array $values): void
     {
-        $this->server->refresh();
-        $security = $this->server->feature_data['security'] ?? [];
-        $security['root_login'] = array_merge($security['root_login'] ?? [], $values);
-        $this->server->jsonUpdate('feature_data', 'security', $security);
+        $this->server->updateSecurity(fn (array $security): array => [...$security, 'root_login' => array_merge($security['root_login'] ?? [], $values)]);
     }
 
     private function broadcast(): void

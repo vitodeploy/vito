@@ -91,11 +91,13 @@ class ScreenshotsSeeder extends Seeder
         ]);
 
         $this->extraServers($user, $project);
+        $this->autoUpdates($project);
         $this->pinLogNames($project);
         $this->deployments($site);
         $this->metrics($server);
         $this->ownership($user, $project);
         $this->serverResources($server);
+        $this->packageUpdates($server);
         $this->siteResources($server, $site);
         $this->projectResources($user, $project, $server);
         $this->network($project);
@@ -262,6 +264,57 @@ class ScreenshotsSeeder extends Seeder
             'domains' => ['*.acme.example.com'],
             'expires_at' => now()->addDays(90),
         ]);
+    }
+
+    private function autoUpdates(Project $project): void
+    {
+        Server::query()
+            ->where('project_id', $project->id)
+            ->where('name', 'db-1')
+            ->update(['auto_update' => true, 'auto_update_schedule' => '0 3 * * *']);
+    }
+
+    private function packageUpdates(Server $server): void
+    {
+        $packages = [
+            ['openssl', '3.0.13-0ubuntu3.4', '3.0.13-0ubuntu3.5', 'noble-updates,noble-security', 'regular'],
+            ['libssl3t64', '3.0.13-0ubuntu3.4', '3.0.13-0ubuntu3.5', 'noble-updates,noble-security', 'regular'],
+            ['curl', '8.5.0-2ubuntu10.5', '8.5.0-2ubuntu10.6', 'noble-updates,noble-security', 'regular'],
+            ['libcurl4t64', '8.5.0-2ubuntu10.5', '8.5.0-2ubuntu10.6', 'noble-updates,noble-security', 'regular'],
+            ['nginx-common', '1.24.0-2ubuntu7.1', '1.24.0-2ubuntu7.3', 'noble-updates', 'regular'],
+            ['php8.3-fpm', '8.3.6-0ubuntu0.24.04.3', '8.3.6-0ubuntu0.24.04.5', 'noble-updates,noble-security', 'regular'],
+            ['tzdata', '2024a-3ubuntu1.1', '2025b-0ubuntu0.24.04', 'noble-updates', 'regular'],
+            ['python3-urllib3', '2.0.7-1ubuntu0.1', '2.0.7-1ubuntu0.2', 'noble-updates,noble-security', 'regular'],
+            ['openssh-client', '1:9.6p1-3ubuntu13.5', '1:9.6p1-3ubuntu13.8', 'noble-updates,noble-security', 'regular'],
+            ['openssh-server', '1:9.6p1-3ubuntu13.5', '1:9.6p1-3ubuntu13.8', 'noble-updates,noble-security', 'regular'],
+            ['openssh-sftp-server', '1:9.6p1-3ubuntu13.5', '1:9.6p1-3ubuntu13.8', 'noble-updates,noble-security', 'regular'],
+            ['python3.12', '3.12.3-1ubuntu0.3', '3.12.3-1ubuntu0.4', 'noble-updates,noble-security', 'regular'],
+            ['libpython3.12t64', '3.12.3-1ubuntu0.3', '3.12.3-1ubuntu0.4', 'noble-updates,noble-security', 'regular'],
+            ['git', '1:2.43.0-1ubuntu7.1', '1:2.43.0-1ubuntu7.2', 'noble-updates,noble-security', 'regular'],
+            ['libnss-systemd', '255.4-1ubuntu8.5', '255.4-1ubuntu8.6', 'noble-updates', 'held_back'],
+            ['systemd', '255.4-1ubuntu8.5', '255.4-1ubuntu8.6', 'noble-updates', 'held_back'],
+            ['mysql-server-8.0', '8.0.40-0ubuntu0.24.04.1', '8.0.41-0ubuntu0.24.04.1', 'noble-updates,noble-security', 'held_back'],
+            ['linux-image-generic', '6.8.0-49.49', '6.8.0-51.52', 'noble-updates,noble-security', 'kernel'],
+            ['linux-headers-generic', '6.8.0-49.49', '6.8.0-51.52', 'noble-updates,noble-security', 'kernel'],
+        ];
+
+        $server->jsonUpdate('feature_data', 'package_updates', [
+            'packages' => array_map(fn (array $package): array => [
+                'name' => $package[0],
+                'current' => $package[1],
+                'candidate' => $package[2],
+                'security' => str_contains($package[3], '-security'),
+                'kind' => $package[4],
+            ], $packages),
+            'approved' => ['mysql-server-8.0'],
+            'ignored' => ['libnss-systemd' => '255.4-1ubuntu8.6'],
+            'kernel_approved' => false,
+            'notified' => collect($packages)->filter(fn (array $package): bool => $package[4] !== 'regular')->mapWithKeys(fn (array $package): array => [$package[0] => $package[2]])->all(),
+        ], false);
+        $server->updates = 17;
+        $server->kernel_updates = 2;
+        $server->last_update_check = now()->subMinutes(12);
+        $server->save();
     }
 
     private function siteResources(Server $server, Site $site): void

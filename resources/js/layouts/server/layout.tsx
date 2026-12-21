@@ -18,6 +18,7 @@ import {
   LogsIcon,
   MousePointerClickIcon,
   NetworkIcon,
+  PackageIcon,
   RocketIcon,
   Settings2Icon,
   ShieldIcon,
@@ -188,6 +189,12 @@ export default function ServerLayout({ children }: { children: ReactNode }) {
           href: `/servers/${page.props.server.id}/security`,
           onlyActivePath: `/servers/${page.props.server.id}/security`,
           icon: ShieldIcon,
+        },
+        {
+          title: 'Updates',
+          href: `/servers/${page.props.server.id}/security/updates`,
+          onlyActivePath: `/servers/${page.props.server.id}/security/updates`,
+          icon: PackageIcon,
         },
         {
           title: 'Firewall',

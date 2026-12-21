@@ -8,7 +8,7 @@ actions.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-overview.dark.webp" />
-  <img src="../images/servers/server-overview.light.webp" alt="The server overview with monitoring stats and recent logs" width="1024" height="1010" loading="lazy" />
+  <img src="../images/servers/server-overview.light.webp" alt="The server overview with monitoring stats and recent logs" width="1024" height="1072" loading="lazy" />
 </picture>
 
 ## Monitoring stats
@@ -53,15 +53,37 @@ is resolved.
 
 The following alerts can appear:
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-alerts.dark.webp" />
+  <img src="../images/servers/server-alerts.light.webp" alt="Server alerts for package updates, held-back upgrades awaiting approval and a kernel update awaiting approval" width="1008" height="259" loading="lazy" />
+</picture>
+
 ### Restart required
 
 Shown when the kernel or a critical package has been updated and the server needs a reboot to
 complete the upgrade. Provides a **Restart** action.
 
+On Ubuntu, Vito relies on the system's own reboot-required flag. Debian doesn't always set it, so on Debian servers Vito also compares the running kernel with the installed one: the alert appears when a newer kernel of the same flavour is installed, or when the running kernel's package has been updated in place.
+
 ### Package updates available
 
-Shown when the server has pending OS package updates. It includes the number of updates and provides
-an **Update** action to install them.
+Shown when the server has pending OS package updates. It includes the number of packages the next
+update run will install (regular updates plus approved held-back upgrades) and provides an **Update**
+action to install them. If kernel updates are approved, the confirmation warns that the server will
+restart after the update.
+
+### Held-back upgrades need approval
+
+Shown when packages are held back by a normal upgrade and have not been approved. Provides a
+**Review** action that opens the [Updates](/docs/4.x/servers/security#updates) page, where you can
+approve them.
+
+### Kernel update
+
+Shown when kernel updates are pending. Until they are approved it reads **Kernel update needs
+approval** and provides a **Review** action. Once approved it reads **Kernel update approved** and
+provides an **Update & restart** action: the next update run installs the kernel packages and then
+restarts the server.
 
 :::info
 If **Check for updates** or **Update** fails with an APT error about a repository changing its
