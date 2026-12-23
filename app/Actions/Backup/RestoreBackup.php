@@ -11,10 +11,12 @@ use App\Events\SocketEvent;
 use App\Http\Resources\BackupFileResource;
 use App\Jobs\Backup\RestoreDatabaseJob;
 use App\Jobs\Backup\RestoreFileJob;
+use App\Models\Backup;
 use App\Models\BackupFile;
 use App\Models\Database;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -68,19 +70,22 @@ class RestoreBackup
      */
     private function claim(BackupFile $backupFile): array
     {
-        $status = $backupFile->fresh()?->status;
+        [$status, $claimed] = DB::transaction(function () use ($backupFile): array {
+            Backup::query()->whereKey($backupFile->backup_id)->lockForUpdate()->first();
+            $status = $backupFile->fresh()?->status;
 
-        $claimed = BackupFile::query()
-            ->whereKey($backupFile->id)
-            ->where('status', $status)
-            ->whereIn('status', [
-                BackupFileStatus::CREATED,
-                BackupFileStatus::RESTORED,
-                BackupFileStatus::RESTORE_FAILED,
-                BackupFileStatus::DELETE_FAILED,
-            ])
-            ->whereDoesntHave('backup', fn (Builder $query) => $query->where('status', BackupStatus::DELETING))
-            ->update(['status' => BackupFileStatus::RESTORING]);
+            return [$status, BackupFile::query()
+                ->whereKey($backupFile->id)
+                ->where('status', $status)
+                ->whereIn('status', [
+                    BackupFileStatus::CREATED,
+                    BackupFileStatus::RESTORED,
+                    BackupFileStatus::RESTORE_FAILED,
+                    BackupFileStatus::DELETE_FAILED,
+                ])
+                ->whereDoesntHave('backup', fn (Builder $query) => $query->where('status', BackupStatus::DELETING))
+                ->update(['status' => BackupFileStatus::RESTORING])];
+        });
 
         if ($claimed === 0) {
             $field = $backupFile->backup->type === BackupType::DATABASE ? 'database' : 'path';

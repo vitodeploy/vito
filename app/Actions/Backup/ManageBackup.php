@@ -15,6 +15,7 @@ use App\Models\User;
 use App\ValidationRules\CronRule;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -76,23 +77,28 @@ class ManageBackup
     }
 
     /**
-     * Checks for running restores and marks the backup in one query, so that no
-     * restore can start in between.
+     * Marks the backup only when none of its files is being restored. The row
+     * lock is shared with RestoreBackup, so that no restore can start in between.
      *
      * @throws ValidationException
      */
     public function delete(Backup $backup): void
     {
-        $claimed = Backup::query()
-            ->whereKey($backup->id)
-            ->whereDoesntHave('files', fn (Builder $query) => $query
-                ->where('status', BackupFileStatus::RESTORING)
-                ->where('updated_at', '>=', BackupFile::staleBefore()))
-            ->update(['status' => BackupStatus::DELETING]);
+        $claimed = DB::transaction(function () use ($backup): int {
+            Backup::query()->whereKey($backup->id)->lockForUpdate()->first();
+
+            return Backup::query()
+                ->whereKey($backup->id)
+                ->whereNull('status')
+                ->whereDoesntHave('files', fn (Builder $query) => $query
+                    ->where('status', BackupFileStatus::RESTORING)
+                    ->where('updated_at', '>=', BackupFile::staleBefore()))
+                ->update(['status' => BackupStatus::DELETING]);
+        });
 
         if ($claimed === 0) {
             throw ValidationException::withMessages([
-                'backup' => __('A file of this backup is being restored, so the backup cannot be deleted yet.'),
+                'backup' => __('This backup cannot be deleted now, because it is already being deleted or one of its files is being restored.'),
             ]);
         }
 
@@ -104,6 +110,7 @@ class ManageBackup
             dispatch(new DeleteJob($backup))->onQueue('ssh');
         } catch (Throwable $e) {
             Backup::query()->whereKey($backup->id)->update(['status' => null]);
+            app(BroadcastBackupUpdate::class)->broadcast($backup);
 
             throw $e;
         }
