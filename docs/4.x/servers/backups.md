@@ -126,6 +126,30 @@ Target path is the final path the file/directory will be restored to. For exampl
 If there was `index.php` inside `your-site.com`, it will be now in `/home/vito/other-site.com/index.php`.
 :::
 
+## Backup File Names
+
+Every new backup file name contains the ID of its backup, the time of the run and random characters. This keeps files apart, even when several backups of the same database or folder name share a storage provider:
+
+```
+site-a-wordpress-12-20260619100000-k3x9qa.sql.gz
+```
+
+| Part | Meaning |
+|------|---------|
+| `site-a` | Your optional prefix |
+| `wordpress` | The database name, or the last part of the backed up path. Very long names are shortened |
+| `12` | The ID of the backup in Vito |
+| `20260619100000` | The date and time of the run in UTC |
+| `k3x9qa` | Six random characters |
+
+Files are stored in a folder named after the database or the last part of the path.
+
+To tell backups apart at a glance, set **File Name Prefix** when you create or edit a backup. It can contain up to 50 letters, numbers, dashes and underscores, and is saved in lowercase.
+
+:::info
+Changing the prefix only affects new backup files. Existing files, including those created before Vito added the ID and the random characters, keep their names and can still be restored, downloaded and deleted.
+:::
+
 ## Enabling & Disabling Backups
 
 You can pause a scheduled backup without deleting it. Open the actions dropdown on a backup and choose **Disable** to stop it from running on its schedule, and **Enable** to resume it. A disabled backup is clearly marked in the backups list.

@@ -40,7 +40,7 @@ bash <(curl -Ls https://raw.githubusercontent.com/vitodeploy/vito/4.x/scripts/in
 - [Documentation](https://vitodeploy.com/docs)
 - [Install on Server](https://vitodeploy.com/docs/getting-started/installation#install-on-vps)
 - [Install via Docker](https://vitodeploy.com/docs/getting-started/installation#install-via-docker)
-- [Roadmap](https://github.com/orgs/vitodeploy/projects/5)
+- [Roadmap](https://github.com/orgs/vitodeploy/projects/8)
 - [Discord](https://discord.gg/uZeeHZZnm5)
 - [Contribution](https://vitodeploy.com/docs/prologue/contribution-guide)
 - [Security](/SECURITY.md)

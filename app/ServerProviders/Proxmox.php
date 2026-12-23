@@ -37,6 +37,8 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
 
     private const NODE_PATTERN = '/^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$/';
 
+    private const TAG_PATTERN = '[a-z0-9_][a-z0-9_.+-]*';
+
     private const TASK_TIMEOUT_SECONDS = 30;
 
     public static function id(): string
@@ -67,6 +69,8 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
             'cores' => $size,
             'memory' => $size,
             'disk' => $size,
+            'vmid' => ['nullable', 'integer', 'between:100,999999999'],
+            'tags' => ['nullable', 'string', 'max:255', 'regex:/\A'.self::TAG_PATTERN.'(?: *[,;] *'.self::TAG_PATTERN.')*\z/i'],
             'static_ip' => [
                 'nullable',
                 'string',
@@ -112,7 +116,7 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
         ];
 
         foreach (self::templateFields() as $field) {
-            $data[$field] = self::templateVmid($input[$field] ?? null);
+            $data[$field] = self::optionalVmid($input[$field] ?? null);
         }
 
         return $data;
@@ -139,7 +143,7 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
                 continue;
             }
 
-            $vmid = self::templateVmid($input[$field]);
+            $vmid = self::optionalVmid($input[$field]);
 
             if ($vmid !== ($credentials[$field] ?? null)) {
                 $credentials[$field] = $vmid;
@@ -154,6 +158,8 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
         $data = [
             'region' => $input['region'],
             'plan' => $input['plan'],
+            'requested_vmid' => self::optionalVmid($input['vmid'] ?? null),
+            'tags' => filled($input['tags'] ?? null) ? preg_replace('/ *[,;] */', ';', $input['tags']) : null,
             'static_ip' => $input['static_ip'] ?? null,
             'gateway' => $input['gateway'] ?? null,
         ];
@@ -292,7 +298,14 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
         }
 
         $node = $this->server->provider_data['region'];
-        $vmid = (int) $this->request('GET', '/cluster/nextid');
+        $cores = $this->size()['cores'];
+        $maxCores = collect($this->request('GET', '/nodes'))->firstWhere('node', $node)['maxcpu'] ?? $cores;
+
+        if ($cores > $maxCores) {
+            throw new ServerProviderError("Proxmox node {$node} has {$maxCores} CPU cores, but this server needs {$cores}.");
+        }
+
+        $vmid = $this->server->provider_data['requested_vmid'] ?? (int) $this->request('GET', '/cluster/nextid');
 
         $clone = [
             'newid' => $vmid,
@@ -311,6 +324,7 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
 
         $task = $this->request('POST', '/nodes/'.rawurlencode($template['node']).'/qemu/'.$templateId.'/clone', $clone);
 
+        $this->server->jsonForget('provider_data', 'requested_vmid', false);
         $this->server->jsonUpdate('provider_data', 'vmid', $vmid, false);
         $this->server->jsonUpdate('provider_data', 'task', $task, false);
 
@@ -375,11 +389,7 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
      */
     private function destroyVm(): void
     {
-        $config = $this->request('GET', $this->vmPath().'/config');
-
-        if (! str_contains((string) ($config['description'] ?? ''), $this->marker())) {
-            throw new ServerProviderError('Proxmox VM '.$this->server->provider_data['vmid'].' was not created for this server.');
-        }
+        $this->ensureOwnVm();
 
         if ($this->vmRunning()) {
             $this->waitForTask((string) $this->request('POST', $this->vmPath().'/status/stop'));
@@ -391,9 +401,34 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
         ]);
     }
 
+    /**
+     * @throws ServerProviderError
+     * @throws ConnectionException
+     */
+    private function ensureOwnVm(): void
+    {
+        $config = $this->request('GET', $this->vmPath().'/config');
+
+        if (! str_contains((string) ($config['description'] ?? ''), $this->marker())) {
+            throw new ServerProviderError('Proxmox VM '.$this->server->provider_data['vmid'].' was not created for this server.');
+        }
+    }
+
     private function marker(): string
     {
         return 'Managed by Vito (server #'.$this->server->id.')';
+    }
+
+    /**
+     * @return array{cores: int, memory: int, disk: int}
+     */
+    private function size(): array
+    {
+        $data = $this->server->provider_data;
+
+        return $data['plan'] === 'custom'
+            ? ['cores' => $data['cores'], 'memory' => $data['memory'], 'disk' => $data['disk']]
+            : self::PLANS[$data['plan']];
     }
 
     /**
@@ -403,12 +438,12 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
     private function provision(): void
     {
         $data = $this->server->provider_data;
-        $plan = $data['plan'] === 'custom' ? $data : self::PLANS[$data['plan']];
+        $size = $this->size();
         $staticIp = $data['static_ip'] ?? null;
 
         $config = [
-            'cores' => $plan['cores'],
-            'memory' => $plan['memory'] * 1024,
+            'cores' => $size['cores'],
+            'memory' => $size['memory'] * 1024,
             'ciuser' => 'root',
             'sshkeys' => rawurlencode(trim($this->server->sshKey()['public_key'])),
             'ipconfig0' => $staticIp ? 'ip='.$staticIp.',gw='.$data['gateway'] : 'ip=dhcp',
@@ -419,8 +454,13 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
             $config['agent'] = 1;
         }
 
+        if (isset($data['tags'])) {
+            $config['tags'] = $data['tags'];
+        }
+
+        $this->ensureOwnVm();
         $this->request('PUT', $this->vmPath().'/config', $config);
-        $this->resizeBootDisk($plan['disk']);
+        $this->resizeBootDisk($size['disk']);
 
         if (! $this->vmRunning()) {
             $this->waitForTask((string) $this->request('POST', $this->vmPath().'/status/start'));
@@ -609,7 +649,7 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
         return 'https://'.($parts['host'] ?? '').(isset($parts['port']) ? ':'.$parts['port'] : '');
     }
 
-    private static function templateVmid(mixed $value): ?int
+    private static function optionalVmid(mixed $value): ?int
     {
         return empty($value) ? null : (int) $value;
     }

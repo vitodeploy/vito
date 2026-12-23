@@ -46,7 +46,19 @@ feature. A good proposal explains:
 - How you would expect the feature to work.
 - Any workarounds or alternatives you have considered.
 
-You can follow what is planned on the [Roadmap](https://github.com/orgs/vitodeploy/projects/5).
+## What Happens to Your Issue
+
+The milestone is the decision. An issue is planned once it has a [milestone](https://github.com/vitodeploy/vito/milestones),
+which names the release it's meant for. Until then it hasn't been decided on yet, and nothing is worked on without one.
+
+An issue without a milestone can wait on something first:
+
+| Label              | Waits on                                                                      |
+|--------------------|-------------------------------------------------------------------------------|
+| `needs info`       | You, for more details. Reply on the issue and the label comes off on its own  |
+| `needs discussion` | A product or design decision by the maintainers                               |
+
+You can follow everything on the [Roadmap](https://github.com/orgs/vitodeploy/projects/8).
 
 ## Getting Help
 
