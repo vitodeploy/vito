@@ -80,7 +80,7 @@ class RestoreDatabaseJob implements ShouldQueue
         Notifier::send($server, new RestoreFailed($server, $this->backupFile));
 
         try {
-            $server->os()->deleteFile($this->backupFile->tempPath($server));
+            $server->os()->deleteFile($this->backupFile->restoreTempPath($server));
         } catch (Throwable $cleanupError) {
             ServerLog::log($server, 'cleanup-failed-restore', $cleanupError->getMessage());
         }

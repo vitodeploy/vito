@@ -68,11 +68,11 @@ class RestoreBackup
      */
     private function claim(BackupFile $backupFile): array
     {
-        [$status, $claimed] = DB::transaction(function () use ($backupFile): array {
+        $previous = DB::transaction(function () use ($backupFile): ?array {
             Backup::query()->whereKey($backupFile->backup_id)->lockForUpdate()->first();
             $status = $backupFile->fresh()?->status;
 
-            return [$status, BackupFile::query()
+            $claimed = BackupFile::query()
                 ->whereKey($backupFile->id)
                 ->where('status', $status)
                 ->whereIn('status', [
@@ -82,10 +82,22 @@ class RestoreBackup
                     BackupFileStatus::DELETE_FAILED,
                 ])
                 ->whereNotIn('backup_id', Backup::query()->select('id')->beingDeleted())
-                ->update(['status' => BackupFileStatus::RESTORING])];
+                ->update(['status' => BackupFileStatus::RESTORING]);
+
+            if ($claimed === 0) {
+                return null;
+            }
+
+            $backupFile->refresh();
+
+            return [
+                'status' => $status,
+                'message' => $backupFile->message,
+                'restored_to' => $backupFile->restored_to,
+            ];
         });
 
-        if ($claimed === 0) {
+        if ($previous === null) {
             $field = $backupFile->backup->type === BackupType::DATABASE ? 'database' : 'path';
 
             throw ValidationException::withMessages([
@@ -93,9 +105,7 @@ class RestoreBackup
             ]);
         }
 
-        $backupFile->refresh();
-
-        return ['status' => $status, 'message' => $backupFile->message, 'restored_to' => $backupFile->restored_to];
+        return $previous;
     }
 
     private function restoreDatabase(BackupFile $backupFile, array $input): void

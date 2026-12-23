@@ -51,7 +51,7 @@ class RestoreFileJob implements ShouldQueue
                 return;
             }
 
-            $tempBackupPath = $this->backupFile->tempPath();
+            $tempBackupPath = $this->backupFile->restoreTempPath($server);
 
             $this->backupFile->backup->storage->provider()->ssh($server)->download(
                 $this->backupFile->path(),
@@ -88,7 +88,7 @@ class RestoreFileJob implements ShouldQueue
         Notifier::send($server, new RestoreFailed($server, $this->backupFile));
 
         try {
-            $server->os()->deleteFile($this->backupFile->tempPath());
+            $server->os()->deleteFile($this->backupFile->restoreTempPath($server));
         } catch (Throwable $cleanupError) {
             ServerLog::log($server, 'cleanup-failed-restore', $cleanupError->getMessage());
         }

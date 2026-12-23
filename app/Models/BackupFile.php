@@ -174,6 +174,14 @@ class BackupFile extends AbstractModel
         return '/home/'.($server ?? $this->backup->server)->getSshUser().'/'.$this->name.$extension;
     }
 
+    /**
+     * Apart from tempPath(), which the run may still delete after storing the backup.
+     */
+    public function restoreTempPath(Server $server): string
+    {
+        return '/home/'.$server->getSshUser().'/restore-'.$this->id.$this->getBackupExtension();
+    }
+
     public function path(): string
     {
         $storage = $this->backup->storage;

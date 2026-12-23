@@ -85,12 +85,15 @@ class Dropbox extends AbstractStorage
     }
 
     /**
-     * Finds the reply of Dropbox, also when the shell of the server prints more.
+     * Finds the reply of Dropbox between its two markers, because the shell of
+     * the server may print more.
      *
      * @return array<string, mixed>
      */
     private function decode(string $output): array
     {
-        return json_decode(Str::match('/\{.*\}/s', Str::after($output, 'dropbox-reply:')), true) ?? [];
+        $reply = Str::beforeLast(Str::after($output, 'dropbox-reply:'), 'dropbox-reply-end');
+
+        return json_decode(Str::match('/\{.*\}/s', $reply), true) ?? [];
     }
 }

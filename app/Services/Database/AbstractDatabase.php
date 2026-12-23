@@ -285,7 +285,7 @@ abstract class AbstractDatabase extends AbstractService implements Database
      */
     public function restoreBackup(BackupFile $backupFile, string $database): void
     {
-        $tempPath = $backupFile->tempPath($this->service->server);
+        $tempPath = $backupFile->restoreTempPath($this->service->server);
 
         $backupFile->backup->storage->provider()->ssh($this->service->server)->download(
             $backupFile->path(),

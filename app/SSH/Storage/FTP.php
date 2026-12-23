@@ -43,7 +43,7 @@ class FTP extends AbstractStorage
                 'delete-from-ftp'
             );
         } catch (SSHError $e) {
-            throw $this->deletionError($e, view('ssh.storage.ftp.check-file', $this->data($src, [])));
+            throw $this->deletionError($e, view('ssh.storage.ftp.check-file', $this->data($src, ['name' => basename($src)])));
         }
     }
 

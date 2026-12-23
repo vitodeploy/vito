@@ -5,3 +5,4 @@ curl -sb --location --request POST 'https://content.dropboxapi.com/2/files/uploa
 --header 'Content-Type: text/plain; charset=dropbox-cors-hack' \
 --header 'Authorization: Bearer {{ $token }}' \
 --data-binary {!! escapeshellarg('@'.$src) !!}
+echo 'dropbox-reply-end'

@@ -1582,6 +1582,7 @@ test('an ftp folder that cannot be opened never makes a file count as missing', 
 
     expect($this->backupFile->refresh()->status)->toBe(BackupFileStatus::FAILED);
     SSH::assertExecutedContains('--ftp-method singlecwd -I');
+    SSH::assertExecutedContains('*'.escapeshellarg(basename($this->backupFile->path())).'*)');
 });
 
 test('two restores of one file that were queued before an upgrade both run', function () {
@@ -1599,6 +1600,33 @@ test('two restores of one file that were queued before an upgrade both run', fun
 
     SSH::assertExecutedContains('/home/vito/one');
     SSH::assertExecutedContains('/home/vito/two');
+});
+
+test('a restore never shares its temporary file with the run that stored the backup', function () {
+    SSH::fake();
+    vitoPestFeatureBackupTestKeep(5);
+
+    app(RestoreBackup::class)->restore($this->backupFile, ['path' => '/home/vito/restored', 'owner' => 'vito:vito', 'permissions' => '755']);
+
+    expect($this->backupFile->refresh()->status)->toBe(BackupFileStatus::RESTORED);
+    SSH::assertExecutedContains(escapeshellarg($this->backupFile->restoreTempPath($this->server)));
+    SSH::assertNotExecutedContains($this->backupFile->tempPath());
+});
+
+test('a restore that breaks right after its claim does not keep the file', function () {
+    Bus::fake();
+    vitoPestFeatureBackupTestKeep(5);
+    $reads = 0;
+    BackupFile::retrieved(function (BackupFile $file) use (&$reads): void {
+        if (BackupFile::query()->toBase()->where('id', $file->id)->value('status') === 'restoring' && $reads++ === 0) {
+            throw new RuntimeException('The database went away');
+        }
+    });
+
+    expect(fn () => app(RestoreBackup::class)->restore($this->backupFile, ['path' => '/home/vito/restored', 'owner' => 'vito:vito', 'permissions' => '755']))
+        ->toThrow(RuntimeException::class);
+
+    expect(BackupFile::query()->toBase()->where('id', $this->backupFile->id)->value('status'))->toBe('created');
 });
 
 test('an old restore job neither fails nor runs a newer restore', function () {
@@ -1775,6 +1803,7 @@ test('a dropbox deletion succeeds only when dropbox confirms it', function (stri
     SSH::assertExecutedContains("echo 'dropbox-reply:'");
     expect($this->backupFile->fresh()?->status)->toBe($deleted ? null : BackupFileStatus::DELETE_FAILED);
 })->with([
+    'deleted, with text after the reply' => ["dropbox-reply:\n{\"metadata\": {}}\ndropbox-reply-end\nbye {user}", true],
     'deleted' => ["notice {\"env\": \"production\"}\ndropbox-reply:\n{\"metadata\": {\"path_lower\": \"/dropbox-reply:/x\"}}", true],
     'already gone' => ['{"error_summary": "path_lookup/not_found/..", "error": {".tag": "path_lookup"}}', true],
     'refused' => ['{"error_summary": "path_write/no_write_permission/.", "error": {".tag": "path_write"}}', false],
