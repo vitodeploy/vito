@@ -9,6 +9,7 @@ use App\Http\Resources\BackupFileResource;
 use App\Jobs\Backup\DeleteFileJob;
 use App\Models\BackupFile;
 use App\Models\Server;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
@@ -28,6 +29,7 @@ class ManageBackupFile
                 BackupFileStatus::DELETING,
                 BackupFileStatus::DELETE_FAILED,
             ])
+            ->with('backup')
             ->orderByDesc('id')
             ->get();
 
@@ -47,13 +49,15 @@ class ManageBackupFile
      */
     public function deleteNow(BackupFile $file): void
     {
-        if ($file->isBeingRestored()) {
+        $failedRun = $file->status === BackupFileStatus::FAILED;
+
+        if (! $this->claim($file)) {
             throw ValidationException::withMessages([
-                'backup' => __('This backup file is being restored and cannot be deleted.'),
+                'backup' => __('This backup file is being restored or deleted, so it cannot be deleted now.'),
             ]);
         }
 
-        $file->deleteFile($file->status === BackupFileStatus::FAILED);
+        $file->deleteFile($failedRun);
     }
 
     public function delete(BackupFile $file): void
@@ -72,19 +76,9 @@ class ManageBackupFile
 
         $failedRun = $file->status === BackupFileStatus::FAILED;
 
-        $claimed = BackupFile::query()
-            ->whereKey($file->id)
-            ->whereNotIn('status', [BackupFileStatus::DELETING, BackupFileStatus::RESTORING])
-            ->update([
-                'status' => BackupFileStatus::DELETING,
-                'message' => null,
-            ]);
-
-        if ($claimed === 0) {
+        if (! $this->claim($file)) {
             return;
         }
-
-        $file->refresh();
 
         SocketEvent::dispatch(new SocketEventDTO(
             projectId: $server->project_id,
@@ -93,5 +87,31 @@ class ManageBackupFile
         ));
 
         dispatch(new DeleteFileJob($file, $failedRun))->onQueue('ssh');
+    }
+
+    /**
+     * Claims the file in one query, so it is deleted once and never while it
+     * is being restored.
+     */
+    private function claim(BackupFile $file): bool
+    {
+        $claimed = BackupFile::query()
+            ->whereKey($file->id)
+            ->where('status', '!=', BackupFileStatus::DELETING)
+            ->whereNot(fn (Builder $query) => $query
+                ->where('status', BackupFileStatus::RESTORING)
+                ->where('updated_at', '>=', BackupFile::staleBefore()))
+            ->update([
+                'status' => BackupFileStatus::DELETING,
+                'message' => null,
+            ]);
+
+        if ($claimed === 0) {
+            return false;
+        }
+
+        $file->refresh();
+
+        return true;
     }
 }

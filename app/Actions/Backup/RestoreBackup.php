@@ -21,6 +21,8 @@ class RestoreBackup
 {
     /**
      * @param  array<string, mixed>  $input
+     *
+     * @throws ValidationException
      */
     public function restore(BackupFile $backupFile, array $input): void
     {
@@ -52,11 +54,11 @@ class RestoreBackup
     {
         $claimed = BackupFile::query()
             ->whereKey($backupFile->id)
-            ->whereNotIn('status', [
-                BackupFileStatus::CREATING,
-                BackupFileStatus::FAILED,
-                BackupFileStatus::DELETING,
-                BackupFileStatus::RESTORING,
+            ->whereIn('status', [
+                BackupFileStatus::CREATED,
+                BackupFileStatus::RESTORED,
+                BackupFileStatus::RESTORE_FAILED,
+                BackupFileStatus::DELETE_FAILED,
             ])
             ->update(['status' => BackupFileStatus::RESTORING]);
 
