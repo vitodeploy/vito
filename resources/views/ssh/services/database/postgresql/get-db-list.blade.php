@@ -12,7 +12,8 @@ if ! sudo -u postgres psql -c "SELECT
             END
         ELSE d.datcollate
     END AS collation
-    FROM pg_database d;";
+    FROM pg_database d
+    WHERE d.datname !~ '[[:cntrl:]|]';";
 then
     echo 'VITO_SSH_ERROR' && exit 1
 fi

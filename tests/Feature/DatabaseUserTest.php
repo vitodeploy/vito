@@ -857,8 +857,8 @@ test('mysql link quotes a database name with a hyphen', function () {
         'databaseUser' => $databaseUser,
     ]), ['databases' => ['my-database']])->assertSessionDoesntHaveErrors();
 
-    SSH::assertExecutedContains('REVOKE ALL PRIVILEGES ON \`my-database\`.*');
-    SSH::assertExecutedContains('GRANT ALL PRIVILEGES ON \`my-database\`.*');
+    SSH::assertExecutedContains('REVOKE ALL PRIVILEGES ON `my-database`.*');
+    SSH::assertExecutedContains('GRANT ALL PRIVILEGES ON `my-database`.*');
 });
 
 function vitoPestFeatureDatabaseUserTestUsePostgresql(): void

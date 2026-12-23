@@ -7,7 +7,7 @@ BEGIN
 END $$;
 SELECT format(
     'CREATE DATABASE %I WITH ENCODING %L TEMPLATE template0 %s',
-    '{{ $name }}',
+    convert_from(decode('{{ base64_encode($name) }}', 'base64'), 'UTF8'),
     '{{ $charset }}',
     coalesce((
         SELECT CASE
@@ -35,7 +35,7 @@ SELECT format(
     ), '')
 )
 @if ($managed ?? false)
-WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = '{{ $name }}')
+WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = convert_from(decode('{{ base64_encode($name) }}', 'base64'), 'UTF8'))
 @endif
 \gexec
 EOSQL
@@ -43,4 +43,4 @@ then
     echo 'VITO_SSH_ERROR' && exit 1
 fi
 
-echo "Database {{ $name }} created"
+echo "Database created"
