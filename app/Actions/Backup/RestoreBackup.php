@@ -45,6 +45,7 @@ class RestoreBackup
             }
         } catch (Throwable $e) {
             BackupFile::query()->whereKey($backupFile->id)->update(['status' => $previousStatus]);
+            $this->broadcastFileUpdate($backupFile->refresh());
 
             throw $e;
         }
@@ -62,6 +63,7 @@ class RestoreBackup
     {
         $claimed = BackupFile::query()
             ->whereKey($backupFile->id)
+            ->where('status', $backupFile->status)
             ->whereIn('status', [
                 BackupFileStatus::CREATED,
                 BackupFileStatus::RESTORED,

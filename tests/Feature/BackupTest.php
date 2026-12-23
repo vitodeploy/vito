@@ -9,6 +9,7 @@ use App\Enums\BackupStatus;
 use App\Enums\BackupType;
 use App\Enums\DatabaseStatus;
 use App\Enums\ServerStatus;
+use App\Events\SocketEvent;
 use App\Facades\SSH;
 use App\Jobs\Backup\DeleteFileJob;
 use App\Jobs\Backup\DeleteJob;
@@ -30,6 +31,7 @@ use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Testing\TestResponse;
@@ -1344,6 +1346,8 @@ test('a failed run leaves nothing in storage', function (string $failingCommand)
 })->with(['upload' => 'mkdir -p', 'temporary file' => "rm -rf '/home/vito/x"]);
 
 test('a restore that cannot be queued gives the file back', function () {
+    Http::fake();
+    Event::fake([SocketEvent::class]);
     $this->mock(Dispatcher::class)->shouldReceive('dispatch')->andThrow(new RuntimeException('The queue is down'));
 
     expect(fn () => app(RestoreBackup::class)->restore($this->backupFile, [
@@ -1351,7 +1355,23 @@ test('a restore that cannot be queued gives the file back', function () {
         'owner' => 'vito:vito',
         'permissions' => '755',
     ]))->toThrow(RuntimeException::class, 'The queue is down')
-        ->and($this->backupFile->refresh()->status)->toBe(BackupFileStatus::CREATED);
+        ->and(BackupFile::query()->find($this->backupFile->id)->status)->toBe(BackupFileStatus::CREATED)
+        ->and(Event::dispatched(SocketEvent::class)->last()[0]->data->data['status'])->toBe('created');
+});
+
+test('a restore is refused when the file changed since it was loaded', function () {
+    Bus::fake();
+    $this->backupFile->update(['status' => BackupFileStatus::RESTORING]);
+    $stale = $this->backupFile->fresh();
+    $this->backupFile->update(['status' => BackupFileStatus::RESTORED]);
+
+    expect(fn () => app(RestoreBackup::class)->restore($stale, [
+        'path' => '/home/vito/restored',
+        'owner' => 'vito:vito',
+        'permissions' => '755',
+    ]))->toThrow(ValidationException::class)
+        ->and($this->backupFile->refresh()->status)->toBe(BackupFileStatus::RESTORED);
+    Bus::assertNotDispatched(RestoreFileJob::class);
 });
 
 test('a stored backup is neither failed nor uploaded again when its job ends badly', function (BackupFileStatus $status) {
