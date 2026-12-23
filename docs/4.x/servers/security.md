@@ -126,16 +126,16 @@ The **Repositories** page, under **Security**, lists every apt source on the ser
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-security-repositories.dark.webp" />
-  <img src="../images/servers/server-security-repositories.light.webp" alt="Apt repositories with their owner, status and installed package counts" width="1024" height="1048" loading="lazy" />
+  <img src="../images/servers/server-security-repositories.light.webp" alt="Apt repositories with their owner, status and installed package counts" width="1024" height="875" loading="lazy" />
 </picture>
 
 Each row shows the repository's address, suites and components, the file it lives in, and:
 
 - **Owner**: **System** for the distribution's own repositories, **Vito service** for repositories Vito installs for a service (PHP, MySQL, PostgreSQL, Node.js, Caddy and so on), **Added in Vito** for repositories you added on this page, and **Other** for anything else.
-- **Status**: **OK**, **Failing** with apt's error, **Disabled**, or a signing key problem: **Key expires in N days** (within 30 days), **Key expired**, **Key missing** or **Key invalid**.
+- **Status**: **OK**, **Failing** (apt's error shows under the row), **Disabled**, or a signing key problem: **Key expires in N days** (within 30 days), **Key expired**, **Key missing** or **Key invalid**.
 - **Packages**: how many installed packages come from, or are updated by, the repository.
 
-Problems are also collected in a **Needs attention** panel at the top of the page, each with the action that fixes it. The Updates page shows a banner when a repository failed during the last check or when a signing key is expiring.
+Problems are also collected in a warning at the top of the page, each with the action that fixes it. When there is more than one, the warning shows a count and expands to list them. The Updates page shows a banner when a repository failed during the last check or when a signing key is expiring.
 
 Use the **⋮** menu at the end of a row to **Disable**, **Enable** or **Remove** a repository. Removing a repository you added in Vito also removes its signing key. Vito warns you before you change a system repository or one a Vito service depends on, as that can stop security updates or break installs. If the file has changed on the server since the list was loaded, Vito refuses the change and refreshes the list.
 

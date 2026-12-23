@@ -1,5 +1,5 @@
 import { Head, router, usePage } from '@inertiajs/react';
-import { MouseEvent, useCallback, useState } from 'react';
+import { Fragment, MouseEvent, useCallback, useState } from 'react';
 import moment from 'moment';
 import { Server } from '@/types/server';
 import { AptRepositoriesState, AptRepository, AptSourceMigration } from '@/types/security';
@@ -14,10 +14,12 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Pagination, PaginationContent, PaginationItem, PaginationLink, PaginationNext, PaginationPrevious } from '@/components/ui/pagination';
+import { WarningsBlock } from '@/components/banners';
 import { useDialog } from '@/hooks/use-dialog';
+import { cn } from '@/lib/utils';
 import { useSocketListener } from '@/hooks/use-socket-events';
 import { toast } from 'sonner';
-import { LoaderCircleIcon, MoreVerticalIcon, PlusIcon, RefreshCwIcon, TriangleAlertIcon } from 'lucide-react';
+import { CircleAlertIcon, LoaderCircleIcon, MoreVerticalIcon, PlusIcon, RefreshCwIcon, TriangleAlertIcon } from 'lucide-react';
 
 function distroName(server: Server): string {
   return server.os.startsWith('debian') ? 'Debian' : 'Ubuntu';
@@ -68,6 +70,12 @@ function compactSuites(suites: string[]): string {
 }
 
 type Problem = { kind: 'failing' | 'key' | 'outdated'; text: string };
+
+const PROBLEM_TITLES: Record<Problem['kind'], string> = {
+  failing: 'failing',
+  key: 'signing key problem',
+  outdated: 'outdated source',
+};
 
 const KEY_PROBLEMS: AptRepository['key']['status'][] = ['expired', 'missing', 'expiring'];
 
@@ -122,12 +130,7 @@ function StatusBadge({ repository, checked }: { repository: AptRepository; check
   }
 
   if (enabled && checked && errors.length > 0) {
-    return (
-      <>
-        <Badge variant="danger">{key_error === 'invalid' ? 'Key invalid' : 'Failing'}</Badge>
-        <span className="text-destructive line-clamp-2 text-xs break-all">{errors[0]}</span>
-      </>
-    );
+    return <Badge variant="danger">{key_error === 'invalid' ? 'Key invalid' : 'Failing'}</Badge>;
   }
 
   if (enabled && (key.status === 'expired' || key.status === 'missing')) {
@@ -149,19 +152,13 @@ function StatusBadge({ repository, checked }: { repository: AptRepository; check
   return <span className="text-muted-foreground">{checked ? 'OK' : 'Not checked'}</span>;
 }
 
-function StatusCell({
-  repository,
-  checked,
-  busy,
-  editable,
-  onRefreshKey,
-}: {
-  repository: AptRepository;
-  checked: boolean;
-  busy: boolean;
-  editable: boolean;
-  onRefreshKey: () => void;
-}) {
+function rowError(repository: AptRepository, checked: boolean): string | null {
+  const { key_error, errors, enabled } = repository;
+
+  return enabled && checked && errors.length > 0 && key_error !== 'expired' && key_error !== 'missing' ? errors[0] : null;
+}
+
+function StatusCell({ repository, checked }: { repository: AptRepository; checked: boolean }) {
   const title = [
     ...(repository.enabled ? repository.errors : []),
     ...(repository.key.expires_at ? [`Key expires ${moment(repository.key.expires_at).format('YYYY-MM-DD')}`] : []),
@@ -171,11 +168,6 @@ function StatusCell({
   return (
     <div className="flex flex-col items-start gap-1" title={title || undefined}>
       <StatusBadge repository={repository} checked={checked} />
-      {editable && repository.enabled && repository.refreshable && KEY_PROBLEMS.includes(repository.key.status) && (
-        <Button size="sm" variant="outline" onClick={onRefreshKey} disabled={busy}>
-          Refresh key
-        </Button>
-      )}
     </div>
   );
 }
@@ -515,34 +507,27 @@ export default function Repositories() {
               </div>
             </div>
           )}
-          {attention.length > 0 && (
-            <div className="border-warning/40 bg-warning/5 flex items-start gap-4 rounded-lg border px-4 py-3">
-              <TriangleAlertIcon className="text-warning mt-0.5 h-4 w-4 shrink-0" />
-              <div className="flex min-w-0 flex-1 flex-col gap-2 text-sm">
-                <p className="font-medium">Needs attention</p>
-                {attention.map(({ repository, problem }) => (
-                  <div key={`${rowKey(repository)}:${problem.kind}`} className="flex items-center justify-between gap-4">
-                    <p className="text-muted-foreground min-w-0 text-xs break-all">
-                      <span className="text-foreground font-medium">{repositoryTitle(repository, server) ?? repository.uris[0]}</span>: {problem.text}
-                    </p>
-                    {!editable ? null : problem.kind === 'key' && repository.refreshable ? (
-                      <Button size="sm" variant="outline" onClick={() => refreshKey(repository)} disabled={busy}>
-                        Refresh key
-                      </Button>
-                    ) : problem.kind === 'outdated' ? (
-                      <Button size="sm" variant="outline" onClick={() => updateSource(repository)} disabled={busy}>
-                        Update source
-                      </Button>
-                    ) : (
-                      <Button size="sm" variant="outline" onClick={() => showActions(repository)} disabled={busy}>
-                        Show actions
-                      </Button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          <WarningsBlock
+            items={attention.map(({ repository, problem }) => ({
+              key: `${rowKey(repository)}:${problem.kind}`,
+              title: `${repositoryTitle(repository, server) ?? repository.uris[0]}: ${PROBLEM_TITLES[problem.kind]}`,
+              description: <span className="break-all">{problem.text}</span>,
+              action: !editable ? undefined : problem.kind === 'key' && repository.refreshable ? (
+                <Button size="sm" variant="outline" onClick={() => refreshKey(repository)} disabled={busy}>
+                  Refresh key
+                </Button>
+              ) : problem.kind === 'outdated' ? (
+                <Button size="sm" variant="outline" onClick={() => updateSource(repository)} disabled={busy}>
+                  Update source
+                </Button>
+              ) : (
+                <Button size="sm" variant="outline" onClick={() => showActions(repository)} disabled={busy}>
+                  Show actions
+                </Button>
+              ),
+            }))}
+            summaryLabel={(count) => `${count} repository problems need attention`}
+          />
           {migration && (
             <MigrationCard
               migration={migration}
@@ -581,109 +566,111 @@ export default function Repositories() {
                   ) : (
                     repositories.map((repository) => {
                       const title = repositoryTitle(repository, server);
+                      const error = rowError(repository, checked);
+                      const nameBadges = (
+                        <>
+                          {repository.outdated.length > 0 && (
+                            <Badge variant="warning" title={repository.outdated.join(' ')}>
+                              Outdated
+                            </Badge>
+                          )}
+                          {repository.types.includes('deb-src') && (
+                            <Badge variant="outline" title={repository.types.join(', ')}>
+                              source
+                            </Badge>
+                          )}
+                        </>
+                      );
 
                       return (
-                        <TableRow
-                          key={rowKey(repository)}
-                          id={`repository-${rowKey(repository)}`}
-                          className={repository.enabled ? undefined : 'opacity-60'}
-                        >
-                          <TableCell className="py-2 whitespace-normal">
-                            <div className="flex flex-col gap-1">
-                              {title !== null ? (
-                                <>
-                                  <span className="flex items-center gap-2 font-medium">
-                                    {title}
-                                    {repository.types.includes('deb-src') && (
-                                      <Badge variant="outline" title={repository.types.join(', ')}>
-                                        source
-                                      </Badge>
-                                    )}
-                                  </span>
-                                  {repository.uris.map((uri) => (
-                                    <span key={uri} className="text-muted-foreground text-xs break-all">
-                                      {uri}
+                        <Fragment key={rowKey(repository)}>
+                          <TableRow
+                            id={`repository-${rowKey(repository)}`}
+                            className={cn(!repository.enabled && 'opacity-60', error && 'border-b-0')}
+                          >
+                            <TableCell className="py-2 whitespace-normal">
+                              <div className="flex flex-col gap-1">
+                                {title !== null ? (
+                                  <>
+                                    <span className="flex items-center gap-2 font-medium">
+                                      {title}
+                                      {nameBadges}
                                     </span>
-                                  ))}
-                                </>
-                              ) : (
-                                repository.uris.map((uri, index) => (
-                                  <span key={uri} className="flex items-center gap-2 font-medium break-all">
-                                    {uri}
-                                    {index === 0 && repository.types.includes('deb-src') && (
-                                      <Badge variant="outline" title={repository.types.join(', ')}>
-                                        source
-                                      </Badge>
-                                    )}
-                                  </span>
-                                ))
-                              )}
-                              <span className="text-muted-foreground text-xs">
-                                {[compactSuites(repository.suites), repository.components.join(' '), repository.architectures.join(', ')]
-                                  .filter(Boolean)
-                                  .join(' · ')}
-                              </span>
-                            </div>
-                          </TableCell>
-                          <TableCell className="py-2" title={repository.file}>
-                            {repository.file.split('/').pop()}
-                          </TableCell>
-                          <TableCell className="py-2">
-                            <div className="flex flex-wrap items-center gap-1">
+                                    {repository.uris.map((uri) => (
+                                      <span key={uri} className="text-muted-foreground text-xs break-all">
+                                        {uri}
+                                      </span>
+                                    ))}
+                                  </>
+                                ) : (
+                                  repository.uris.map((uri, index) => (
+                                    <span key={uri} className="flex items-center gap-2 font-medium break-all">
+                                      {uri}
+                                      {index === 0 && nameBadges}
+                                    </span>
+                                  ))
+                                )}
+                                <span className="text-muted-foreground text-xs">
+                                  {[compactSuites(repository.suites), repository.components.join(' '), repository.architectures.join(', ')]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </span>
+                              </div>
+                            </TableCell>
+                            <TableCell className="py-2" title={repository.file}>
+                              {repository.file.split('/').pop()}
+                            </TableCell>
+                            <TableCell className="py-2">
                               <OwnerBadge repository={repository} />
-                              {repository.outdated.length > 0 && (
-                                <>
-                                  <Badge variant="warning" title={repository.outdated.join(' ')}>
-                                    Outdated
-                                  </Badge>
-                                  {editable && (
-                                    <Button size="sm" variant="outline" onClick={() => updateSource(repository)} disabled={busy}>
-                                      Update source
+                            </TableCell>
+                            <TableCell className="py-2 whitespace-normal">
+                              <StatusCell repository={repository} checked={checked} />
+                            </TableCell>
+                            <TableCell className="py-2 text-right tabular-nums" title="Installed packages this repository provides or updates">
+                              {repository.installed_packages ?? '—'}
+                            </TableCell>
+                            <TableCell className="py-2 text-right">
+                              {editable && (
+                                <DropdownMenu
+                                  modal={false}
+                                  open={openMenu === rowKey(repository)}
+                                  onOpenChange={(open) => setOpenMenu(open ? rowKey(repository) : null)}
+                                >
+                                  <DropdownMenuTrigger asChild>
+                                    <Button variant="ghost" className="h-8 w-8 p-0" disabled={busy}>
+                                      <span className="sr-only">Open menu</span>
+                                      <MoreVerticalIcon />
                                     </Button>
-                                  )}
-                                </>
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent align="end">
+                                    {repository.outdated.length > 0 && (
+                                      <DropdownMenuItem onSelect={() => updateSource(repository)}>Update source</DropdownMenuItem>
+                                    )}
+                                    {repository.refreshable && (
+                                      <DropdownMenuItem onSelect={() => refreshKey(repository)}>Refresh key</DropdownMenuItem>
+                                    )}
+                                    <DropdownMenuItem onSelect={() => toggle(repository)}>
+                                      {repository.enabled ? 'Disable' : 'Enable'}
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem variant="destructive" onSelect={() => remove(repository)}>
+                                      Remove
+                                    </DropdownMenuItem>
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
                               )}
-                            </div>
-                          </TableCell>
-                          <TableCell className="py-2 whitespace-normal">
-                            <StatusCell
-                              repository={repository}
-                              checked={checked}
-                              busy={busy}
-                              editable={editable}
-                              onRefreshKey={() => refreshKey(repository)}
-                            />
-                          </TableCell>
-                          <TableCell className="py-2 text-right tabular-nums" title="Installed packages this repository provides or updates">
-                            {repository.installed_packages ?? '—'}
-                          </TableCell>
-                          <TableCell className="py-2 text-right">
-                            {editable && (
-                              <DropdownMenu
-                                modal={false}
-                                open={openMenu === rowKey(repository)}
-                                onOpenChange={(open) => setOpenMenu(open ? rowKey(repository) : null)}
-                              >
-                                <DropdownMenuTrigger asChild>
-                                  <Button variant="ghost" className="h-8 w-8 p-0" disabled={busy}>
-                                    <span className="sr-only">Open menu</span>
-                                    <MoreVerticalIcon />
-                                  </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end">
-                                  {repository.outdated.length > 0 && (
-                                    <DropdownMenuItem onSelect={() => updateSource(repository)}>Update source</DropdownMenuItem>
-                                  )}
-                                  {repository.refreshable && <DropdownMenuItem onSelect={() => refreshKey(repository)}>Refresh key</DropdownMenuItem>}
-                                  <DropdownMenuItem onSelect={() => toggle(repository)}>{repository.enabled ? 'Disable' : 'Enable'}</DropdownMenuItem>
-                                  <DropdownMenuItem variant="destructive" onSelect={() => remove(repository)}>
-                                    Remove
-                                  </DropdownMenuItem>
-                                </DropdownMenuContent>
-                              </DropdownMenu>
-                            )}
-                          </TableCell>
-                        </TableRow>
+                            </TableCell>
+                          </TableRow>
+                          {error && (
+                            <TableRow className="hover:bg-transparent">
+                              <TableCell colSpan={6} className="pt-0 pb-3 whitespace-normal">
+                                <div className="border-destructive/30 bg-destructive/5 text-destructive flex items-start gap-2 rounded-md border px-3 py-2 text-xs">
+                                  <CircleAlertIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                                  <span className="break-all">{error}</span>
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </Fragment>
                       );
                     })
                   )}
