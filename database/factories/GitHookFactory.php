@@ -18,7 +18,7 @@ class GitHookFactory extends Factory
     public function definition(): array
     {
         return [
-            'secret' => $this->faker->word(),
+            'secret' => $this->faker->unique()->sha1(),
             'events' => $this->faker->words(),
             'actions' => $this->faker->words(),
             'hook_id' => $this->faker->word(),

@@ -8,7 +8,6 @@ use App\Actions\Server\GetServers;
 use App\Actions\Server\RebootServer;
 use App\Actions\Server\TransferServer;
 use App\Actions\Server\Update;
-use App\Actions\Server\UpdateKernel;
 use App\Exceptions\SSHError;
 use App\Http\Resources\ServerLogResource;
 use App\Http\Resources\ServerProviderResource;
@@ -125,33 +124,28 @@ class ServerController extends Controller
 
         $server->refresh();
 
-        $message = "Available updates: {$server->updates}";
+        $counts = $server->updateCounts();
+        $message = "Updates ready to install: {$counts['installable']}";
 
-        if ($server->kernel_updates > 0) {
-            $message .= " (plus {$server->kernel_updates} kernel)";
+        if ($counts['awaiting_approval'] > 0) {
+            $message .= ", held-back upgrades awaiting approval: {$counts['awaiting_approval']}";
+        }
+
+        if ($counts['kernel'] > 0) {
+            $message .= ", kernel updates: {$counts['kernel']}";
         }
 
         return back()->with('info', $message);
     }
 
     #[Post('/{server}/update', name: 'servers.update')]
-    public function update(Server $server): RedirectResponse
+    public function update(Request $request, Server $server): RedirectResponse
     {
         $this->authorize('update', $server);
 
-        app(Update::class)->update($server);
+        app(Update::class)->update($server, input: $request->all());
 
         return back()->with('info', 'Server is being updated. This may take a while.');
-    }
-
-    #[Post('/{server}/update-kernel', name: 'servers.update-kernel')]
-    public function updateKernel(Server $server): RedirectResponse
-    {
-        $this->authorize('update', $server);
-
-        app(UpdateKernel::class)->updateKernel($server);
-
-        return back()->with('info', 'Kernel is being updated and the server will restart.');
     }
 
     #[Post('/{server}/transfer', name: 'servers.transfer')]

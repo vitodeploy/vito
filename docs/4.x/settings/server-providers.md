@@ -223,7 +223,8 @@ To add or change templates later, choose **Edit** on the connection. When a temp
 When you [create a server](../servers/create.md) on a Proxmox connection:
 
 - **Region** is the Proxmox node.
-- **Plan** is one of these sizes:
+- For **Plan**, choose **Custom** to set CPU cores, memory (GiB) and boot disk size (GiB) independently. Enter positive whole numbers, for example 4 cores, 32 GiB of memory and an 80 GiB disk. Vito grows the boot disk if needed and keeps a larger template disk at its original size.
+- You can also choose a preset.
 
 | Plan | vCPU | Memory | Disk |
 | --- | --- | --- | --- |

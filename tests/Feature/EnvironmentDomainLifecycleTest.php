@@ -105,7 +105,7 @@ test('component vhosts render each runtime mode without site or framework coupli
     $this->domain->forceFill(['status' => HostedDomainStatus::ACTIVE])->save();
     $vhost = app(SyncComponentVhost::class)->generate($this->component->fresh());
 
-    expect($vhost)->toContain('app.example.com')->toContain('/.well-known/vito/'.app(SyncComponentVhost::class)->verificationKey($this->environment));
+    expect($vhost)->toContain('app.example.com')->toContain('/.well-known/vito/'.app(SyncComponentVhost::class)->verificationKey($this->environment))->toContain('/.well-known/acme-challenge/vito/'.app(SyncComponentVhost::class)->verificationKey($this->environment));
     if ($runtime === 'node') {
         expect($vhost)->toContain('127.0.0.1:10000')->not->toContain('fastcgi');
     } elseif ($runtime === 'php') {
@@ -131,7 +131,8 @@ test('caddy component routes deny hidden files without changing site verificatio
     foreach (['/.env', '/.git/config', '/nested/.env'] as $path) {
         expect(preg_match('~'.$match[1].'~', $path))->toBe(1);
     }
-    expect(strpos($vhost, 'handle_path /.well-known/vito/'))->toBeLessThan(strpos($vhost, '@hidden'));
+    expect(strpos($vhost, 'handle_path /.well-known/vito/'))->toBeLessThan(strpos($vhost, '@hidden'))
+        ->and(strpos($vhost, 'handle_path /.well-known/acme-challenge/vito/'))->toBeLessThan(strpos($vhost, '@hidden'));
     HostedDomain::factory()->primary()->create(['site_id' => $this->site->id, 'domain' => $this->site->domain]);
     expect($this->site->fresh()->webserver()->generateVhost($this->site->fresh()))->not->toContain('@hidden');
 });

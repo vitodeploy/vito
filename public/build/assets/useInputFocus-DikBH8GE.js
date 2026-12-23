@@ -1,0 +1,1 @@
+import{_ as e}from"./app-BIZT39g6.js";var t=e(e=>({isFocused:!1,setFocused:t=>e({isFocused:t})}));export{t};

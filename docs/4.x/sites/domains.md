@@ -71,8 +71,12 @@ clears.
 
 If your server sits behind a proxy or load balancer, a plain DNS-to-IP check is not always enough.
 For these cases Vito performs an HTTP/HTTPS challenge: it writes a short-lived token and serves it
-from `/.well-known/vito` on the site, then fetches that path over each address the domain resolves
-to and confirms the response matches.
+from `/.well-known/acme-challenge/vito/` on the site (falling back to `/.well-known/vito/` for older
+vhosts), then fetches that path over each address the domain resolves to and confirms the response
+matches.
+
+Domains proxied by Cloudflare verify without disabling the proxy or Always Use HTTPS, because
+Cloudflare does not redirect `/.well-known/acme-challenge/`.
 
 :::info
 The challenge is signed with your instance's `APP_KEY`, so another Vito installation cannot spoof

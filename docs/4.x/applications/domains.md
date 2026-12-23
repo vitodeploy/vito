@@ -20,6 +20,8 @@ For any other domain:
 
 A new or materially changed domain stays pending until DNS and the HTTP verification challenge identify the target server. Pending domains do not receive an application vhost or certificate. Host collisions, including wildcard overlaps, are checked against Sites and other environment domains on that server. The same host on a different server is not inherently a collision.
 
+Domains proxied by Cloudflare verify without disabling the proxy or Always Use HTTPS: the challenge is served under `/.well-known/acme-challenge/vito/`, which Cloudflare does not redirect.
+
 ## Aliases and redirects
 
 An alias serves the target component. A redirect points to a non-wildcard alias in the same environment and inherits its target component. Redirects cannot chain to another redirect. Remove dependent redirects before deleting, converting or retargeting an alias.

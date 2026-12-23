@@ -16,6 +16,12 @@ server {
         alias /var/lib/vito/verify/;
     }
 
+    location ^~ /.well-known/acme-challenge/vito/ {
+        default_type text/plain;
+        add_header Cache-Control "no-store" always;
+        alias /var/lib/vito/verify/;
+    }
+
     location / {
         expires 1h;
         add_header Cache-Control "public, max-age=3600" always;
