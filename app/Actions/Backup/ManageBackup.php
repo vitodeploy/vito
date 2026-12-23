@@ -2,12 +2,12 @@
 
 namespace App\Actions\Backup;
 
-use App\Enums\BackupFileStatus;
 use App\Enums\BackupStatus;
 use App\Enums\BackupType;
 use App\Enums\DatabaseStatus;
 use App\Jobs\Backup\DeleteJob;
 use App\Models\Backup;
+use App\Models\BackupFile;
 use App\Models\Server;
 use App\Models\StorageProvider;
 use App\Models\User;
@@ -74,7 +74,7 @@ class ManageBackup
      */
     public function delete(Backup $backup): void
     {
-        if ($backup->files()->where('status', BackupFileStatus::RESTORING)->exists()) {
+        if ($backup->files()->get()->contains(fn (BackupFile $file): bool => $file->isBeingRestored())) {
             throw ValidationException::withMessages([
                 'backup' => __('A file of this backup is being restored, so the backup cannot be deleted yet.'),
             ]);

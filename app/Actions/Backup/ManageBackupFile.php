@@ -47,7 +47,7 @@ class ManageBackupFile
      */
     public function deleteNow(BackupFile $file): void
     {
-        if ($file->status === BackupFileStatus::RESTORING) {
+        if ($file->isBeingRestored()) {
             throw ValidationException::withMessages([
                 'backup' => __('This backup file is being restored and cannot be deleted.'),
             ]);

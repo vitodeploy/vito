@@ -96,15 +96,20 @@ class RunJob implements ShouldQueue
         app(BroadcastBackupUpdate::class)->broadcast($this->backup);
         $this->broadcastFileUpdate();
         ServerLog::log($this->backup->server, 'run-backup-failed', $e->getMessage());
-        $this->cleanupTempFile();
+        $this->cleanup();
         Notifier::send($this->backup->server, new BackupFailed($this->backup));
         app(ManageBackupFile::class)->deleteExpired($this->file);
     }
 
-    private function cleanupTempFile(): void
+    /**
+     * Also deletes what a broken upload left in storage, so that a full disk
+     * doesn't stay full.
+     */
+    private function cleanup(): void
     {
         try {
             $this->backup->server->os()->deleteFile($this->file->tempPath());
+            $this->backup->storage->provider()->ssh($this->backup->server)->delete($this->file->path());
         } catch (Throwable $e) {
             ServerLog::log($this->backup->server, 'cleanup-failed-backup', $e->getMessage());
         }

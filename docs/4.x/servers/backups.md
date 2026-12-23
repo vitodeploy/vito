@@ -15,6 +15,10 @@ In order to start backing up, you need to first configure a storage provider whe
 
 See [Storage Providers](../settings/storage-providers.md) documentation for more information.
 
+:::warning
+Dropbox accepts backup files up to 150 MiB. A larger backup fails, so use another storage provider for it.
+:::
+
 ## Database Backups
 
 Navigate to the `Backups` section in the server's menu and click on the `Create Backup` button. Select `Database` as backup type and then select the database to backup and storage provider and how many backups you want vito to keep and then backup interval and start the backup.
@@ -155,7 +159,7 @@ Changing the prefix only affects new backup files. Existing files, including tho
 Vito deletes the oldest backups only after a new one is stored successfully. While a backup runs, your storage therefore holds one file more than the number you chose, so leave room for it.
 
 - **Failed or unfinished runs** don't count as backups and never cause a good backup to be deleted.
-- **Failed entries** stay in the files list until they are no longer among the latest runs. If you keep 5 backups, a failed entry is removed once there are 5 newer runs. Vito also tries to delete anything the failed run left in your storage.
+- **Failed entries** stay in the files list until they are no longer among the latest runs. If you keep 5 backups, a failed entry is removed once there are 5 newer runs. Vito also deletes anything the failed run left in your storage, if it can reach it.
 - **A backup that is being restored** is not deleted, and you can't delete it by hand until the restore ends. If it is due for deletion, it goes after a later successful backup.
 - **A lower number to keep** takes effect after the next successful backup.
 - **Files that couldn't be deleted** are marked `delete_failed`, don't count, and are not retried. Delete them yourself from the files list.

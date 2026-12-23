@@ -6,6 +6,7 @@ use App\Exceptions\SSHCommandError;
 use App\Exceptions\SSHError;
 use App\StorageProviders\Dropbox as DropboxProvider;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use RuntimeException;
 
 class Dropbox extends AbstractStorage
@@ -35,15 +36,15 @@ class Dropbox extends AbstractStorage
             'upload-to-dropbox'
         );
 
-        $data = json_decode($upload, true);
+        $data = json_decode(Str::match('/\{.*\}/s', $upload), true);
 
-        if (isset($data['error'])) {
-            Log::error('Failed to upload to Dropbox', $data);
+        if (! isset($data['id']) || (int) ($data['size'] ?? 0) === 0) {
+            Log::error('Failed to upload to Dropbox', ['output' => $upload]);
             throw new SSHCommandError('Failed to upload to Dropbox');
         }
 
         return [
-            'size' => $data['size'] ?? null,
+            'size' => $data['size'],
         ];
     }
 

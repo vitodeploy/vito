@@ -24,7 +24,7 @@ class ReconcileBackupsCommand extends Command
 
     public function handle(): void
     {
-        $threshold = now()->subSeconds(2 * (int) config('core.backup_run_timeout'));
+        $threshold = BackupFile::staleBefore();
         $files = 0;
         $backups = 0;
 

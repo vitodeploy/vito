@@ -403,7 +403,7 @@ test('restore database backup', function (string $db, string $version) {
         ]),
         '*' => Http::response([], 200),
     ]);
-    SSH::fake();
+    SSH::fake('{"id": "id:a4ayc", "size": 1024}');
 
     vitoPestFeatureBackupTestSetupDatabase($db, $version);
 
@@ -448,7 +448,7 @@ test('database backup and restore are streamed', function (string $db, string $v
         ]),
         '*' => Http::response([], 200),
     ]);
-    SSH::fake();
+    SSH::fake('{"id": "id:a4ayc", "size": 1024}');
 
     vitoPestFeatureBackupTestSetupDatabase($db, $version);
 
@@ -1331,6 +1331,17 @@ test('an expired failed entry goes even when storage cannot delete its file', fu
     Notification::assertNotSentTo($this->notificationChannel, FailedToDeleteBackupFileFromProvider::class);
 });
 
+test('a failed upload leaves nothing in storage', function () {
+    vitoPestFeatureBackupTestKeep(5);
+    SSH::fake()->execWillFail('mkdir -p');
+
+    $file = app(RunBackup::class)->run($this->backup);
+
+    expect($file->refresh()->status)->toBe(BackupFileStatus::FAILED);
+    SSH::assertExecutedContains('rm -rf '.escapeshellarg($file->path()));
+    SSH::assertNotExecutedContains('rm -rf '.escapeshellarg($this->backupFile->path()));
+});
+
 test('a stored backup is neither failed nor uploaded again when its job ends badly', function (BackupFileStatus $status) {
     SSH::fake();
     $this->backupFile->update(['status' => $status]);
@@ -1377,6 +1388,76 @@ test('neither a file being restored nor its backup can be deleted', function () 
         ->and($this->backup->refresh()->status)->toBeNull();
     Bus::assertNotDispatched(DeleteJob::class);
 });
+
+test('a restore whose job is gone no longer blocks deletion', function (string $route) {
+    vitoPestFeatureBackupTestKeep(5);
+    SSH::fake();
+    $this->actingAs($this->user);
+    $this->backupFile->update(['status' => BackupFileStatus::RESTORING]);
+    $this->travel(3600 + (int) config('core.backup_run_timeout') + 60)->seconds();
+
+    $this->delete(route($route, ['server' => $this->server, 'backup' => $this->backup, 'backupFile' => $this->backupFile]))
+        ->assertSessionDoesntHaveErrors();
+
+    $this->assertModelMissing($this->backupFile);
+})->with(['backup-files.destroy', 'backups.destroy']);
+
+test('a restore still waiting for its turn is not reconciled with a short time limit', function () {
+    config()->set('core.backup_run_timeout', 300);
+    $this->backupFile->update(['status' => BackupFileStatus::RESTORING]);
+
+    $this->travel(50)->minutes();
+    $this->artisan('backups:reconcile');
+
+    expect($this->backupFile->refresh()->status)->toBe(BackupFileStatus::RESTORING);
+
+    $this->travel(20)->minutes();
+    $this->artisan('backups:reconcile');
+
+    expect($this->backupFile->refresh()->status)->toBe(BackupFileStatus::RESTORE_FAILED);
+});
+
+test('a file being restored does not block deleting its database, a site or the server', function () {
+    SSH::fake();
+    $this->actingAs($this->user);
+    $file = vitoPestFeatureBackupTestDatabaseBackupFile(['status' => BackupFileStatus::RESTORING]);
+
+    $this->delete(route('databases.destroy', [$this->server, $file->backup->database]))->assertSessionDoesntHaveErrors();
+    $this->assertSoftDeleted($file->backup->database);
+
+    $this->delete(route('site-settings.destroy', [$this->server, $this->site]), ['domain' => $this->site->domain])
+        ->assertSessionDoesntHaveErrors();
+    $this->assertDatabaseMissing('sites', ['id' => $this->site->id]);
+
+    $this->delete(route('storage-providers.destroy', $file->backup->storage))->assertSessionHasErrors('provider');
+
+    $this->delete(route('servers.destroy', $this->server), ['name' => $this->server->name])
+        ->assertSessionDoesntHaveErrors();
+    $this->assertModelMissing($file);
+
+    $this->delete(route('storage-providers.destroy', $file->backup->storage))->assertSessionDoesntHaveErrors();
+    $this->assertDatabaseMissing('storage_providers', ['id' => $file->backup->storage_id]);
+});
+
+test('a dropbox upload counts as stored only when dropbox returns the file', function (string $reply, BackupFileStatus $status) {
+    Bus::fake([DeleteFileJob::class]);
+    Http::fake(['*oauth2/token' => Http::response(['access_token' => 'fresh-access'])]);
+    vitoPestFeatureBackupTestKeep(1);
+    $this->backup->update(['storage_id' => StorageProvider::factory()->dropbox()->create(['user_id' => $this->user->id])->id]);
+    SSH::fake($reply);
+
+    $file = app(RunBackup::class)->run($this->backup->refresh());
+
+    expect($file->refresh()->status)->toBe($status);
+    Bus::assertDispatchedTimes(DeleteFileJob::class, $status === BackupFileStatus::CREATED ? 1 : 0);
+})->with([
+    'stored' => ["a login notice\n{\"id\": \"id:a4ayc\", \"size\": 1024}", BackupFileStatus::CREATED],
+    'empty reply' => ['', BackupFileStatus::FAILED],
+    'html page' => ['<html><body>502 Bad Gateway</body></html>', BackupFileStatus::FAILED],
+    'plain text' => ['Error in call to API function "files/upload"', BackupFileStatus::FAILED],
+    'json error' => ['{"error_summary": "path/insufficient_space/", "error": {".tag": "path"}}', BackupFileStatus::FAILED],
+    'empty file' => ['{"id": "id:a4ayc", "size": 0}', BackupFileStatus::FAILED],
+]);
 
 test('a failed entry never becomes a deletion failure', function (string $route) {
     vitoPestFeatureBackupTestKeep(5);
