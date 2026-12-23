@@ -142,7 +142,7 @@ export const columns: ColumnDef<BackupFile>[] = [
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               {['created', 'restored', 'restore_failed'].includes(row.original.status) && <Download file={row.original} />}
-              <Restore backup={row.original.backup} file={row.original} />
+              {!['failed', 'restoring'].includes(row.original.status) && <Restore backup={row.original.backup} file={row.original} />}
               <Delete file={row.original} />
             </DropdownMenuContent>
           </DropdownMenu>

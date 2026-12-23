@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Actions\Backup\ManageBackupFile;
 use App\Enums\BackupFileStatus;
 use App\Enums\BackupType;
 use App\Facades\Notifier;
@@ -50,27 +49,6 @@ class BackupFile extends AbstractModel
         'restored_at' => 'datetime',
         'status' => BackupFileStatus::class,
     ];
-
-    protected static function booted(): void
-    {
-        static::created(function (BackupFile $backupFile): void {
-            $retained = fn () => $backupFile->backup->files()->whereNotIn('status', [
-                BackupFileStatus::DELETING,
-                BackupFileStatus::DELETE_FAILED,
-            ]);
-
-            /** @var ?BackupFile $newestExpired */
-            $newestExpired = $retained()->orderByDesc('id')->skip($backupFile->backup->keep_backups)->first();
-            if (! $newestExpired) {
-                return;
-            }
-
-            /** @var BackupFile $file */
-            foreach ($retained()->where('id', '<=', $newestExpired->id)->get() as $file) {
-                app(ManageBackupFile::class)->delete($file);
-            }
-        });
-    }
 
     public function isAvailable(): bool
     {
@@ -185,18 +163,25 @@ class BackupFile extends AbstractModel
         };
     }
 
-    public function deleteFile(): void
+    /**
+     * @param  bool  $failedRun  A failed run usually stored nothing, so its entry goes even when storage can't delete the file.
+     */
+    public function deleteFile(bool $failedRun = false): void
     {
         try {
             $storage = $this->backup->storage->provider()->ssh($this->backup->server);
             $storage->delete($this->path());
         } catch (Throwable $e) {
-            $this->status = BackupFileStatus::DELETE_FAILED;
-            $this->message = Str::limit($e->getMessage(), 1000);
-            $this->save();
-            Notifier::send($this->backup->server, new FailedToDeleteBackupFileFromProvider($this));
+            if (! $failedRun) {
+                $this->status = BackupFileStatus::DELETE_FAILED;
+                $this->message = Str::limit($e->getMessage(), 1000);
+                $this->save();
+                Notifier::send($this->backup->server, new FailedToDeleteBackupFileFromProvider($this));
 
-            return;
+                return;
+            }
+
+            ServerLog::log($this->backup->server, 'delete-failed-backup-file', "{$this->path()}: {$e->getMessage()}");
         }
 
         $this->delete();

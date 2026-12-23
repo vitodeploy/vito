@@ -28,9 +28,10 @@ class DeleteJob implements ShouldQueue
             $backupId = $this->backup->id;
 
             foreach ($this->backup->files as $file) {
+                $failedRun = $file->status === BackupFileStatus::FAILED;
                 $file->status = BackupFileStatus::DELETING;
                 $file->save();
-                $file->deleteFile();
+                $file->deleteFile($failedRun);
             }
 
             if ($this->backup->files()->exists()) {

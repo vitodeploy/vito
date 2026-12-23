@@ -15,6 +15,7 @@ use App\Models\Database;
 use Closure;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class RestoreBackup
 {
@@ -24,6 +25,7 @@ class RestoreBackup
     public function restore(BackupFile $backupFile, array $input): void
     {
         $this->validate($backupFile, $input, $backupFile->backup->type);
+        $this->claim($backupFile);
 
         $backup = $backupFile->backup;
         $backupFile->status = BackupFileStatus::RESTORING;
@@ -38,6 +40,33 @@ class RestoreBackup
         }
 
         app(BroadcastBackupUpdate::class)->broadcast($backup);
+    }
+
+    /**
+     * Claims the file in one query, so retention can't delete it during the
+     * restore and a failed run can't become a usable backup.
+     *
+     * @throws ValidationException
+     */
+    private function claim(BackupFile $backupFile): void
+    {
+        $claimed = BackupFile::query()
+            ->whereKey($backupFile->id)
+            ->whereNotIn('status', [
+                BackupFileStatus::CREATING,
+                BackupFileStatus::FAILED,
+                BackupFileStatus::DELETING,
+                BackupFileStatus::RESTORING,
+            ])
+            ->update(['status' => BackupFileStatus::RESTORING]);
+
+        if ($claimed === 0) {
+            $field = $backupFile->backup->type === BackupType::DATABASE ? 'database' : 'path';
+
+            throw ValidationException::withMessages([
+                $field => __('This backup file is not available for restore.'),
+            ]);
+        }
     }
 
     private function restoreDatabase(BackupFile $backupFile, array $input): void

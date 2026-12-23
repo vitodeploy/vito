@@ -3,6 +3,7 @@
 namespace App\Jobs\Backup;
 
 use App\Actions\Backup\BroadcastBackupUpdate;
+use App\Actions\Backup\ManageBackupFile;
 use App\Actions\Backup\RunBackup;
 use App\DTOs\SocketEventDTO;
 use App\Enums\BackupFileStatus;
@@ -45,28 +46,50 @@ class RunJob implements ShouldQueue
     public function handle(): void
     {
         $this->run("backup-{$this->backup->id}", function () {
-            if ($this->backup->type === BackupType::DATABASE) {
-                /** @var Service $service */
-                $service = $this->backup->server->database();
-                /** @var Database $databaseHandler */
-                $databaseHandler = $service->handler();
-                $databaseHandler->runBackup($this->file);
+            if (! $this->isStored()) {
+                $this->store();
             }
 
-            if ($this->backup->type === BackupType::FILE) {
-                app(RunBackup::class)->compressAndUploadFile($this->file, $this->backup);
-            }
-
-            $this->file->status = BackupFileStatus::CREATED;
-            $this->file->message = null;
-            $this->file->save();
-            $this->broadcastFileUpdate();
-            app(BroadcastBackupUpdate::class)->broadcast($this->backup);
+            app(ManageBackupFile::class)->deleteExpired($this->file);
         });
     }
 
+    private function isStored(): bool
+    {
+        return ! in_array($this->file->status, [BackupFileStatus::CREATING, BackupFileStatus::FAILED], true);
+    }
+
+    private function store(): void
+    {
+        if ($this->backup->type === BackupType::DATABASE) {
+            /** @var Service $service */
+            $service = $this->backup->server->database();
+            /** @var Database $databaseHandler */
+            $databaseHandler = $service->handler();
+            $databaseHandler->runBackup($this->file);
+        }
+
+        if ($this->backup->type === BackupType::FILE) {
+            app(RunBackup::class)->compressAndUploadFile($this->file, $this->backup);
+        }
+
+        $this->file->status = BackupFileStatus::CREATED;
+        $this->file->message = null;
+        $this->file->save();
+        $this->broadcastFileUpdate();
+        app(BroadcastBackupUpdate::class)->broadcast($this->backup);
+    }
+
+    /**
+     * An error after the backup was stored, such as a worker dying before it
+     * finished the job, must not turn a good backup into a failed one.
+     */
     public function failed(Exception $e): void
     {
+        if ($this->isStored()) {
+            return;
+        }
+
         $this->file->status = BackupFileStatus::FAILED;
         $this->file->message = Str::limit($e->getMessage(), 1000);
         $this->file->save();
@@ -75,6 +98,7 @@ class RunJob implements ShouldQueue
         ServerLog::log($this->backup->server, 'run-backup-failed', $e->getMessage());
         $this->cleanupTempFile();
         Notifier::send($this->backup->server, new BackupFailed($this->backup));
+        app(ManageBackupFile::class)->deleteExpired($this->file);
     }
 
     private function cleanupTempFile(): void

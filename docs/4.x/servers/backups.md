@@ -31,7 +31,7 @@ Database dumps are streamed directly into a compressed `.sql.gz` archive as they
 Vito's scheduled backup worker runs every minute and triggers each backup whose interval is due, so the predefined intervals (hourly, daily, weekly, monthly), `Every Minute`, and custom cron expressions are all run automatically. You can also trigger any backup on demand at any time with the **Run** action on the backup.
 
 :::info
-Older backups will be deleted automatically based on the number of backups you want to keep.
+Older backups are deleted automatically based on the number of backups you want to keep. See [How Many Backups Are Kept](#how-many-backups-are-kept).
 :::
 
 ### Faster compression with pigz
@@ -109,7 +109,7 @@ Navigate to the `Backups` section in the server's menu and click on the `Create 
 Vito will compress the given path with `tar` and then upload it to the connected storage provider automatically when you choose one of the predefined intervals.
 
 :::info
-Older backups will be deleted automatically based on the number of backups you want to keep.
+Older backups are deleted automatically based on the number of backups you want to keep. See [How Many Backups Are Kept](#how-many-backups-are-kept).
 :::
 
 ## Restore File/Directory Backup
@@ -149,6 +149,16 @@ To tell backups apart at a glance, set **File Name Prefix** when you create or e
 :::info
 Changing the prefix only affects new backup files. Existing files, including those created before Vito added the ID and the random characters, keep their names and can still be restored, downloaded and deleted.
 :::
+
+## How Many Backups Are Kept
+
+Vito deletes the oldest backups only after a new one is stored successfully. While a backup runs, your storage therefore holds one file more than the number you chose, so leave room for it.
+
+- **Failed or unfinished runs** don't count as backups and never cause a good backup to be deleted.
+- **Failed entries** stay in the files list until they are no longer among the latest runs. If you keep 5 backups, a failed entry is removed once there are 5 newer runs. Vito also tries to delete anything the failed run left in your storage.
+- **A backup that is being restored** is not deleted, and you can't delete it by hand until the restore ends. If it is due for deletion, it goes after a later successful backup.
+- **A lower number to keep** takes effect after the next successful backup.
+- **Files that couldn't be deleted** are marked `delete_failed`, don't count, and are not retried. Delete them yourself from the files list.
 
 ## Enabling & Disabling Backups
 
