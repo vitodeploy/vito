@@ -26,6 +26,7 @@ use App\Notifications\FailedToDeleteBackupFileFromProvider;
 use App\SSH\Storage\S3 as S3Storage;
 use App\StorageProviders\Local;
 use App\StorageProviders\S3;
+use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
@@ -1331,15 +1332,26 @@ test('an expired failed entry goes even when storage cannot delete its file', fu
     Notification::assertNotSentTo($this->notificationChannel, FailedToDeleteBackupFileFromProvider::class);
 });
 
-test('a failed upload leaves nothing in storage', function () {
+test('a failed run leaves nothing in storage', function (string $failingCommand) {
     vitoPestFeatureBackupTestKeep(5);
-    SSH::fake()->execWillFail('mkdir -p');
+    SSH::fake()->execWillFail($failingCommand);
 
     $file = app(RunBackup::class)->run($this->backup);
 
     expect($file->refresh()->status)->toBe(BackupFileStatus::FAILED);
     SSH::assertExecutedContains('rm -rf '.escapeshellarg($file->path()));
     SSH::assertNotExecutedContains('rm -rf '.escapeshellarg($this->backupFile->path()));
+})->with(['upload' => 'mkdir -p', 'temporary file' => "rm -rf '/home/vito/x"]);
+
+test('a restore that cannot be queued gives the file back', function () {
+    $this->mock(Dispatcher::class)->shouldReceive('dispatch')->andThrow(new RuntimeException('The queue is down'));
+
+    expect(fn () => app(RestoreBackup::class)->restore($this->backupFile, [
+        'path' => '/home/vito/restored',
+        'owner' => 'vito:vito',
+        'permissions' => '755',
+    ]))->toThrow(RuntimeException::class, 'The queue is down')
+        ->and($this->backupFile->refresh()->status)->toBe(BackupFileStatus::CREATED);
 });
 
 test('a stored backup is neither failed nor uploaded again when its job ends badly', function (BackupFileStatus $status) {

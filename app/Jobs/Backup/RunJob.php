@@ -109,11 +109,17 @@ class RunJob implements ShouldQueue
      */
     private function cleanup(): void
     {
-        try {
-            $this->backup->server->os()->deleteFile($this->file->tempPath());
-            $this->backup->storage->provider()->ssh($this->backup->server)->delete($this->file->path());
-        } catch (Throwable $e) {
-            ServerLog::log($this->backup->server, 'cleanup-failed-backup', $e->getMessage());
+        $deletions = [
+            fn () => $this->backup->server->os()->deleteFile($this->file->tempPath()),
+            fn () => $this->backup->storage->provider()->ssh($this->backup->server)->delete($this->file->path()),
+        ];
+
+        foreach ($deletions as $delete) {
+            try {
+                $delete();
+            } catch (Throwable $e) {
+                ServerLog::log($this->backup->server, 'cleanup-failed-backup', $e->getMessage());
+            }
         }
     }
 

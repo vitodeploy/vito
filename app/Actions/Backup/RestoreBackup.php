@@ -16,6 +16,7 @@ use Closure;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class RestoreBackup
 {
@@ -27,18 +28,25 @@ class RestoreBackup
     public function restore(BackupFile $backupFile, array $input): void
     {
         $this->validate($backupFile, $input, $backupFile->backup->type);
+        $previousStatus = $backupFile->status;
         $this->claim($backupFile);
 
         $backup = $backupFile->backup;
         $backupFile->status = BackupFileStatus::RESTORING;
         $backupFile->message = null;
 
-        if ($backup->type === BackupType::DATABASE) {
-            $this->restoreDatabase($backupFile, $input);
-        }
+        try {
+            if ($backup->type === BackupType::DATABASE) {
+                $this->restoreDatabase($backupFile, $input);
+            }
 
-        if ($backup->type === BackupType::FILE) {
-            $this->restoreFile($backupFile, $input);
+            if ($backup->type === BackupType::FILE) {
+                $this->restoreFile($backupFile, $input);
+            }
+        } catch (Throwable $e) {
+            BackupFile::query()->whereKey($backupFile->id)->update(['status' => $previousStatus]);
+
+            throw $e;
         }
 
         app(BroadcastBackupUpdate::class)->broadcast($backup);
