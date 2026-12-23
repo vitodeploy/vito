@@ -22,7 +22,7 @@ class ManageBackupFile
      * as a backup and expires once it is no longer among the latest runs. A
      * file whose restore failed may be missing in storage, so it doesn't count
      * either, but only newer backups expire it. Failed entries that storage
-     * refuses to delete are tried again, oldest first and a few at a time.
+     * refuses to delete are tried again, a few at a time in turns.
      */
     public function deleteExpired(BackupFile $latest): void
     {
@@ -41,7 +41,8 @@ class ManageBackupFile
 
         $expired = $runs->skip($keep)
             ->reject(fn (BackupFile $file): bool => $file->isAvailable())
-            ->take(-self::FAILED_RUNS_PER_RUN);
+            ->sortBy([['updated_at', 'asc'], ['id', 'asc']])
+            ->take(self::FAILED_RUNS_PER_RUN);
 
         if ($latest->isAvailable()) {
             $oldestKept = $runs
@@ -69,6 +70,12 @@ class ManageBackupFile
         }
 
         $file->deleteFile();
+
+        if ($file->exists) {
+            throw ValidationException::withMessages([
+                'backup' => __('Your storage could not delete this file. Its entry shows the reason.'),
+            ]);
+        }
     }
 
     /**
@@ -114,6 +121,7 @@ class ManageBackupFile
      * Claims the file in one query, so it is never deleted while it is in use.
      * A run that stored nothing becomes or stays failed instead of deleting,
      * so that a deletion that is cut off doesn't make it look like a backup.
+     * MySQL doesn't count a row that already was failed in the same second.
      *
      * @param  array<int, BackupFileStatus>  $refused
      */
@@ -134,7 +142,9 @@ class ManageBackupFile
                 ? ['status' => BackupFileStatus::FAILED]
                 : ['status' => BackupFileStatus::DELETING, 'message' => null]);
 
-        if ($claimed === 0) {
+        $current = $file->fresh();
+
+        if ($claimed === 0 && ($status !== BackupFileStatus::FAILED || $current?->status !== $status)) {
             return false;
         }
 

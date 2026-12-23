@@ -21,7 +21,7 @@ abstract class AbstractStorage implements Storage
     protected function deletionError(SSHError $error, View $checkFile): SSHError
     {
         try {
-            $missing = str_contains($this->server->ssh()->exec($checkFile, 'check-storage-file'), 'file-not-found');
+            $missing = str_contains($this->server->ssh()->exec($checkFile, 'check-storage-file'), 'vito-storage-file-not-found');
         } catch (SSHError) {
             return $error;
         }

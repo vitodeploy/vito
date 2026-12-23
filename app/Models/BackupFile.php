@@ -77,13 +77,22 @@ class BackupFile extends AbstractModel
 
     /**
      * Whether the restore that claimed the file at the given time still has it.
+     * A restore queued before an upgrade doesn't know the time, and may share
+     * the file with another one.
      */
     public function isRestoringSince(?string $claimedAt): bool
     {
         $file = $this->fresh();
 
-        return $file?->status === BackupFileStatus::RESTORING
-            && ($claimedAt === null || $file->getRawOriginal('updated_at') === $claimedAt);
+        if ($claimedAt === null) {
+            return in_array($file?->status, [
+                BackupFileStatus::RESTORING,
+                BackupFileStatus::RESTORED,
+                BackupFileStatus::RESTORE_FAILED,
+            ], true);
+        }
+
+        return $file?->status === BackupFileStatus::RESTORING && $file->getRawOriginal('updated_at') === $claimedAt;
     }
 
     public function isLocal(): bool

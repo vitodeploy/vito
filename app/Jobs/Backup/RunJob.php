@@ -68,8 +68,14 @@ class RunJob implements ShouldQueue
         return ! in_array($this->file->status, [BackupFileStatus::CREATING, BackupFileStatus::FAILED], true);
     }
 
+    /**
+     * A deletion of the backup that storage refused has marked a waiting run
+     * as failed, so it is marked as running again before it uploads.
+     */
     private function store(): void
     {
+        $this->file->update(['status' => BackupFileStatus::CREATING]);
+
         if ($this->backup->type === BackupType::DATABASE) {
             /** @var Service $service */
             $service = $this->backup->server->database();
@@ -91,13 +97,14 @@ class RunJob implements ShouldQueue
 
     /**
      * An error after the backup was stored, such as a worker dying before it
-     * finished the job, must not turn a good backup into a failed one. The job
-     * still has to save its status and delete older backups then.
+     * finished the job, must not turn a good backup into a failed one. Older
+     * backups still have to be deleted then.
      */
     public function failed(Exception $e): void
     {
         if ($this->isStored()) {
-            $this->file->save();
+            $this->broadcastFileUpdate();
+            app(BroadcastBackupUpdate::class)->broadcast($this->backup);
             ServerLog::log($this->backup->server, 'finish-backup-failed', $e->getMessage());
             app(ManageBackupFile::class)->deleteExpired($this->file);
 

@@ -12,6 +12,7 @@ use App\Models\ServerLog;
 use App\Traits\UniqueQueue;
 use Exception;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
 
@@ -59,19 +60,23 @@ class DeleteJob implements ShouldQueue
     }
 
     /**
-     * Leaves a file alone whose own deletion started a moment ago.
+     * Leaves a file alone whose own deletion started a moment before this one.
      */
     public function failed(Exception $e): void
     {
         ServerLog::log($this->backup->server, 'delete-backup-failed', $e->getMessage());
 
         if ($this->backup->exists) {
-            DB::transaction(function (): void {
+            $startedAt = $this->backup->getRawOriginal('updated_at');
+
+            DB::transaction(function () use ($startedAt): void {
                 $this->backup->status = null;
                 $this->backup->save();
                 $this->backup->files()
                     ->where('status', BackupFileStatus::DELETING)
-                    ->where('updated_at', '<', now()->subSeconds($this->lockSeconds()))
+                    ->where(fn (Builder $query) => $query
+                        ->where('updated_at', '>=', $startedAt)
+                        ->orWhere('updated_at', '<', now()->subSeconds($this->lockSeconds())))
                     ->update(['status' => BackupFileStatus::DELETE_FAILED]);
             });
 
