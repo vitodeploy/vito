@@ -27,6 +27,7 @@ class AptSources
             'key_urls' => ['https://packages.sury.org/php/apt.gpg'],
             'fingerprints' => ['15058500A0235D97F5D10063B188E2B695BD4743'],
             'match' => ['packages.sury.org/php'],
+            'unsupported_codenames' => ['focal'],
         ],
         'php-ondrej' => [
             'service' => 'php',
@@ -207,7 +208,7 @@ class AptSources
 
     /**
      * @param  AptSource  $source
-     * @return array{label: string, file: string, uri: string, suite: string, components: string, arch: bool, keyring: string, keyUrls: list<string>, fingerprints: string, keyError: string, match: string, serviceMatch: string, versionMatch: string}
+     * @return array{label: string, file: string, uri: string, suite: string, components: string, arch: bool, keyring: string, keyUrls: list<string>, fingerprints: string, keyError: string, match: string, serviceMatch: string, versionMatch: string, unsupportedCodenames: list<string>}
      */
     public static function escape(array $source): array
     {
@@ -236,6 +237,7 @@ class AptSources
             'match' => escapeshellarg($source['match'][0]),
             'serviceMatch' => escapeshellarg($serviceMatch),
             'versionMatch' => escapeshellarg($versionMatch),
+            'unsupportedCodenames' => array_map(escapeshellarg(...), $entry['unsupported_codenames'] ?? []),
         ];
     }
 

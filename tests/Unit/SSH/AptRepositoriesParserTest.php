@@ -202,6 +202,16 @@ test('maps apt errors to repositories', function (string $update) {
     ])],
 ]);
 
+test('every apt false value disables a deb822 stanza', function (string $value, bool $enabled) {
+    $result = AptRepositories::parse(vitoPestUnitSshAptRepositoriesParserTestOutput([
+        '/etc/apt/sources.list.d/a.sources' => "Types: deb\nURIs: https://a.test/apt\nSuites: stable\nComponents: main\nEnabled: {$value}",
+    ]));
+
+    expect($result['repositories'][0]['enabled'])->toBe($enabled);
+})->with([
+    ['no', false], ['false', false], ['0', false], ['off', false], ['disable', false], ['without', false], ['yes', true],
+]);
+
 test('marks the result incomplete when apt is busy', function () {
     $result = AptRepositories::parse(vitoPestUnitSshAptRepositoriesParserTestOutput(
         ['/etc/apt/sources.list' => VITO_APT_PARSER_DEBIAN_LIST],

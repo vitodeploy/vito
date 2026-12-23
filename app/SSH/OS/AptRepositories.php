@@ -694,7 +694,7 @@ class AptRepositories
                 'components' => self::words($fields['components'] ?? ''),
                 'architectures' => self::words($fields['architectures'] ?? ''),
                 'signed_by' => $signedBy === null || $signedBy === '' ? null : (str_contains($signedBy, 'BEGIN PGP') ? 'inline key' : $signedBy),
-                'enabled' => strtolower(trim($fields['enabled'] ?? 'yes')) !== 'no',
+                'enabled' => ! in_array(strtolower(trim($fields['enabled'] ?? 'yes')), ['no', 'false', '0', 'off', 'disable', 'without'], true),
             ]);
         }
 

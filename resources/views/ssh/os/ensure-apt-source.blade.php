@@ -20,36 +20,46 @@ for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.l
     function svc(s,   i, j, k, w, x) { k = split(s, w, /[ \t]+/); for (j = 1; j <= k; j++) { if (w[j] == "") continue; x = norm(w[j]); for (i = 1; i <= n; i++) if (x == ms[i] || index(x, ms[i] "/") == 1) return 1 } return 0 }
     function has(list, value,   i, k, w) { k = split(list, w, /[ \t,]+/); for (i = 1; i <= k; i++) if (w[i] == value) return 1; return 0 }
     function archok(s) { return s == "" || has(s, native) || has(s, "all") }
-    function consider(uris, suites, text, archs, key,   i, k, w) {
+    function off(v) { v = tolower(v); return v == "no" || v == "false" || v == "0" || v == "off" || v == "disable" || v == "without" }
+    function consider(uris, suites, text, archs, key, trusted,   i, k, w) {
       if (!svc(uris)) return
       if ((req == "" || index(text, req)) && archok(archs)) { found = 1; return }
-      if (has(suites, su)) { k = split(uris, w, /[ \t]+/); for (i = 1; i <= k; i++) if (w[i] != "" && norm(w[i]) == u) conflict = (key == "" ? "NOKEY" : (key ~ /^\/[^ ,]+$/ ? "KEY " key : "UNSUPPORTED")) }
+      if (has(suites, su)) { k = split(uris, w, /[ \t]+/); for (i = 1; i <= k; i++) if (w[i] != "" && norm(w[i]) == u) conflict = (trusted != "" ? "UNSUPPORTED" : (key == "" ? "NOKEY" : (key ~ /^\/[^ \t,]+$/ ? "KEY " key : "UNSUPPORTED"))) }
     }
-    function stanza() { if (types ~ /(^|[ \t])deb([ \t]|$)/ && tolower(enabled) != "no") consider(uris, suites, uris " " comps, archs, key); types = ""; enabled = ""; uris = ""; suites = ""; comps = ""; archs = ""; key = "" }
+    function stanza() { if (types ~ /(^|[ \t])deb([ \t]|$)/ && !off(enabled)) consider(uris, suites, uris " " comps, archs, key, trusted); types = ""; enabled = ""; uris = ""; suites = ""; comps = ""; archs = ""; key = ""; trusted = ""; inkey = 0 }
     deb822 == 0 {
       if ($0 !~ /^[ \t]*deb[ \t]/) next
-      line = $0; opts = ""; a = ""; k = ""
+      line = $0; opts = ""; a = ""; k = ""; t = ""
       if (match(line, /\[[^]]*\]/)) { opts = substr(line, RSTART + 1, RLENGTH - 2); line = substr(line, 1, RSTART - 1) " " substr(line, RSTART + RLENGTH) }
-      c = split(opts, o, /[ \t]+/); for (i = 1; i <= c; i++) { if (o[i] ~ /^arch=/) a = substr(o[i], 6); if (o[i] ~ /^signed-by=/) k = substr(o[i], 11) }
+      c = split(opts, o, /[ \t]+/); for (i = 1; i <= c; i++) { if (o[i] ~ /^arch=/) a = substr(o[i], 6); if (o[i] ~ /^signed-by=/) k = substr(o[i], 11); if (o[i] ~ /^trusted=/) t = substr(o[i], 9) }
       c = split(line, w, /[ \t]+/); x = 0; for (i = 1; i <= c; i++) if (w[i] != "") f[++x] = w[i]
-      consider(f[2], f[3], line, a, k)
+      consider(f[2], f[3], line, a, k, t)
       next
     }
     /^[ \t]*#/ { next }
     /^[ \t]*$/ { stanza(); next }
+    /^[ \t]/ { if (inkey) key = "inline"; next }
+    { inkey = 0 }
     tolower($1) == "types:" { types = $0; sub(/^[^:]*:/, "", types) }
     tolower($1) == "enabled:" { enabled = $2 }
     tolower($1) == "uris:" { uris = $0; sub(/^[^:]*:/, "", uris) }
     tolower($1) == "suites:" { suites = $0; sub(/^[^:]*:/, "", suites) }
     tolower($1) == "components:" { comps = $0 }
     tolower($1) == "architectures:" { archs = $0; sub(/^[^:]*:/, "", archs) }
-    tolower($1) == "signed-by:" { key = ($2 == "" ? "inline" : $2) }
+    tolower($1) == "trusted:" { trusted = $2 }
+    tolower($1) == "signed-by:" { key = $0; sub(/^[^:]*:[ \t]*/, "", key); sub(/[ \t]+$/, "", key); if (key == "") key = "inline"; inkey = 1 }
     END { stanza(); if (!found && conflict != "") print conflict; exit !found }
   ' "$f"); then PRESENT="$f"; break; fi
   [ -z "$FOUND_KEY" ] || REUSE_KEY="$FOUND_KEY"
 done
 if [ -n "$PRESENT" ]; then
   echo "VITO_APT_SOURCE_PRESENT|$PRESENT"
+@foreach ($unsupportedCodenames as $codename)
+elif [ "$VITO_CODENAME" = {!! $codename !!} ]; then
+  echo "VITO_APT_MSG|Vito installs {!! $label !!} from a source that has no packages for $VITO_CODENAME. Upgrade the server to a newer release."
+  echo VITO_SSH_ERROR
+  exit 1
+@endforeach
 elif [ "$REUSE_KEY" = UNSUPPORTED ]; then
   echo "VITO_APT_MSG|Another apt source for {!! $label !!} uses the same address with a Signed-By value Vito cannot reuse. Remove or fix it under Security > Repositories, then try again."
   echo VITO_SSH_ERROR

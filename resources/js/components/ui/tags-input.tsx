@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+import { useInputFocus } from '@/stores/useInputFocus';
 
 interface TagsInputProps {
   value?: string[];
@@ -33,6 +34,7 @@ export function TagsInput({
   const [inputValue, setInputValue] = React.useState('');
   const [tags, setTags] = React.useState<string[]>(value);
   const inputRef = React.useRef<HTMLInputElement>(null);
+  const setFocused = useInputFocus((state) => state.setFocused);
 
   React.useEffect(() => {
     setTags(value);
@@ -103,6 +105,7 @@ export function TagsInput({
         onChange={handleInputChange}
         onKeyDown={handleInputKeyDown}
         onBlur={(e) => {
+          setFocused(false);
           addTag(inputValue);
           onBlur?.(e);
         }}
@@ -115,6 +118,7 @@ export function TagsInput({
           {tag}
           {!disabled && (
             <Button
+              type="button"
               variant="ghost"
               size="sm"
               className="text-muted-foreground hover:text-foreground h-auto p-0!"

@@ -106,7 +106,7 @@ test('php install keeps an existing ondrej PPA', function () {
     $php->handler()->install();
 
     SSH::assertExecutedContains("-v m='packages.sury.org/php ppa.launchpadcontent.net/ondrej/php ppa.launchpad.net/ondrej/php'");
-    SSH::assertExecutedContains('tolower(enabled) != "no"');
+    SSH::assertExecutedContains('!off(enabled)');
     SSH::assertExecutedContains('echo "VITO_APT_SOURCE_PRESENT|$PRESENT"');
 });
 

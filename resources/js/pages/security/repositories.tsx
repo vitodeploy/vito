@@ -482,7 +482,11 @@ export default function Repositories() {
                 {busy ? <LoaderCircleIcon className="animate-spin" /> : <RefreshCwIcon />}
                 <span className="hidden lg:block">Check for updates</span>
               </Button>
-              <Button onClick={() => dialog.aptRepositoryForm.open({ serverId, ppaSupported: ppa_supported })} disabled={busy}>
+              <Button
+                onClick={() => dialog.aptRepositoryForm.open({ serverId, ppaSupported: ppa_supported })}
+                disabled={busy}
+                aria-label="Add repository"
+              >
                 <PlusIcon />
                 <span className="hidden lg:block">Add repository</span>
               </Button>
