@@ -32,6 +32,8 @@ class RunJob implements ShouldQueue
 
     public int $timeout;
 
+    public bool $deleteWhenMissingModels = true;
+
     public function __construct(
         protected BackupFile $file,
         protected Backup $backup,

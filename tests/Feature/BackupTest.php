@@ -1418,16 +1418,28 @@ test('deleting a backup also takes unfinished runs and deletions that were cut o
     $this->assertDatabaseMissing('backup_files', ['backup_id' => $this->backup->id]);
 });
 
-test('deleting a backup treats a run that failed meanwhile as failed', function () {
+test('deleting a backup keeps a file that storage cannot delete only when it was stored', function (BackupFileStatus $current, bool $stays) {
     vitoPestFeatureBackupTestKeep(5);
-    [$running] = vitoPestFeatureBackupTestFiles(BackupFileStatus::CREATING);
-    SSH::fake()->execWillFail($running->path());
-    BackupFile::deleted(fn () => BackupFile::query()->whereKey($running->id)->update(['status' => BackupFileStatus::FAILED]));
+    [$file] = vitoPestFeatureBackupTestFiles(BackupFileStatus::CREATING);
+    SSH::fake()->execWillFail($file->path());
+    BackupFile::deleted(fn () => BackupFile::query()->whereKey($file->id)->update(['status' => $current]));
 
     (new DeleteJob($this->backup))->handle();
 
-    $this->assertModelMissing($running);
-    $this->assertModelMissing($this->backup);
+    expect($file->fresh()?->status)->toBe($stays ? BackupFileStatus::DELETE_FAILED : null)
+        ->and($this->backup->fresh() !== null)->toBe($stays);
+})->with([
+    'stored since it was loaded' => [BackupFileStatus::CREATED, true],
+    'failed since it was loaded' => [BackupFileStatus::FAILED, false],
+    'never started' => [BackupFileStatus::CREATING, false],
+]);
+
+test('a backup whose deletion cannot be queued is available again', function () {
+    Http::fake();
+    $this->mock(Dispatcher::class)->shouldReceive('dispatch')->andThrow(new RuntimeException('The queue is down'));
+
+    expect(fn () => app(ManageBackup::class)->delete($this->backup))->toThrow(RuntimeException::class, 'The queue is down')
+        ->and($this->backup->fresh()->status)->toBeNull();
 });
 
 test('a backup being deleted starts no new run', function () {
@@ -1528,6 +1540,7 @@ test('update backup rejects an invalid schedule', function (array $input, string
     'unknown interval' => [['interval' => 'often'], 'interval'],
     'empty interval' => [['interval' => ''], 'interval'],
     'no custom interval' => [['interval' => 'custom'], 'custom_interval'],
+    'custom interval that is not text' => [['interval' => 'custom', 'custom_interval' => ['x']], 'custom_interval'],
     'invalid custom interval' => [['interval' => 'custom', 'custom_interval' => 'often'], 'custom_interval'],
 ]);
 

@@ -12,7 +12,8 @@ import { PaginatedData } from '@/types';
 import { BackupFile } from '@/types/backup-file';
 import { columns } from '@/pages/backups/components/file-columns';
 import CopyableBadge from '@/components/copyable-badge';
-import { useRealtime } from '@/hooks/use-socket-events';
+import { useRealtime, useRealtimeRecord } from '@/hooks/use-socket-events';
+import { toast } from 'sonner';
 
 type Page = {
   server: Server;
@@ -23,6 +24,7 @@ type Page = {
 export default function Files() {
   const page = usePage<Page>();
   const [files] = useRealtime<BackupFile>(page.props.files, 'backup-file', { backup_id: page.props.backup.id });
+  const backup = useRealtimeRecord<Backup>(page.props.backup, 'backup')!;
 
   const visibleColumns = useMemo(
     () =>
@@ -34,7 +36,9 @@ export default function Files() {
 
   const runBackupForm = useForm();
   const runBackup = () => {
-    runBackupForm.post(`/servers/${page.props.server.id}/backups/${page.props.backup.id}/run`);
+    runBackupForm.post(`/servers/${page.props.server.id}/backups/${page.props.backup.id}/run`, {
+      onError: (errors) => toast.error((errors as Record<string, string>).backup ?? 'The backup could not be started.'),
+    });
   };
 
   return (
@@ -52,7 +56,7 @@ export default function Files() {
             <p className="text-muted-foreground text-sm">Here you can manage the backup files</p>
           </div>
           <div className="flex items-center gap-2">
-            <Button onClick={runBackup} disabled={page.props.backup.status === 'deleting'}>
+            <Button onClick={runBackup} disabled={backup.status === 'deleting'}>
               {runBackupForm.processing ? <LoaderCircleIcon className="animate-spin" /> : <CloudUploadIcon />}
               <span className="hidden lg:block">Run backup</span>
             </Button>

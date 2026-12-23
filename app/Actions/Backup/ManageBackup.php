@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class ManageBackup
 {
@@ -97,9 +98,15 @@ class ManageBackup
 
         $backup->refresh();
 
-        app(BroadcastBackupUpdate::class)->broadcast($backup);
+        try {
+            app(BroadcastBackupUpdate::class)->broadcast($backup);
 
-        dispatch(new DeleteJob($backup))->onQueue('ssh');
+            dispatch(new DeleteJob($backup))->onQueue('ssh');
+        } catch (Throwable $e) {
+            Backup::query()->whereKey($backup->id)->update(['status' => null]);
+
+            throw $e;
+        }
     }
 
     public function enable(Backup $backup): void
@@ -180,7 +187,9 @@ class ManageBackup
 
         if (($input['interval'] ?? null) === 'custom') {
             $rules['custom_interval'] = [
+                'bail',
                 'required',
+                'string',
                 new CronRule,
             ];
         }

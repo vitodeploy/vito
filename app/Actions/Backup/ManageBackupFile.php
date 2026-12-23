@@ -70,14 +70,15 @@ class ManageBackupFile
 
     /**
      * Also takes unfinished runs and deletions that were cut off, because the
-     * whole backup goes. A file being restored stays.
+     * whole backup goes. A file being restored stays. DeleteJob holds the lock
+     * of RunJob, so an unfinished run isn't uploading and counts as failed.
      */
     public function deleteWithBackup(BackupFile $file): void
     {
         $status = $this->claim($file, []);
 
         if ($status !== null) {
-            $file->deleteFile($status === BackupFileStatus::FAILED);
+            $file->deleteFile(in_array($status, [BackupFileStatus::CREATING, BackupFileStatus::FAILED], true));
         }
     }
 

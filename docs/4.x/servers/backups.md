@@ -62,6 +62,8 @@ A single backup run has a time limit (60 minutes by default). Very large databas
 BACKUP_RUN_TIMEOUT=7200
 ```
 
+The limit also applies to restores. Before you lower it again, wait until running backups and restores have finished.
+
 Installing `pigz` (see above) and the streamed compression also help large dumps finish well within the limit.
 
 ## Restore Database Backup
