@@ -152,7 +152,8 @@ test('nginx tells proxied sites the visitor address and scheme, also behind a lo
 
     expect($vhost)->toContain(
         'set $vito_visitor_ip $remote_addr;',
-        'if ("$remote_addr $http_x_forwarded_for" ~ "^(?:10\.|',
+        'set $vito_proxy_chain "$remote_addr $http_x_forwarded_for";',
+        'if ($vito_proxy_chain ~ "^(?:10\.|',
         'set $vito_visitor_ip $1;',
         'proxy_set_header X-Real-IP $vito_visitor_ip;',
         'proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;',
