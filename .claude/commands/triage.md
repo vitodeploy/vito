@@ -67,14 +67,14 @@ Show one table, highest priority first: issue, type, priority, milestone, and th
 
   | Outcome | When | Set |
   | --- | --- | --- |
-  | Plan | The problem is clear and worth doing | An open milestone |
-  | Ask | Only the reporter can answer | `needs info`, and a comment with at most three specific questions |
-  | Discuss | It needs a product or design decision first | `needs discussion` |
+  | Plan | The problem is clear and worth doing | An open milestone. Remove `needs info` and `needs discussion` |
+  | Ask | Only the reporter can answer | `needs info`, and a comment with at most three specific questions. Clear the milestone |
+  | Discuss | It needs a product or design decision first | `needs discussion`. Clear the milestone |
   | Close | Duplicate, fixed, works as intended, can't reproduce or not planned | The matching label, if there is one |
 
-Everything merged into the default branch before a stable release ships in that release, so put larger or riskier work in
-the later milestone. Below the table, give the exact text of each comment, and the questions for the user with your
-recommendation.
+Everything merged into the default branch now ships in the next stable release, so work that is merged before it gets the
+nearest open milestone. Put larger or riskier work in the later one, and merge it after that release. Below the table,
+give the exact text of each comment, and the questions for the user with your recommendation.
 
 ## Step 4 — Apply
 
