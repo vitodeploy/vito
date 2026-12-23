@@ -38,39 +38,58 @@ class ManageAptRepositoriesJob implements ShouldQueue
      */
     public function __construct(protected Server $server, protected string $operation, protected array $payload = []) {}
 
+    protected function lockSeconds(): int
+    {
+        return (int) config('horizon.defaults.ssh.timeout', 3630);
+    }
+
     public function handle(): void
     {
         $this->run("server-{$this->server->id}", function (): void {
-            $repositories = $this->server->aptRepositories();
-
-            $result = match ($this->operation) {
-                'toggle' => $repositories->toggle($this->payload['repository'], $this->payload['hash'], $this->payload['enabled']),
-                'add' => $repositories->add($this->payload['name'], $this->payload['content'], $this->payload['key_url']),
-                'addPpa' => $repositories->addPpa($this->payload['ppa']),
-                'remove' => $repositories->remove($this->payload['repository'], $this->payload['hash']),
-                'refreshKey' => $repositories->refreshKey($this->payload['source']),
-                'checkMigration' => $repositories->checkMigration($this->payload['repository'], $this->payload['hash'], $this->payload['target']),
-                'migrate' => $repositories->migrate($this->payload['repository'], $this->payload['hash'], $this->payload['target'], $this->payload['target_hash']),
-                default => throw new InvalidArgumentException("Unknown repository operation [{$this->operation}]."),
-            };
-
-            try {
-                $this->store(function (array $stored) use ($result): array {
-                    $values = $this->values($stored, $result);
-
-                    return [...$values, 'keep_error' => ($values['error'] ?? null) !== null, 'revision' => (int) ($stored['revision'] ?? 0) + 1];
-                });
-            } catch (RuntimeException $e) {
-                if ($this->operation === 'migrate' && $result['restore_failed']) {
-                    $this->storeRestoreFailure(fn (array $stored): array => [...$this->values($stored, $result), 'revision' => (int) ($stored['revision'] ?? 0) + 1]);
-                }
-                throw $e;
+            $runLock = $this->server->updateRunLock();
+            if (! $runLock->get()) {
+                throw new LockTimeoutException;
             }
 
-            $this->broadcast();
-
-            CheckForUpdatesJob::dispatch($this->server)->onQueue('ssh');
+            try {
+                $this->apply();
+            } finally {
+                $runLock->release();
+            }
         });
+    }
+
+    private function apply(): void
+    {
+        $repositories = $this->server->aptRepositories();
+
+        $result = match ($this->operation) {
+            'toggle' => $repositories->toggle($this->payload['repository'], $this->payload['hash'], $this->payload['enabled']),
+            'add' => $repositories->add($this->payload['name'], $this->payload['content'], $this->payload['key_url']),
+            'addPpa' => $repositories->addPpa($this->payload['ppa']),
+            'remove' => $repositories->remove($this->payload['repository'], $this->payload['hash']),
+            'refreshKey' => $repositories->refreshKey($this->payload['source']),
+            'checkMigration' => $repositories->checkMigration($this->payload['repository'], $this->payload['hash'], $this->payload['target']),
+            'migrate' => $repositories->migrate($this->payload['repository'], $this->payload['hash'], $this->payload['target'], $this->payload['target_hash'], $this->payload['packages'] ?? []),
+            default => throw new InvalidArgumentException("Unknown repository operation [{$this->operation}]."),
+        };
+
+        try {
+            $this->store(function (array $stored) use ($result): array {
+                $values = $this->values($stored, $result);
+
+                return [...$values, 'keep_error' => ($values['error'] ?? null) !== null, 'revision' => (int) ($stored['revision'] ?? 0) + 1];
+            });
+        } catch (RuntimeException $e) {
+            if ($this->operation === 'migrate' && $result['restore_failed']) {
+                $this->storeRestoreFailure(fn (array $stored): array => [...$this->values($stored, $result), 'revision' => (int) ($stored['revision'] ?? 0) + 1]);
+            }
+            throw $e;
+        }
+
+        $this->broadcast();
+
+        CheckForUpdatesJob::dispatch($this->server)->onQueue('ssh');
     }
 
     /**
@@ -95,6 +114,8 @@ class ManageAptRepositoriesJob implements ShouldQueue
                     'from' => $repository['uris'][0],
                     'to' => $this->payload['target']['uri'],
                     'label' => $this->payload['target']['label'],
+                    'target' => $this->payload['target'],
+                    'target_hash' => $this->payload['target_hash'] ?? null,
                     ...Arr::except($result, 'stale'),
                     'checked_at' => now()->toIso8601String(),
                 ]],
@@ -182,7 +203,7 @@ class ManageAptRepositoriesJob implements ShouldQueue
 
         if ($outcome === 'restore_failed') {
             $this->storeRestoreFailure($values);
-        } else {
+        } elseif ($outcome !== null || ($this->server->refresh()->feature_data['apt_repositories']['migration']['outcome'] ?? null) !== 'restore_failed') {
             $this->store($values, false, self::CRITICAL_ATTEMPTS);
         }
 

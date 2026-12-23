@@ -11,7 +11,7 @@ use Illuminate\Support\Carbon;
 /**
  * @phpstan-import-type AptSource from AptSources
  *
- * @phpstan-type AptRepository array{file: string, format: 'list'|'sources', line: int, end_line: int, field_line: int, enabled_line: ?int, types: list<string>, uris: list<string>, suites: list<string>, components: list<string>, architectures: list<string>, signed_by: ?string, enabled: bool, owner: array{kind: 'system'|'service'|'custom'|'other', label: ?string, distro: bool}, errors: list<string>, key_error: 'expired'|'missing'|'invalid'|null}
+ * @phpstan-type AptRepository array{file: string, format: 'list'|'sources', line: int, end_line: int, field_line: int, enabled_line: ?int, types: list<string>, uris: list<string>, uri_count?: int, suites: list<string>, components: list<string>, architectures: list<string>, signed_by: ?string, enabled: bool, owner: array{kind: 'system'|'service'|'custom'|'other', label: ?string, distro: bool}, errors: list<string>, key_error: 'expired'|'missing'|'invalid'|null}
  * @phpstan-type AptKeyring array{status: 'ok'|'missing'|'unreadable', fingerprints: list<string>, expires_at: ?string}
  * @phpstan-type AptRepositoriesResult array{files: array<string, string>, repositories: list<AptRepository>, general_errors: list<string>, keys: array<string, AptKeyring>, codename: ?string, stale: bool, incomplete: bool, unreadable: bool, package_counts: ?AptPackageCounts, truncated: list<string>}
  * @phpstan-type AptPackageCounts array{lists: list<string>, counts: list<array{count: int, keys: list<string>}>}
@@ -190,21 +190,32 @@ class AptRepositories
     /**
      * @param  AptRepository  $repository
      * @param  AptSource  $target
+     * @param  array<int, mixed>  $packages
      * @return array{files: array<string, string>, repositories: list<AptRepository>, general_errors: list<string>, keys: array<string, AptKeyring>, codename: ?string, stale: bool, incomplete: bool, unreadable: bool, package_counts: ?AptPackageCounts, truncated: list<string>, rolled_back: bool, restore_failed: bool, message: ?string}
      *
      * @throws SSHError
      */
-    public function migrate(array $repository, string $hash, array $target, ?string $targetHash): array
+    public function migrate(array $repository, string $hash, array $target, ?string $targetHash, array $packages): array
     {
         $this->assertTarget($repository, $hash);
         if ($targetHash !== null && preg_match(self::HASH, $targetHash) !== 1) {
             throw new SSHCommandError('Invalid repository target.');
         }
+        $checked = [];
+        foreach ($packages as $package) {
+            if (! is_array($package) || preg_match(OS::PACKAGE_NAME, (string) ($package['name'] ?? '')) !== 1 || preg_match(OS::PACKAGE_VERSION, (string) ($package['installed'] ?? '')) !== 1) {
+                throw new SSHCommandError('Invalid checked packages.');
+            }
+            $checked[] = "{$package['name']} {$package['installed']}";
+        }
+        $checked = array_values(array_unique($checked));
+        sort($checked, SORT_STRING);
 
         $output = $this->server->ssh()->exec(
             view('ssh.os.apt-source-migrate', [
                 ...$this->migrationView($repository, $hash, $target),
                 'targetHash' => $targetHash !== null ? escapeshellarg($targetHash) : null,
+                'checkedPackages' => escapeshellarg(implode("\n", $checked)),
             ]),
             'apt-source-migrate'
         );
@@ -690,6 +701,7 @@ class AptRepositories
             $repositories[] = self::repository($file, 'sources', $first + 1, $last + 1, $fieldLines['types'], $fieldLines['enabled'] ?? null, [
                 'types' => self::words($fields['types']),
                 'uris' => $uris,
+                'uri_count' => count(self::words($fields['uris'] ?? '')),
                 'suites' => self::words($fields['suites'] ?? ''),
                 'components' => self::words($fields['components'] ?? ''),
                 'architectures' => self::words($fields['architectures'] ?? ''),
@@ -703,7 +715,7 @@ class AptRepositories
 
     /**
      * @param  'list'|'sources'  $format
-     * @param  array{types: list<string>, uris: list<string>, suites: list<string>, components: list<string>, architectures: list<string>, signed_by: ?string, enabled: bool}  $fields
+     * @param  array{types: list<string>, uris: list<string>, uri_count?: int, suites: list<string>, components: list<string>, architectures: list<string>, signed_by: ?string, enabled: bool}  $fields
      * @return AptRepository
      */
     private static function repository(string $file, string $format, int $line, int $endLine, int $fieldLine, ?int $enabledLine, array $fields): array

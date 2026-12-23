@@ -12,6 +12,7 @@ use App\SSH\OS\AptRepositories;
 use App\SSH\OS\AptSources;
 use Closure;
 use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -176,11 +177,13 @@ class ManageAptRepositories
     {
         $this->begin($server, 'checkMigration', function (array $stored) use ($server, $input): array {
             $repository = $this->identify($stored, $input);
+            $target = $this->migrationTarget($server, $stored, $repository);
 
             return [
                 'repository' => $repository,
                 'hash' => $stored['files'][$repository['file']],
-                'target' => $this->migrationTarget($server, $stored, $repository),
+                'target' => $target,
+                'target_hash' => $stored['files'][$target['file']] ?? null,
             ];
         });
     }
@@ -206,11 +209,16 @@ class ManageAptRepositories
 
             $target = $this->migrationTarget($server, $stored, $repository);
 
+            if (! array_key_exists('target_hash', $migration) || ! is_array($migration['target'] ?? null) || Arr::sortRecursive($migration['target']) !== Arr::sortRecursive($target)) {
+                throw ValidationException::withMessages(['repository' => 'Run the check again.']);
+            }
+
             return [
                 'repository' => $repository,
                 'hash' => $stored['files'][$repository['file']],
                 'target' => $target,
-                'target_hash' => $stored['files'][$target['file']] ?? null,
+                'target_hash' => $migration['target_hash'],
+                'packages' => $migration['packages'] ?? [],
             ];
         });
     }
@@ -259,8 +267,16 @@ class ManageAptRepositories
             throw ValidationException::withMessages(['repository' => 'This source is already up to date.']);
         }
 
-        if (count($repository['uris'] ?? []) > 1) {
+        if ($repository['format'] === 'sources' && ! isset($repository['uri_count'])) {
+            throw ValidationException::withMessages(['repository' => 'The repository list is out of date. Run Check for updates, then try again.']);
+        }
+
+        if (($repository['uri_count'] ?? count($repository['uris'] ?? [])) > 1) {
             throw ValidationException::withMessages(['repository' => 'This entry lists more than one address. Split it into one entry per address, then update the source.']);
+        }
+
+        if (in_array('deb-src', $repository['types'] ?? [], true)) {
+            throw ValidationException::withMessages(['repository' => 'This entry also provides source packages (deb-src), which Vito would remove. Move deb-src to its own entry, then update the source.']);
         }
 
         $entry = AptSources::SOURCES[$description['managed']];

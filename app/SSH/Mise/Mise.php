@@ -20,7 +20,7 @@ class Mise
     {
         $this->server->ssh()->exec(
             view('ssh.mise.ensure-installed', [
-                'aptSource' => AptSources::view($this->server, 'mise'),
+                'aptSource' => AptSources::restoreHeld($this->server) ? null : AptSources::view($this->server, 'mise'),
             ]),
             'ensure-mise-installed'
         );

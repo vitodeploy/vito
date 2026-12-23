@@ -61,6 +61,7 @@ class NodeJS extends AbstractService
                         $fail('Some components are using this NodeJS version.');
                     }
                 },
+                AptSources::holdRule($this->service->server),
             ],
         ];
     }
@@ -89,6 +90,7 @@ class NodeJS extends AbstractService
         if ($this->service->server->services()->where('type', 'nodejs')->count() > 1) {
             return;
         }
+        AptSources::assertCanUninstall($this->service->server);
         $this->service->server->ssh()
             ->setLog($this->service->log)
             ->exec(

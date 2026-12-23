@@ -11,6 +11,7 @@ use App\Models\EnvironmentAttachment;
 use App\Models\Server;
 use App\Models\ServerLog;
 use App\Services\AbstractService;
+use App\SSH\OS\AptSources;
 use Closure;
 use Illuminate\Contracts\View\View;
 use Throwable;
@@ -117,6 +118,7 @@ abstract class AbstractDatabase extends AbstractService implements Database
                         $fail('You have database user(s) on the server.');
                     }
                 },
+                AptSources::holdRule($this->service->server),
             ],
         ];
     }
@@ -126,6 +128,7 @@ abstract class AbstractDatabase extends AbstractService implements Database
      */
     public function uninstall(): void
     {
+        AptSources::assertCanUninstall($this->service->server);
         $version = $this->service->version;
         $command = view($this->getScriptView('uninstall'));
         $this->service->server->ssh()->exec($command, 'uninstall-'.$this->service->name.'-'.$version);

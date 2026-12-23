@@ -94,11 +94,17 @@ class GoAccess extends AbstractService
         $this->service->server->os()->cleanup();
     }
 
+    public function deletionRules(): array
+    {
+        return ['service' => [AptSources::holdRule($this->service->server)]];
+    }
+
     /**
      * @throws SSHError
      */
     public function uninstall(): void
     {
+        AptSources::assertCanUninstall($this->service->server);
         $cron = $this->service->server->cronJobs()
             ->where('user', 'root')
             ->where('command', self::CRON_COMMAND)

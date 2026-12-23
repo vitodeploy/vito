@@ -11,6 +11,21 @@ elif sudo test -L {!! $targetFile !!}; then
   echo VITO_SSH_ERROR
   exit 1
 else
+T=$(mktemp -d)
+PKG_LIST="$T/packages"
+@include('ssh.os.apt-source-packages')
+PKG_NOW=$(sort -u "$PKG_LIST")
+rm -rf "$T"
+if [ -n "$PKG_FAIL" ]; then
+  echo "VITO_APT_MSG|$PKG_FAIL"
+  echo VITO_SSH_ERROR
+  exit 1
+fi
+if [ "$PKG_NOW" != {!! $checkedPackages !!} ]; then
+  echo "VITO_APT_MSG|The packages installed from this source changed since the check. Run the check again."
+  echo VITO_SSH_ERROR
+  exit 1
+fi
 B=$(sudo mktemp -d /var/backups/vito-apt-XXXXXX)
 sudo cp -a {!! $file !!} "$B/source"
 TARGET_PRESENT=0

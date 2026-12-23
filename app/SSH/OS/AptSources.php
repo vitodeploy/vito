@@ -5,6 +5,8 @@ namespace App\SSH\OS;
 use App\Enums\OperatingSystem;
 use App\Exceptions\SSHCommandError;
 use App\Models\Server;
+use Illuminate\Validation\ValidationException;
+use Closure;
 
 /**
  * @phpstan-type AptSource array{id: string, label: string, file: string, uri: string, suite: string, components: string, arch: bool, keyring: string, key_urls: list<string>, fingerprints: list<string>, match: list<string>}
@@ -13,6 +15,8 @@ use App\Models\Server;
  */
 class AptSources
 {
+    public const RESTORE_HELD = 'A source update failed and the apt files were not restored. Restore them from the backup and dismiss the failed update on the Repositories page first.';
+
     public const SOURCES = [
         'php-sury' => [
             'service' => 'php',
@@ -198,9 +202,7 @@ class AptSources
      */
     public static function view(Server $server, string $id, ?string $version = null): array
     {
-        if (($server->feature_data['apt_repositories']['migration']['outcome'] ?? null) === 'restore_failed') {
-            throw new SSHCommandError('A source update failed and the apt files were not restored. Restore them from the backup and dismiss the failed update on the Repositories page before installing.');
-        }
+        self::assertNotHeld($server);
 
         $view = self::escape(self::render($id, $server->os, $version, self::LIVE_CODENAME));
 
@@ -208,6 +210,40 @@ class AptSources
             ...$view,
             'suite' => (string) preg_replace("/\\A''|''\\z/", '', str_replace(self::LIVE_CODENAME, "'\"\$VITO_CODENAME\"'", $view['suite'])),
         ];
+    }
+
+    public static function restoreHeld(Server $server): bool
+    {
+        return ($server->feature_data['apt_repositories']['migration']['outcome'] ?? null) === 'restore_failed';
+    }
+
+    public static function holdRule(Server $server): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail) use ($server): void {
+            if (self::restoreHeld($server)) {
+                $fail(self::RESTORE_HELD);
+            }
+        };
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    public static function assertCanUninstall(Server $server): void
+    {
+        if (self::restoreHeld($server)) {
+            throw ValidationException::withMessages(['service' => self::RESTORE_HELD]);
+        }
+    }
+
+    /**
+     * @throws SSHCommandError
+     */
+    public static function assertNotHeld(Server $server): void
+    {
+        if (self::restoreHeld($server)) {
+            throw new SSHCommandError(self::RESTORE_HELD);
+        }
     }
 
     /**

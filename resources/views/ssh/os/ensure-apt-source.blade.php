@@ -9,7 +9,7 @@ ARCH_OPT=" arch=$(dpkg --print-architecture)"
 ARCH_OPT=""
 @endif
 PRESENT=""
-REUSE_KEY=""
+KEY_CONFLICT=""
 NATIVE_ARCH=$(dpkg --print-architecture)
 for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
   { [ -f "$f" ] && [ "$f" != {!! $file !!} ]; } || continue
@@ -50,7 +50,7 @@ for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.l
     tolower($1) == "signed-by:" { key = $0; sub(/^[^:]*:[ \t]*/, "", key); sub(/[ \t]+$/, "", key); if (key == "") key = "inline"; inkey = 1 }
     END { stanza(); if (!found && conflict != "") print conflict; exit !found }
   ' "$f"); then PRESENT="$f"; break; fi
-  [ -z "$FOUND_KEY" ] || REUSE_KEY="$FOUND_KEY"
+  [ -z "$FOUND_KEY" ] || [ "$FOUND_KEY" = "KEY "{!! $keyring !!} ] || KEY_CONFLICT=1
 done
 if [ -n "$PRESENT" ]; then
   echo "VITO_APT_SOURCE_PRESENT|$PRESENT"
@@ -60,16 +60,10 @@ elif [ "$VITO_CODENAME" = {!! $codename !!} ]; then
   echo VITO_SSH_ERROR
   exit 1
 @endforeach
-elif [ "$REUSE_KEY" = UNSUPPORTED ]; then
-  echo "VITO_APT_MSG|Another apt source for {!! $label !!} uses the same address with a Signed-By value Vito cannot reuse. Remove or fix it under Security > Repositories, then try again."
+elif [ -n "$KEY_CONFLICT" ]; then
+  echo "VITO_APT_MSG|Another apt source for {!! $label !!} uses the same address with a different signing key. Remove or fix it under Security > Repositories, then try again."
   echo VITO_SSH_ERROR
   exit 1
-elif [ "$REUSE_KEY" = NOKEY ]; then
-  printf 'deb%s %s %s %s\n' "${ARCH_OPT:+ [${ARCH_OPT# }]}" {!! $uri !!} {!! $suite !!} {!! $components !!} | sudo tee {!! $file !!} > /dev/null
-  sudo chmod 644 {!! $file !!}
-elif [ -n "$REUSE_KEY" ]; then
-  printf 'deb [signed-by=%s%s] %s %s %s\n' "${REUSE_KEY#KEY }" "$ARCH_OPT" {!! $uri !!} {!! $suite !!} {!! $components !!} | sudo tee {!! $file !!} > /dev/null
-  sudo chmod 644 {!! $file !!}
 else
 @include('ssh.os.apt-key-install')
   printf 'deb [signed-by=%s%s] %s %s %s\n' {!! $keyring !!} "$ARCH_OPT" {!! $uri !!} {!! $suite !!} {!! $components !!} | sudo tee {!! $file !!} > /dev/null

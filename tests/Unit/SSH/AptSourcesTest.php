@@ -112,15 +112,15 @@ test('lookalike hosts and paths are not identified as a managed source', functio
     'lookalike path' => ['https://packages.sury.org/php-evil/', null],
 ]);
 
-test('the present check honours architecture restrictions and reuses a conflicting signed-by', function () {
+test('the present check honours architecture restrictions and refuses a conflicting signed-by', function () {
     $script = view('ssh.os.ensure-apt-source', AptSources::escape(AptSources::render('mysql', OperatingSystem::UBUNTU24, '8.4')))->render();
 
     expect($script)
         ->toContain('-v native="$NATIVE_ARCH"')
         ->toContain('tolower($1) == "architectures:"')
-        ->toContain('printf \'deb [signed-by=%s%s] %s %s %s\n\' "${REUSE_KEY#KEY }"')
-        ->toContain('elif [ "$REUSE_KEY" = NOKEY ]; then')
-        ->toContain('elif [ "$REUSE_KEY" = UNSUPPORTED ]; then')
+        ->toContain('[ -z "$FOUND_KEY" ] || [ "$FOUND_KEY" = "KEY "\'/usr/share/keyrings/mysql-archive-keyring.gpg\' ] || KEY_CONFLICT=1')
+        ->toContain('elif [ -n "$KEY_CONFLICT" ]; then')
+        ->not->toContain('REUSE_KEY')
         ->toContain('if (x == ms[i] || index(x, ms[i] "/") == 1) return 1');
     expect(view('ssh.os.apt-sources')->render())->toContain('[ "$(sudo stat -L -c %s "$f")" -le 65536 ] || echo "VITO_APT_TRUNCATED|$f"');
 });

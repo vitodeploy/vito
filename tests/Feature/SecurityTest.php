@@ -22,10 +22,12 @@ use App\Jobs\Server\UpdateJob;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\ServerLog;
+use App\Models\Service;
 use App\Models\User;
 use App\Notifications\PackageUpdatesAwaitingAction;
 use App\Notifications\ServerUpdateFailed;
 use App\Services\Fail2ban\Fail2ban;
+use App\SSH\Mise\Mise;
 use App\SSH\OS\AptRepositories;
 use App\SSH\OS\AptSources;
 use App\SSH\OS\OS;
@@ -34,6 +36,7 @@ use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
@@ -2145,7 +2148,7 @@ test('a lock timeout while saving the result fails the job instead of running th
     $uniqueLock->shouldReceive('release')->andReturn(true);
     $stateLock = Mockery::mock(Lock::class);
     $stateLock->shouldReceive('block')->andThrow(new LockTimeoutException);
-    Cache::shouldReceive('lock')->andReturnUsing(fn (string $key) => str_starts_with($key, 'unique-queue:') ? $uniqueLock : $stateLock);
+    Cache::shouldReceive('lock')->andReturnUsing(fn (string $key) => str_starts_with($key, 'unique-queue:') || str_ends_with($key, ':update-run') ? $uniqueLock : $stateLock);
 
     $job = (new ManageAptRepositoriesJob($this->server, 'toggle', ['repository' => $repository, 'hash' => VITO_APT_SOURCES_LIST_HASH, 'enabled' => false]))->withFakeQueueInteractions();
     $job->handle();
@@ -2334,9 +2337,11 @@ const VITO_APT_DRY_READY = "VITO_DRY_UPDATE\n|Hit:1 https://packages.sury.org/ph
  */
 function vitoPestFeatureSecurityTestSeedMigration(Server $server, array $identity, array $overrides = []): void
 {
-    $server->refresh()->jsonUpdate('feature_data', 'apt_repositories', [
-        ...$server->feature_data['apt_repositories'],
-        'migration' => [...$identity, 'line' => (int) $identity['line'], 'from' => $identity['uri'], 'to' => 'https://packages.sury.org/php/', 'label' => 'PHP', 'packages' => [], 'simulation' => ['ok' => true, 'errors' => []], 'target_errors' => [], 'nolist' => false, 'warnings' => [], 'result' => 'ready', 'checked_at' => now()->toIso8601String(), ...$overrides],
+    $stored = $server->refresh()->feature_data['apt_repositories'];
+    $target = AptSources::render('php-sury', $server->os, null, $stored['codename'] ?? null);
+    $server->jsonUpdate('feature_data', 'apt_repositories', [
+        ...$stored,
+        'migration' => [...$identity, 'line' => (int) $identity['line'], 'target' => $target, 'target_hash' => $stored['files'][$target['file']] ?? null, 'from' => $identity['uri'], 'to' => 'https://packages.sury.org/php/', 'label' => 'PHP', 'packages' => [], 'simulation' => ['ok' => true, 'errors' => []], 'target_errors' => [], 'nolist' => false, 'warnings' => [], 'result' => 'ready', 'checked_at' => now()->toIso8601String(), ...$overrides],
     ]);
 }
 
@@ -2549,12 +2554,88 @@ test('a source entry with more than one address cannot be updated', function () 
     Queue::assertNothingPushed();
 });
 
-test('service installers refuse to change apt sources while a failed restore is unresolved', function () {
+test('a deb822 entry from a repository list saved before address counts were recorded must be refreshed first', function () {
+    Queue::fake();
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    $content = "Types: deb\nURIs: cdrom:[Ubuntu]/ https://ppa.launchpadcontent.net/ondrej/php/ubuntu/\nSuites: noble\nComponents: main";
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput(['/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.sources' => $content]));
+    $stored = $this->server->refresh()->feature_data['apt_repositories'];
+    $this->server->jsonUpdate('feature_data', 'apt_repositories', [...$stored, 'repositories' => array_map(fn (array $row): array => Arr::except($row, 'uri_count'), $stored['repositories'])]);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.migrate.check', $this->server), vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.sources', 1, 'https://ppa.launchpadcontent.net/ondrej/php/ubuntu/', $content))
+        ->assertSessionHasErrors(['repository' => 'The repository list is out of date. Run Check for updates, then try again.']);
+    Queue::assertNothingPushed();
+});
+
+test('a source entry with a cdrom address or source packages cannot be updated', function (string $uris, string $types, string $error) {
+    Queue::fake();
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    $content = "Types: {$types}\nURIs: {$uris}\nSuites: noble\nComponents: main";
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput(['/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.sources' => $content]));
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.migrate.check', $this->server), vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.sources', 1, 'https://ppa.launchpadcontent.net/ondrej/php/ubuntu/', $content))
+        ->assertSessionHasErrors(['repository' => $error]);
+    Queue::assertNothingPushed();
+})->with([
+    'cdrom' => ['cdrom:[Ubuntu]/ https://ppa.launchpadcontent.net/ondrej/php/ubuntu/', 'deb', 'This entry lists more than one address. Split it into one entry per address, then update the source.'],
+    'deb-src' => ['https://ppa.launchpadcontent.net/ondrej/php/ubuntu/', 'deb deb-src', 'This entry also provides source packages (deb-src), which Vito would remove. Move deb-src to its own entry, then update the source.'],
+]);
+
+test('applying a source update needs the target and packages the check recorded', function () {
+    Queue::fake();
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput());
+    $identity = vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list', 1, 'https://ppa.launchpadcontent.net/ondrej/php/ubuntu/', VITO_APT_ONDREJ_LIST);
+    vitoPestFeatureSecurityTestSeedMigration($this->server, $identity, ['packages' => [['name' => 'php8.3-cli', 'installed' => '8.3.1-1', 'available' => '8.3.2-1', 'status' => 'newer']]]);
+    $migration = $this->server->refresh()->feature_data['apt_repositories']['migration'];
+    $this->server->jsonUpdate('feature_data', 'apt_repositories', [...$this->server->feature_data['apt_repositories'], 'migration' => Arr::except($migration, ['target', 'target_hash'])]);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.migrate', $this->server), $identity)->assertSessionHasErrors(['repository' => 'Run the check again.']);
+    Queue::assertNothingPushed();
+
+    vitoPestFeatureSecurityTestSeedMigration($this->server, $identity, ['packages' => [['name' => 'php8.3-cli', 'installed' => '8.3.1-1', 'available' => '8.3.2-1', 'status' => 'newer']]]);
+    $migration = $this->server->refresh()->feature_data['apt_repositories']['migration'];
+    $this->server->jsonUpdate('feature_data', 'apt_repositories', [...$this->server->feature_data['apt_repositories'], 'migration' => [...$migration, 'target' => array_reverse($migration['target'], true)]]);
+    $this->post(route('security.repositories.migrate', $this->server), $identity)->assertSessionDoesntHaveErrors();
+
+    Queue::assertPushed(ManageAptRepositoriesJob::class, fn (ManageAptRepositoriesJob $job): bool => (fn (): array => $this->payload)->call($job)['packages'] === [['name' => 'php8.3-cli', 'installed' => '8.3.1-1', 'available' => '8.3.2-1', 'status' => 'newer']]);
+});
+
+test('a repository change waits while an update run holds the server', function () {
+    SSH::fake();
+    $repository = AptRepositories::parse(VITO_APT_REPOSITORIES_OUTPUT)['repositories'][0];
+    $runLock = $this->server->updateRunLock();
+    $runLock->get();
+
+    $job = (new ManageAptRepositoriesJob($this->server, 'toggle', ['repository' => $repository, 'hash' => VITO_APT_SOURCES_LIST_HASH, 'enabled' => false]))->withFakeQueueInteractions();
+    $job->handle();
+
+    $job->assertReleased(30);
+    expect(SSH::getExecutedCommands())->toBe([]);
+    $runLock->release();
+});
+
+test('service installers and uninstallers leave apt sources alone while a failed restore is unresolved', function () {
     $this->server->update(['os' => OperatingSystem::UBUNTU24]);
     vitoPestFeatureSecurityTestSeedRestoreNeeded($this->server);
+    $this->server->refresh();
 
-    expect(fn () => AptSources::view($this->server->refresh(), 'php-sury'))
-        ->toThrow(SSHCommandError::class, 'A source update failed and the apt files were not restored.');
+    expect(fn () => AptSources::view($this->server, 'mysql', '8.4'))->toThrow(SSHCommandError::class, AptSources::RESTORE_HELD);
+
+    SSH::fake();
+    (new Mise($this->server))->ensureInstalled();
+    $mise = (string) SSH::getExecutedCommands()[0];
+    expect(strpos($mise, 'exit 0'))->toBeLessThan(strpos($mise, AptSources::RESTORE_HELD))
+        ->and($mise)->not->toContain('sudo apt update');
+
+    $nodejs = $this->server->services()->where('type', 'nodejs')->first() ?? Service::factory()->create(['server_id' => $this->server->id, 'type' => 'nodejs', 'name' => 'nodejs', 'version' => '22']);
+    SSH::fake();
+
+    expect(fn () => $nodejs->handler()->uninstall())->toThrow(SSHCommandError::class, AptSources::RESTORE_HELD);
+    expect(SSH::getExecutedCommands())->toBe([]);
 });
 
 test('a failed restore reported by the script is recorded even when the lock stays busy', function () {
@@ -2939,9 +3020,14 @@ test('a failed restore is recorded even when saving the result times out', funct
     $uniqueLock = Mockery::mock(Lock::class);
     $uniqueLock->shouldReceive('get')->andReturn(true);
     $uniqueLock->shouldReceive('release')->andReturn(true);
+    $attempts = 0;
     $stateLock = Mockery::mock(Lock::class);
-    $stateLock->shouldReceive('block')->andThrow(new LockTimeoutException);
-    Cache::shouldReceive('lock')->andReturnUsing(fn (string $key) => str_starts_with($key, 'unique-queue:') ? $uniqueLock : $stateLock);
+    $stateLock->shouldReceive('block')->andReturnUsing(function () use (&$attempts): never {
+        $attempts++;
+
+        throw new LockTimeoutException;
+    });
+    Cache::shouldReceive('lock')->andReturnUsing(fn (string $key) => str_starts_with($key, 'unique-queue:') || str_ends_with($key, ':update-run') ? $uniqueLock : $stateLock);
 
     $job = (new ManageAptRepositoriesJob($this->server, 'migrate', [
         'repository' => $repository,
@@ -2951,7 +3037,8 @@ test('a failed restore is recorded even when saving the result times out', funct
     ]))->withFakeQueueInteractions();
     $job->handle();
     $job->assertFailedWith(RuntimeException::class);
-    $job->failed(new RuntimeException('Could not save the repository list. Run a check to refresh it.', previous: new LockTimeoutException));
+    unserialize(serialize(new ManageAptRepositoriesJob($this->server, 'migrate')))->failed(new RuntimeException('Could not save the repository list. Run a check to refresh it.', previous: new LockTimeoutException));
+    expect($attempts)->toBe(13);
 
     $error = 'The source update failed and the previous source could not be restored: Vito could not restore the original apt files. Backups are kept in /var/backups/vito-apt-abc123.';
     $stored = $this->server->refresh()->feature_data['apt_repositories'];
@@ -3014,7 +3101,7 @@ test('the source scripts render safely', function () {
 
     $server->aptRepositories()->checkMigration($list, str_repeat('a', 64), $target);
     $server->aptRepositories()->checkMigration($main, str_repeat('a', 64), $target);
-    $server->aptRepositories()->migrate($list, str_repeat('a', 64), $target, null);
+    $server->aptRepositories()->migrate($list, str_repeat('a', 64), $target, null, [['name' => 'php8.3-fpm', 'installed' => '8.3.2-1'], ['name' => 'php8.3-cli', 'installed' => '8.3.1-1']]);
     [$checkList, $checkMain, $migrate] = array_map(fn ($command): string => (string) $command, SSH::getExecutedCommands());
 
     expect($checkList)->toContain('trap \'sudo rm -rf "$T"\' EXIT')
@@ -3024,6 +3111,11 @@ test('the source scripts render safely', function () {
         ->and($checkList)->toContain('sudo tee -a "$T/etc/sources.list.d/php.list"')
         ->and($checkMain)->toContain('sudo sed -i \'1,1d\' "$T/etc/sources.list"')
         ->and($checkMain)->not->toContain('sudo rm -f "$T/etc/sources.list"')
+        ->and($checkList)->toContain('[ -z "$PKG_FAIL" ] || echo "VITO_APT_MSG|$PKG_FAIL"')
+        ->and($checkList)->toContain('|| PKG_FAIL="Vito could not read the package list $f."')
+        ->and($checkList)->toContain('|| PKG_FAIL="Vito could not list the installed packages (dpkg-query failed)."')
+        ->and($migrate)->toContain("if [ \"\$PKG_NOW\" != 'php8.3-cli 8.3.1-1\nphp8.3-fpm 8.3.2-1' ]; then")
+        ->and(strpos($migrate, 'PKG_NOW=$(sort -u "$PKG_LIST")'))->toBeLessThan(strpos($migrate, 'B=$(sudo mktemp -d /var/backups/vito-apt-XXXXXX)'))
         ->and($migrate)->toContain('B=$(sudo mktemp -d /var/backups/vito-apt-XXXXXX)')
         ->and($migrate)->toContain('sudo rm -rf "$B"')
         ->and($migrate)->toContain('sudo tee -a \'/etc/apt/sources.list.d/php.list\'')

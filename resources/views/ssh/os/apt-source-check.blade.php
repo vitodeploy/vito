@@ -6,7 +6,6 @@ if [ "$(sudo sha256sum {!! $file !!} | cut -d' ' -f1)" != {!! $hash !!} ]; then
 else
 T=$(mktemp -d)
 trap 'sudo rm -rf "$T"' EXIT
-PKG_LIST="$T/packages"
 sudo mkdir -p "$T"/etc/sources.list.d "$T"/lists/partial "$T"/cache/archives/partial
 sudo cp -rL /etc/apt/sources.list.d/. "$T/etc/sources.list.d/" 2>/dev/null || true
 [ ! -f /etc/apt/sources.list ] || sudo cp /etc/apt/sources.list "$T/etc/"
@@ -25,34 +24,10 @@ DRY_UPDATE=$(sudo DEBIAN_FRONTEND=noninteractive apt-get "${APT_OPTS[@]}" update
 echo VITO_DRY_UPDATE
 printf '%s\n' "$DRY_UPDATE" | sed -E 's#://[^/[:space:]]*@#://#g; s/^/|/'
 echo
-: > "$PKG_LIST"
-INDEXES=$(apt-get indextargets --format '$(FILENAME)' {!! $repoFilter !!} 'Created-By: Packages' 2>/dev/null || true)
-if [ -z "$INDEXES" ]; then
-  echo VITO_DRY_NOLIST
-else
-  ARCHS="$(dpkg --print-architecture) $(dpkg --print-foreign-architectures | tr '\n' ' ') all"
-  for f in $INDEXES; do /usr/lib/apt/apt-helper cat-file "$f" 2>/dev/null || true; echo; done | awk -v archs="$ARCHS" 'BEGIN { n = split(archs, list, " "); for (i = 1; i <= n; i++) ok[list[i]] = 1 } /^Package: / { p = $2 } /^Architecture: / { a = $2 } /^$/ { if (p != "" && (a in ok)) print p; p = ""; a = "" }' | sort -u > "$T/names" || true
-  dpkg-query -W -f='${db:Status-Abbrev} ${Package} ${Version}\n' 2>/dev/null | awk 'NR == FNR {names[$1] = 1; next} $1 == "ii" && ($2 in names) {print $2 " " $3}' "$T/names" - > "$T/candidates" || true
-  while read -r name installed; do
-    if ! MADISON=$(apt-cache madison "$name" < /dev/null 2>/dev/null); then
-      echo "VITO_APT_MSG|Vito could not read package versions from apt (apt-cache madison failed)."
-      break
-    fi
-    [ -n "$MADISON" ] || continue
-    OFFERS=$(printf '%s\n' "$MADISON" | awk -F'|' -v v="$installed" -v m={!! $oldMatch !!} '{ gsub(/[[:space:]]/, "", $2) } index($3, m) { if ($2 == v) old = 1; next } $2 == v { other = 1; next } { versions = versions " " $2 } END { print NR == 0 ? "none" : (old ? "old" : (other ? "other" : ("versions" versions))) }' || true)
-    case "$OFFERS" in
-      old) echo "$name $installed" >> "$PKG_LIST" ;;
-      versions*)
-        NEWEST=1
-        for candidate in ${OFFERS#versions}; do
-          dpkg --compare-versions "$installed" gt "$candidate" || { NEWEST=0; break; }
-        done
-        [ "$NEWEST" = 0 ] || echo "$name $installed" >> "$PKG_LIST"
-        ;;
-      *) ;;
-    esac
-  done < "$T/candidates"
-fi
+PKG_LIST="$T/packages"
+@include('ssh.os.apt-source-packages')
+[ -z "$PKG_NOLIST" ] || echo VITO_DRY_NOLIST
+[ -z "$PKG_FAIL" ] || echo "VITO_APT_MSG|$PKG_FAIL"
 SIM_PKGS=""
 while read -r name installed; do
   [ -n "$name" ] || continue
