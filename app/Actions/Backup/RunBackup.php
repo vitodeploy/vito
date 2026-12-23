@@ -88,6 +88,6 @@ class RunBackup
             'backup-size'
         ));
 
-        $file->store($size);
+        app(ManageBackupFile::class)->store($file, $size);
     }
 }

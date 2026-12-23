@@ -9,9 +9,11 @@ use App\Http\Resources\BackupFileResource;
 use App\Jobs\Backup\DeleteFileJob;
 use App\Models\BackupFile;
 use App\Models\Server;
+use App\Models\ServerLog;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class ManageBackupFile
 {
@@ -22,10 +24,15 @@ class ManageBackupFile
      * as a backup and expires once it is no longer among the latest runs. A
      * file whose restore failed may be missing in storage, so it doesn't count
      * either, but only newer backups expire it. Failed entries that storage
-     * refuses to delete are tried again, a few at a time in turns.
+     * refuses to delete are tried again, a few at a time in turns, and only
+     * after a run that showed that the storage works.
      */
     public function deleteExpired(BackupFile $latest): void
     {
+        if (! $latest->isAvailable()) {
+            return;
+        }
+
         $backup = $latest->backup()->firstOrFail();
         $keep = max(1, $backup->keep_backups);
 
@@ -44,18 +51,39 @@ class ManageBackupFile
             ->sortBy([['updated_at', 'asc'], ['id', 'asc']])
             ->take(self::FAILED_RUNS_PER_RUN);
 
-        if ($latest->isAvailable()) {
-            $oldestKept = $runs
-                ->whereIn('status', [BackupFileStatus::CREATED, BackupFileStatus::RESTORED])
-                ->skip($keep - 1)
-                ->first();
+        $oldestKept = $runs
+            ->whereIn('status', [BackupFileStatus::CREATED, BackupFileStatus::RESTORED])
+            ->skip($keep - 1)
+            ->first();
 
-            $expired = $expired->concat($runs->filter(
-                fn (BackupFile $file): bool => $oldestKept && $file->isAvailable() && $file->id < $oldestKept->id
-            ));
+        $expired->concat($runs->filter(
+            fn (BackupFile $file): bool => $oldestKept && $file->isAvailable() && $file->id < $oldestKept->id
+        ))->each(fn (BackupFile $file) => $this->delete($file));
+    }
+
+    /**
+     * Uploads the finished archive. From then on the backup is usable, so
+     * nothing that goes wrong later makes it a failed run.
+     */
+    public function store(BackupFile $file, string $size): void
+    {
+        $upload = $file->backup->storage->provider()->ssh($file->backup->server)->upload($file->tempPath(), $file->path());
+
+        $file->size = is_numeric($size) ? (int) $size : ($upload['size'] ?? null);
+        $file->status = BackupFileStatus::CREATED;
+        $file->message = null;
+        $file->save();
+
+        $this->deleteTempFile($file);
+    }
+
+    public function deleteTempFile(BackupFile $file): void
+    {
+        try {
+            retry(2, fn () => $file->backup->server->os()->deleteFile($file->tempPath()));
+        } catch (Throwable $e) {
+            ServerLog::log($file->backup->server, 'cleanup-failed-backup', $e->getMessage());
         }
-
-        $expired->each(fn (BackupFile $file) => $this->delete($file));
     }
 
     /**
@@ -121,7 +149,7 @@ class ManageBackupFile
      * Claims the file in one query, so it is never deleted while it is in use.
      * A run that stored nothing becomes or stays failed instead of deleting,
      * so that a deletion that is cut off doesn't make it look like a backup.
-     * MySQL doesn't count a row that already was failed in the same second.
+     * MySQL doesn't count a row that already had this status in the same second.
      *
      * @param  array<int, BackupFileStatus>  $refused
      */
@@ -143,8 +171,10 @@ class ManageBackupFile
                 : ['status' => BackupFileStatus::DELETING, 'message' => null]);
 
         $current = $file->fresh();
+        $repeatable = ! in_array($status, $refused, true)
+            && in_array($status, [BackupFileStatus::FAILED, BackupFileStatus::DELETING], true);
 
-        if ($claimed === 0 && ($status !== BackupFileStatus::FAILED || $current?->status !== $status)) {
+        if ($claimed === 0 && (! $repeatable || $current?->status !== $status)) {
             return false;
         }
 

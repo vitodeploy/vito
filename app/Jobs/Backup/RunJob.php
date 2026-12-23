@@ -55,9 +55,9 @@ class RunJob implements ShouldQueue
                 return;
             }
 
-            if (! $this->isStored()) {
-                $this->store();
-            }
+            $this->isStored()
+                ? app(ManageBackupFile::class)->deleteTempFile($this->file)
+                : $this->store();
 
             app(ManageBackupFile::class)->deleteExpired($this->file);
         });
@@ -70,11 +70,17 @@ class RunJob implements ShouldQueue
 
     /**
      * A deletion of the backup that storage refused has marked a waiting run
-     * as failed, so it is marked as running again before it uploads.
+     * as failed, so it is marked as running again before it uploads. The
+     * status is also set here for plugins that bring their own runBackup().
      */
     private function store(): void
     {
-        $this->file->update(['status' => BackupFileStatus::CREATING]);
+        if ($this->file->status === BackupFileStatus::FAILED) {
+            $this->file->status = BackupFileStatus::CREATING;
+            $this->file->message = null;
+            $this->file->save();
+            $this->broadcastFileUpdate();
+        }
 
         if ($this->backup->type === BackupType::DATABASE) {
             /** @var Service $service */
@@ -106,6 +112,7 @@ class RunJob implements ShouldQueue
             $this->broadcastFileUpdate();
             app(BroadcastBackupUpdate::class)->broadcast($this->backup);
             ServerLog::log($this->backup->server, 'finish-backup-failed', $e->getMessage());
+            app(ManageBackupFile::class)->deleteTempFile($this->file);
             app(ManageBackupFile::class)->deleteExpired($this->file);
 
             return;
@@ -117,9 +124,12 @@ class RunJob implements ShouldQueue
         app(BroadcastBackupUpdate::class)->broadcast($this->backup);
         $this->broadcastFileUpdate();
         ServerLog::log($this->backup->server, 'run-backup-failed', $e->getMessage());
-        $this->cleanup();
-        Notifier::send($this->backup->server, new BackupFailed($this->backup));
-        app(ManageBackupFile::class)->deleteExpired($this->file);
+
+        try {
+            Notifier::send($this->backup->server, new BackupFailed($this->backup));
+        } finally {
+            $this->cleanup();
+        }
     }
 
     /**
@@ -128,19 +138,14 @@ class RunJob implements ShouldQueue
      */
     private function cleanup(): void
     {
-        $deletions = [
-            fn () => $this->backup->server->os()->deleteFile($this->file->tempPath()),
-            fn () => $this->backup->storage->provider()->ssh($this->backup->server)->delete($this->file->path()),
-        ];
+        app(ManageBackupFile::class)->deleteTempFile($this->file);
 
-        foreach ($deletions as $delete) {
-            try {
-                $delete();
-            } catch (StorageFileNotFound) {
-                continue;
-            } catch (Throwable $e) {
-                ServerLog::log($this->backup->server, 'cleanup-failed-backup', $e->getMessage());
-            }
+        try {
+            $this->backup->storage->provider()->ssh($this->backup->server)->delete($this->file->path());
+        } catch (StorageFileNotFound) {
+            return;
+        } catch (Throwable $e) {
+            ServerLog::log($this->backup->server, 'cleanup-failed-backup', $e->getMessage());
         }
     }
 

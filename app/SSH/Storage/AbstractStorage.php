@@ -15,8 +15,6 @@ abstract class AbstractStorage implements Storage
     /**
      * Turns a refused deletion into a StorageFileNotFound when the storage
      * says that the file isn't there.
-     *
-     * @throws SSHError
      */
     protected function deletionError(SSHError $error, View $checkFile): SSHError
     {

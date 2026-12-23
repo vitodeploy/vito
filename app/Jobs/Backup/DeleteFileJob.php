@@ -11,18 +11,26 @@ use App\Models\BackupFile;
 use App\Models\ServerLog;
 use App\Traits\UniqueQueue;
 use Exception;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Str;
 
-class DeleteFileJob implements ShouldQueue
+class DeleteFileJob implements ShouldBeUnique, ShouldQueue
 {
     use Queueable;
     use UniqueQueue;
 
     public bool $deleteWhenMissingModels = true;
 
+    public int $uniqueFor = 7200;
+
     public function __construct(protected BackupFile $file) {}
+
+    public function uniqueId(): string
+    {
+        return (string) $this->file->id;
+    }
 
     public function handle(): void
     {

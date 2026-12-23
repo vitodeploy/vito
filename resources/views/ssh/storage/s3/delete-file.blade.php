@@ -27,7 +27,7 @@ export AWS_SECRET_ACCESS_KEY={!! escapeshellarg($secret) !!}
 export AWS_DEFAULT_REGION={!! escapeshellarg($region) !!}
 export AWS_ENDPOINT_URL={!! escapeshellarg($endpoint) !!}
 
-if aws s3 rm {!! escapeshellarg('s3://'.$bucket.'/'.$src) !!}; then
+if aws s3 rm {!! escapeshellarg('s3://'.$bucket.'/'.$src) !!} --cli-connect-timeout 30; then
     echo "Delete successful"
 else
     echo "VITO_SSH_ERROR" && exit 1

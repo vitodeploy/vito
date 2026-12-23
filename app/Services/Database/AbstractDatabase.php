@@ -2,6 +2,7 @@
 
 namespace App\Services\Database;
 
+use App\Actions\Backup\ManageBackupFile;
 use App\Actions\Database\SyncDatabases;
 use App\Exceptions\ServiceInstallationFailed;
 use App\Exceptions\SSHError;
@@ -277,7 +278,7 @@ abstract class AbstractDatabase extends AbstractService implements Database
             'backup-size'
         ));
 
-        $backupFile->store($size);
+        app(ManageBackupFile::class)->store($backupFile, $size);
     }
 
     /**

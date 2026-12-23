@@ -1053,6 +1053,55 @@ test('ssh storage commands pass special-character credentials and paths unchange
     ]],
 ]);
 
+test('a file counts as missing on ftp only when the server shows a folder without it', function (array $replies, bool $missing, string $path = '/b/db/x.gz') {
+    $storage = StorageProviderModel::factory()->create([
+        'provider' => FTPProvider::id(),
+        'credentials' => ['host' => 'h', 'port' => 21, 'username' => 'u', 'password' => 'p', 'ssl' => false, 'passive' => true],
+    ])->provider()->ssh($this->server);
+    SSH::fake()->execWillFail(' -Q ');
+    rescue(fn () => $storage->delete($path), report: false);
+
+    $curl = '';
+    foreach ($replies as $request => [$code, $output]) {
+        $curl .= '*'.escapeshellarg($request).') printf '.escapeshellarg($output)."; return {$code} ;;\n";
+    }
+    $script = "set -e; curl() {\ncase \"$*\" in\n{$curl}*) return 28 ;;\nesac\n}\n".last(SSH::getExecutedCommands());
+    exec('bash -c '.escapeshellarg($script).' 2>&1', $output, $exitCode);
+
+    expect($exitCode)->toBe(0)
+        ->and(in_array('vito-storage-file-not-found', $output, true))->toBe($missing);
+})->with([
+    'missing, other files there' => [['x.gz' => [78, ''], '-X NLST -a ftp://h:21//b/db/' => [0, '.\n..\nxx.gz\n']], true],
+    'missing, curl 7.68' => [['x.gz' => [19, ''], '-X NLST -a ftp://h:21//b/db/' => [0, '.\n..\nxx.gz\n']], true],
+    'missing, folder empty' => [['x.gz' => [78, ''], '-X NLST -a ftp://h:21//b/db/' => [0, '.\n..\n']], true],
+    'folder may not be read' => [['x.gz' => [78, ''], '-X NLST -a ftp://h:21//b/db/' => [0, '']], false],
+    'listed after all' => [['x.gz' => [78, ''], '-X NLST -a ftp://h:21//b/db/' => [0, './.\r\n./x.gz\r\n']], false],
+    'folder missing' => [['x.gz' => [9, ''], '-X NLST -a ftp://h:21//b/db/' => [9, ''], '-X NLST -a ftp://h:21//b/' => [0, '.\n..\nmydb\n']], true],
+    'folder may not be opened' => [['x.gz' => [9, ''], '-X NLST -a ftp://h:21//b/db/' => [9, ''], '-X NLST -a ftp://h:21//b/' => [0, '.\n..\ndb\n']], false],
+    'encoded folder may not be opened' => [['x.gz' => [9, ''], '-X NLST -a ftp://h:21//b%20b/' => [9, ''], '-X NLST -a ftp://h:21//' => [0, '.\n..\nb b\n']], false, '/b%20b/x.gz'],
+    'folder above may not be read' => [['x.gz' => [9, ''], '-X NLST -a ftp://h:21//b/db/' => [9, ''], '-X NLST -a ftp://h:21//b/' => [0, '']], false],
+    'whole path missing' => [['x.gz' => [9, ''], '-X NLST -a ftp://h:21//b/db/' => [9, ''], '-X NLST -a ftp://h:21//b/' => [9, ''], '-X NLST -a ftp://h:21//' => [0, '.\n..\n']], true],
+    'nothing may be opened' => [['x.gz' => [9, ''], '-X NLST -a ftp://h:21//b/db/' => [9, ''], '-X NLST -a ftp://h:21//b/' => [9, ''], '-X NLST -a ftp://h:21//' => [9, '']], false],
+    'server without -a, other files there' => [['x.gz' => [78, ''], '-X NLST -a ftp://h:21//b/db/' => [19, ''], '-X NLST ftp://h:21//b/db/' => [0, 'xx.gz\n']], true],
+    'server without -a, nothing shown' => [['x.gz' => [78, ''], '-X NLST -a ftp://h:21//b/db/' => [19, ''], '-X NLST ftp://h:21//b/db/' => [0, '']], false],
+    'file exists' => [['x.gz' => [0, '']], false],
+    'login refused' => [['x.gz' => [67, '']], false],
+    'login refused later' => [['x.gz' => [9, ''], '-X NLST -a ftp://h:21//b/db/' => [67, '']], false],
+    'unreachable' => [[], false],
+]);
+
+test('deletions give up on a storage that does not answer', function (string $provider) {
+    Http::fake(['*oauth2/token' => Http::response(['access_token' => 'fresh-access'])]);
+    SSH::fake('Delete successful {"metadata": {}}');
+
+    StorageProviderModel::factory()->create([
+        'provider' => $provider,
+        'credentials' => ['host' => 'h', 'port' => 21, 'username' => 'u', 'password' => 'p', 'ssl' => false, 'passive' => true, 'app_key' => 'k', 'app_secret' => 's', 'refresh_token' => 'r', 'key' => 'k', 'secret' => 's', 'region' => 'r', 'bucket' => 'b', 'api_url' => 'https://s3.test'],
+    ])->provider()->ssh($this->server)->delete('/b/x.gz');
+
+    SSH::assertExecutedContains('connect-timeout 30');
+})->with([FTPProvider::id(), SFTPProvider::id(), Dropbox::id(), S3::id()]);
+
 test('ftp ssh commands render the ssl and passive flags', function (bool $ssl, bool $passive, array $present, array $absent) {
     SSH::fake();
 

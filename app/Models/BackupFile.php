@@ -167,11 +167,9 @@ class BackupFile extends AbstractModel
         return $this->belongsTo(Backup::class);
     }
 
-    public function tempPath(?Server $server = null): string
+    public function tempPath(): string
     {
-        $extension = $this->getBackupExtension();
-
-        return '/home/'.($server ?? $this->backup->server)->getSshUser().'/'.$this->name.$extension;
+        return '/home/'.$this->backup->server->getSshUser().'/'.$this->name.$this->getBackupExtension();
     }
 
     /**
@@ -204,29 +202,9 @@ class BackupFile extends AbstractModel
     }
 
     /**
-     * Uploads the finished archive. From then on the backup is usable, so
-     * nothing that goes wrong later makes it a failed run.
-     */
-    public function store(string $size): void
-    {
-        $server = $this->backup->server;
-        $upload = $this->backup->storage->provider()->ssh($server)->upload($this->tempPath(), $this->path());
-
-        $this->size = is_numeric($size) ? (int) $size : ($upload['size'] ?? null);
-        $this->status = BackupFileStatus::CREATED;
-        $this->message = null;
-        $this->save();
-
-        try {
-            $server->os()->deleteFile($this->tempPath());
-        } catch (Throwable $e) {
-            ServerLog::log($server, 'cleanup-backup-failed', $e->getMessage());
-        }
-    }
-
-    /**
      * A failed run stays failed when storage refuses to delete its file, so
-     * that it can never be restored, and retention tries again later.
+     * that it can never be restored, and retention tries again later. Its
+     * message keeps the reason of the failed run and adds the refusal once.
      */
     public function deleteFile(): void
     {
@@ -237,10 +215,12 @@ class BackupFile extends AbstractModel
             $storage->delete($this->path());
         } catch (Throwable $e) {
             if (! $failedRun || ! $e instanceof StorageFileNotFound) {
-                $message = Str::limit($e->getMessage(), 1000);
-                $alreadyReported = $failedRun && $this->message === $message;
+                $prefix = __('Your storage could not delete the file of this run:');
+                $alreadyReported = $failedRun && str_contains((string) $this->message, $prefix);
                 $this->status = $failedRun ? BackupFileStatus::FAILED : BackupFileStatus::DELETE_FAILED;
-                $this->message = $message;
+                $this->message = $failedRun
+                    ? ltrim(rtrim(Str::before((string) $this->message, $prefix))."\n".$prefix.' '.Str::limit($e->getMessage(), 1000))
+                    : Str::limit($e->getMessage(), 1000);
                 $this->save();
 
                 if (! $alreadyReported) {
