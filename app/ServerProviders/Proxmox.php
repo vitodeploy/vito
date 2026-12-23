@@ -70,7 +70,7 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
             'memory' => $size,
             'disk' => $size,
             'vmid' => ['nullable', 'integer', 'between:100,999999999'],
-            'tags' => ['nullable', 'string', 'regex:/\A'.self::TAG_PATTERN.'(?: *[,;] *'.self::TAG_PATTERN.')*\z/i'],
+            'tags' => ['nullable', 'string', 'max:255', 'regex:/\A'.self::TAG_PATTERN.'(?: *[,;] *'.self::TAG_PATTERN.')*\z/i'],
             'static_ip' => [
                 'nullable',
                 'string',

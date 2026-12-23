@@ -407,6 +407,7 @@ test('cannot create proxmox server with invalid input', function (array $input, 
     'invalid tag' => [['tags' => 'vito, -web'], 'tags'],
     'empty tag' => [['tags' => 'vito;;web'], 'tags'],
     'space inside tag' => [['tags' => 'web server'], 'tags'],
+    'too many tags' => [['tags' => str_repeat('vito,', 51).'v'], 'tags'],
 ]);
 
 test('proxmox configures and starts the vm once the clone finishes', function (array $providerData, string $ipConfig, bool $agent, int $cores, int $memory, string $disk) {

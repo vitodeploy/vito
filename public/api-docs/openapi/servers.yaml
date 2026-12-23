@@ -121,7 +121,8 @@ paths:
                   example: 150
                 tags:
                   type: string
-                  description: Proxmox only. Comma- or semicolon-separated tags to set on the cloned VM. Omit to leave tags unchanged.
+                  maxLength: 255
+                  description: Proxmox only. Comma- or semicolon-separated tags to set on the cloned VM. Each tag starts with a letter, digit or underscore and can also contain '.', '+' and '-'. Omit to leave tags unchanged.
                   example: 'vito, web'
                 static_ip:
                   type: string
