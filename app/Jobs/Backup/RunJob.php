@@ -86,9 +86,9 @@ class RunJob implements ShouldQueue
      */
     public function failed(Exception $e): void
     {
-        ServerLog::log($this->backup->server, 'run-backup-failed', $e->getMessage());
-
         if ($this->isStored()) {
+            ServerLog::log($this->backup->server, 'finish-backup-failed', $e->getMessage());
+
             return;
         }
 
@@ -97,6 +97,7 @@ class RunJob implements ShouldQueue
         $this->file->save();
         app(BroadcastBackupUpdate::class)->broadcast($this->backup);
         $this->broadcastFileUpdate();
+        ServerLog::log($this->backup->server, 'run-backup-failed', $e->getMessage());
         $this->cleanup();
         Notifier::send($this->backup->server, new BackupFailed($this->backup));
         app(ManageBackupFile::class)->deleteExpired($this->file);

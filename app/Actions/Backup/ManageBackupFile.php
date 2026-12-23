@@ -53,7 +53,7 @@ class ManageBackupFile
 
         if (! $this->claim($file)) {
             throw ValidationException::withMessages([
-                'backup' => __('This backup file is being restored or deleted, so it cannot be deleted now.'),
+                'backup' => __('This backup file is in use, so it cannot be deleted now.'),
             ]);
         }
 
@@ -91,13 +91,13 @@ class ManageBackupFile
 
     /**
      * Claims the file in one query, so it is deleted once and never while it
-     * is being restored.
+     * is being created or restored.
      */
     private function claim(BackupFile $file): bool
     {
         $claimed = BackupFile::query()
             ->whereKey($file->id)
-            ->where('status', '!=', BackupFileStatus::DELETING)
+            ->whereNotIn('status', [BackupFileStatus::CREATING, BackupFileStatus::DELETING])
             ->whereNot(fn (Builder $query) => $query
                 ->where('status', BackupFileStatus::RESTORING)
                 ->where('updated_at', '>=', BackupFile::staleBefore()))

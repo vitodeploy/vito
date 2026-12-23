@@ -1389,16 +1389,16 @@ test('neither a file being restored nor its backup can be deleted', function () 
     Bus::assertNotDispatched(DeleteJob::class);
 });
 
-test('a file is marked as deleting before its deletion by hand starts', function () {
+test('a file that came into use since the page loaded is not deleted by hand', function (BackupFileStatus $status) {
     vitoPestFeatureBackupTestKeep(5);
     $stale = $this->backupFile->fresh();
-    $this->backupFile->update(['status' => BackupFileStatus::RESTORING]);
+    $this->backupFile->update(['status' => $status]);
     SSH::fake();
 
     expect(fn () => app(ManageBackupFile::class)->deleteNow($stale))->toThrow(ValidationException::class)
-        ->and($this->backupFile->refresh()->status)->toBe(BackupFileStatus::RESTORING)
+        ->and($this->backupFile->refresh()->status)->toBe($status)
         ->and(SSH::getExecutedCommands())->toBe([]);
-});
+})->with([BackupFileStatus::CREATING, BackupFileStatus::DELETING, BackupFileStatus::RESTORING]);
 
 test('a restore whose job is gone no longer blocks deletion', function (string $route) {
     vitoPestFeatureBackupTestKeep(5);
