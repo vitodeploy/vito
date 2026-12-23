@@ -67,6 +67,7 @@ runs `./target/release/app migrate --force`. The start command is
   `APP_URL` host and its subdomains. To serve aliases, list them **and** the `APP_URL` host in `trust_hosts` in
   `src/app.rs`, because that list replaces the default.
 - The starter supports only PostgreSQL. For MySQL or MariaDB, enable the `database-mysql` Cargo feature.
+  `DATABASE_URL` must start with `mysql://` for MySQL and `mariadb://` for MariaDB.
 - Add `trust_proxies(["127.0.0.1"])` in `src/app.rs`, so the app sees the visitor's IP address and `https`. Behind a
   [load balancer](./load-balancer.md), add its local IP address too.
 - If the app's binary is not built from `src/main.rs`, or a workspace has several, change `app` in the deployment script
