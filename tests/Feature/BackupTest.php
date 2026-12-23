@@ -1589,7 +1589,7 @@ test('a dropbox deletion succeeds only when dropbox confirms it', function (stri
     SSH::assertExecutedContains("echo 'dropbox-reply:'");
     expect($this->backupFile->fresh()?->status)->toBe($deleted ? null : BackupFileStatus::DELETE_FAILED);
 })->with([
-    'deleted' => ["notice {\"env\": \"production\"}\ndropbox-reply:\n{\"metadata\": {\".tag\": \"file\"}}", true],
+    'deleted' => ["notice {\"env\": \"production\"}\ndropbox-reply:\n{\"metadata\": {\"path_lower\": \"/dropbox-reply:/x\"}}", true],
     'already gone' => ['{"error_summary": "path_lookup/not_found/..", "error": {".tag": "path_lookup"}}', true],
     'refused' => ['{"error_summary": "path_write/no_write_permission/.", "error": {".tag": "path_write"}}', false],
     'empty reply' => ['', false],
@@ -1718,7 +1718,7 @@ test('a dropbox upload counts as stored only when dropbox returns the file', fun
     expect($file->refresh()->status)->toBe($status);
     Bus::assertDispatchedTimes(DeleteFileJob::class, $status === BackupFileStatus::CREATED ? 1 : 0);
 })->with([
-    'stored' => ["notice {\"env\": \"production\"}\ndropbox-reply:\n{\"id\": \"id:a4ayc\", \"size\": 1024}", BackupFileStatus::CREATED],
+    'stored' => ["notice {\"env\": \"production\"}\ndropbox-reply:\n{\"path_lower\": \"/dropbox-reply:/x\", \"id\": \"id:a4ayc\", \"size\": 1024}", BackupFileStatus::CREATED],
     'empty reply' => ['', BackupFileStatus::FAILED],
     'html page' => ['<html><body>502 Bad Gateway</body></html>', BackupFileStatus::FAILED],
     'plain text' => ['Error in call to API function "files/upload"', BackupFileStatus::FAILED],

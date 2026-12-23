@@ -91,6 +91,6 @@ class Dropbox extends AbstractStorage
      */
     private function decode(string $output): array
     {
-        return json_decode(Str::match('/\{.*\}/s', Str::afterLast($output, 'dropbox-reply:')), true) ?? [];
+        return json_decode(Str::match('/\{.*\}/s', Str::after($output, 'dropbox-reply:')), true) ?? [];
     }
 }
