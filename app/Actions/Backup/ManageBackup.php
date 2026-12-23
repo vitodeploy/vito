@@ -89,7 +89,9 @@ class ManageBackup
 
             return Backup::query()
                 ->whereKey($backup->id)
-                ->whereNull('status')
+                ->where(fn (Builder $query) => $query
+                    ->whereNull('status')
+                    ->orWhere('updated_at', '<', BackupFile::staleBefore()))
                 ->whereDoesntHave('files', fn (Builder $query) => $query
                     ->where('status', BackupFileStatus::RESTORING)
                     ->where('updated_at', '>=', BackupFile::staleBefore()))

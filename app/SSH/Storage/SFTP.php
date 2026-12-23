@@ -37,10 +37,14 @@ class SFTP extends AbstractStorage
      */
     public function delete(string $src): void
     {
-        $this->server->ssh()->exec(
-            view('ssh.storage.sftp.delete-file', $this->data('', ['src' => $src])),
-            'delete-from-sftp'
-        );
+        try {
+            $this->server->ssh()->exec(
+                view('ssh.storage.sftp.delete-file', $this->data('', ['src' => $src])),
+                'delete-from-sftp'
+            );
+        } catch (SSHError $e) {
+            throw $this->deletionError($e, view('ssh.storage.sftp.check-file', $this->data($src, [])));
+        }
     }
 
     /**

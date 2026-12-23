@@ -4,7 +4,6 @@ namespace App\Actions\Backup;
 
 use App\DTOs\SocketEventDTO;
 use App\Enums\BackupFileStatus;
-use App\Enums\BackupStatus;
 use App\Enums\BackupType;
 use App\Enums\DatabaseStatus;
 use App\Events\SocketEvent;
@@ -15,7 +14,6 @@ use App\Models\Backup;
 use App\Models\BackupFile;
 use App\Models\Database;
 use Closure;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -83,7 +81,7 @@ class RestoreBackup
                     BackupFileStatus::RESTORE_FAILED,
                     BackupFileStatus::DELETE_FAILED,
                 ])
-                ->whereDoesntHave('backup', fn (Builder $query) => $query->where('status', BackupStatus::DELETING))
+                ->whereNotIn('backup_id', Backup::query()->select('id')->beingDeleted())
                 ->update(['status' => BackupFileStatus::RESTORING])];
         });
 

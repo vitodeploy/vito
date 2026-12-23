@@ -25,12 +25,15 @@ class RestoreFileJob implements ShouldQueue
 
     public int $timeout;
 
+    protected ?string $claimedAt = null;
+
     public function __construct(
         protected BackupFile $backupFile,
         protected string $restorePath,
         protected string $owner,
         protected string $permissions,
     ) {
+        $this->claimedAt = $backupFile->getRawOriginal('updated_at');
         $this->timeout = max(300, (int) config('core.backup_run_timeout'));
     }
 
@@ -44,7 +47,7 @@ class RestoreFileJob implements ShouldQueue
         $server = $this->backupFile->backup->server;
 
         $this->run("backup-file-{$this->backupFile->id}", function () use ($server) {
-            if ($this->backupFile->status !== BackupFileStatus::RESTORING) {
+            if (! $this->backupFile->isRestoringSince($this->claimedAt)) {
                 return;
             }
 
@@ -71,7 +74,7 @@ class RestoreFileJob implements ShouldQueue
     {
         $server = $this->backupFile->backup->server;
 
-        if ($this->backupFile->fresh()?->status !== BackupFileStatus::RESTORING) {
+        if (! $this->backupFile->isRestoringSince($this->claimedAt)) {
             ServerLog::log($server, 'restore-file-failed', $e->getMessage());
 
             return;

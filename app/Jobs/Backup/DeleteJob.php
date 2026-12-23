@@ -58,6 +58,9 @@ class DeleteJob implements ShouldQueue
         });
     }
 
+    /**
+     * Leaves a file alone whose own deletion started a moment ago.
+     */
     public function failed(Exception $e): void
     {
         ServerLog::log($this->backup->server, 'delete-backup-failed', $e->getMessage());
@@ -68,6 +71,7 @@ class DeleteJob implements ShouldQueue
                 $this->backup->save();
                 $this->backup->files()
                     ->where('status', BackupFileStatus::DELETING)
+                    ->where('updated_at', '<', now()->subSeconds($this->lockSeconds()))
                     ->update(['status' => BackupFileStatus::DELETE_FAILED]);
             });
 

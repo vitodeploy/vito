@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\BackupFileStatus;
 use App\Enums\BackupType;
+use App\Exceptions\StorageFileNotFound;
 use App\Facades\Notifier;
 use App\Notifications\FailedToDeleteBackupFileFromProvider;
 use App\StorageProviders\Dropbox;
@@ -71,7 +72,18 @@ class BackupFile extends AbstractModel
      */
     public static function staleBefore(): Carbon
     {
-        return now()->subSeconds(3600 + max(3600, (int) config('core.backup_run_timeout')));
+        return now()->subSeconds(2 * max(3600, (int) config('core.backup_run_timeout')));
+    }
+
+    /**
+     * Whether the restore that claimed the file at the given time still has it.
+     */
+    public function isRestoringSince(?string $claimedAt): bool
+    {
+        $file = $this->fresh();
+
+        return $file?->status === BackupFileStatus::RESTORING
+            && ($claimedAt === null || $file->getRawOriginal('updated_at') === $claimedAt);
     }
 
     public function isLocal(): bool
@@ -175,24 +187,51 @@ class BackupFile extends AbstractModel
     }
 
     /**
-     * @param  bool  $failedRun  A failed run usually stored nothing, so its entry goes even when storage can't delete the file.
+     * Uploads the finished archive. From then on the backup is usable, so
+     * nothing that goes wrong later makes it a failed run.
      */
-    public function deleteFile(bool $failedRun = false): void
+    public function store(string $size): void
     {
+        $server = $this->backup->server;
+        $upload = $this->backup->storage->provider()->ssh($server)->upload($this->tempPath(), $this->path());
+
+        $this->size = is_numeric($size) ? (int) $size : ($upload['size'] ?? null);
+        $this->status = BackupFileStatus::CREATED;
+        $this->message = null;
+        $this->save();
+
+        try {
+            $server->os()->deleteFile($this->tempPath());
+        } catch (Throwable $e) {
+            ServerLog::log($server, 'cleanup-backup-failed', $e->getMessage());
+        }
+    }
+
+    /**
+     * A failed run stays failed when storage refuses to delete its file, so
+     * that it can never be restored, and retention tries again later.
+     */
+    public function deleteFile(): void
+    {
+        $failedRun = $this->status === BackupFileStatus::FAILED;
+
         try {
             $storage = $this->backup->storage->provider()->ssh($this->backup->server);
             $storage->delete($this->path());
         } catch (Throwable $e) {
-            if (! $failedRun) {
-                $this->status = BackupFileStatus::DELETE_FAILED;
-                $this->message = Str::limit($e->getMessage(), 1000);
+            if (! $failedRun || ! $e instanceof StorageFileNotFound) {
+                $message = Str::limit($e->getMessage(), 1000);
+                $alreadyReported = $failedRun && $this->message === $message;
+                $this->status = $failedRun ? BackupFileStatus::FAILED : BackupFileStatus::DELETE_FAILED;
+                $this->message = $message;
                 $this->save();
-                Notifier::send($this->backup->server, new FailedToDeleteBackupFileFromProvider($this));
+
+                if (! $alreadyReported) {
+                    Notifier::send($this->backup->server, new FailedToDeleteBackupFileFromProvider($this));
+                }
 
                 return;
             }
-
-            ServerLog::log($this->backup->server, 'delete-failed-backup-file', "{$this->path()}: {$e->getMessage()}");
         }
 
         $this->delete();

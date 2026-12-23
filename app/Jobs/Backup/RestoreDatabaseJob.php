@@ -27,10 +27,13 @@ class RestoreDatabaseJob implements ShouldQueue
 
     public int $timeout;
 
+    protected ?string $claimedAt = null;
+
     public function __construct(
         protected BackupFile $backupFile,
         protected Database $database,
     ) {
+        $this->claimedAt = $backupFile->getRawOriginal('updated_at');
         $this->timeout = max(300, (int) config('core.backup_run_timeout'));
     }
 
@@ -42,7 +45,7 @@ class RestoreDatabaseJob implements ShouldQueue
     public function handle(): void
     {
         $this->run("database-{$this->database->id}", function () {
-            if ($this->backupFile->status !== BackupFileStatus::RESTORING) {
+            if (! $this->backupFile->isRestoringSince($this->claimedAt)) {
                 return;
             }
 
@@ -63,7 +66,7 @@ class RestoreDatabaseJob implements ShouldQueue
     {
         $server = $this->database->server;
 
-        if ($this->backupFile->fresh()?->status !== BackupFileStatus::RESTORING) {
+        if (! $this->backupFile->isRestoringSince($this->claimedAt)) {
             ServerLog::log($server, 'restore-database-failed', $e->getMessage());
 
             return;

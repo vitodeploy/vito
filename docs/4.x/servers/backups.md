@@ -161,7 +161,7 @@ Changing the prefix only affects new backup files. Existing files, including tho
 Vito deletes the oldest backups only after a new one is stored successfully. While a backup runs, your storage therefore holds one file more than the number you chose, so leave room for it.
 
 - **Failed or unfinished runs** don't count as backups and never cause a good backup to be deleted.
-- **Failed entries** stay in the files list until they are no longer among the latest runs. If you keep 5 backups, a failed entry is removed once there are 5 newer runs. Vito also deletes anything the failed run left in your storage, if it can reach it.
+- **Failed entries** stay in the files list until they are no longer among the latest runs. If you keep 5 backups, a failed entry is removed once there are 5 newer runs. Vito also deletes anything the failed run left in your storage. If your storage refuses that, the entry stays and Vito tries again after later runs.
 - **A backup that is being restored** is not deleted, and you can't delete it by hand until the restore ends. If it is due for deletion, it goes after a later successful backup.
 - **A backup whose last restore failed** doesn't count either, because its file may be missing. It goes once there are enough newer backups.
 - **A lower number to keep** takes effect after the next successful backup.

@@ -37,10 +37,14 @@ class FTP extends AbstractStorage
      */
     public function delete(string $src): void
     {
-        $this->server->ssh()->exec(
-            view('ssh.storage.ftp.delete-file', $this->data('', ['src' => $src])),
-            'delete-from-ftp'
-        );
+        try {
+            $this->server->ssh()->exec(
+                view('ssh.storage.ftp.delete-file', $this->data('', ['src' => $src])),
+                'delete-from-ftp'
+            );
+        } catch (SSHError $e) {
+            throw $this->deletionError($e, view('ssh.storage.ftp.check-file', $this->data($src, [])));
+        }
     }
 
     /**

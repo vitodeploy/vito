@@ -15,11 +15,14 @@ use Illuminate\Validation\ValidationException;
 
 class ManageBackupFile
 {
+    private const int FAILED_RUNS_PER_RUN = 10;
+
     /**
      * Only a stored backup expires older backups. A failed entry never counts
      * as a backup and expires once it is no longer among the latest runs. A
      * file whose restore failed may be missing in storage, so it doesn't count
-     * either, but only newer backups expire it.
+     * either, but only newer backups expire it. Failed entries that storage
+     * refuses to delete are tried again, oldest first and a few at a time.
      */
     public function deleteExpired(BackupFile $latest): void
     {
@@ -36,7 +39,9 @@ class ManageBackupFile
             ->orderByDesc('id')
             ->get();
 
-        $expired = $runs->skip($keep)->reject(fn (BackupFile $file): bool => $file->isAvailable());
+        $expired = $runs->skip($keep)
+            ->reject(fn (BackupFile $file): bool => $file->isAvailable())
+            ->take(-self::FAILED_RUNS_PER_RUN);
 
         if ($latest->isAvailable()) {
             $oldestKept = $runs
@@ -57,28 +62,24 @@ class ManageBackupFile
      */
     public function deleteNow(BackupFile $file): void
     {
-        $status = $this->claim($file);
-
-        if ($status === null) {
+        if (! $this->claim($file)) {
             throw ValidationException::withMessages([
                 'backup' => __('This backup file is in use, so it cannot be deleted now.'),
             ]);
         }
 
-        $file->deleteFile($status === BackupFileStatus::FAILED);
+        $file->deleteFile();
     }
 
     /**
      * Also takes unfinished runs and deletions that were cut off, because the
      * whole backup goes. A file being restored stays. DeleteJob holds the lock
-     * of RunJob, so an unfinished run isn't uploading and counts as failed.
+     * of RunJob, so an unfinished run isn't uploading.
      */
     public function deleteWithBackup(BackupFile $file): void
     {
-        $status = $this->claim($file, []);
-
-        if ($status !== null) {
-            $file->deleteFile(in_array($status, [BackupFileStatus::CREATING, BackupFileStatus::FAILED], true));
+        if ($this->claim($file, [])) {
+            $file->deleteFile();
         }
     }
 
@@ -96,9 +97,7 @@ class ManageBackupFile
             return;
         }
 
-        $status = $this->claim($file);
-
-        if ($status === null) {
+        if (! $this->claim($file)) {
             return;
         }
 
@@ -108,19 +107,20 @@ class ManageBackupFile
             data: new BackupFileResource($file),
         ));
 
-        dispatch(new DeleteFileJob($file, $status === BackupFileStatus::FAILED))->onQueue('ssh');
+        dispatch(new DeleteFileJob($file))->onQueue('ssh');
     }
 
     /**
-     * Claims the file in one query, so it is never deleted while it is in use,
-     * and returns the status it had, or null when it could not be claimed.
+     * Claims the file in one query, so it is never deleted while it is in use.
+     * A run that stored nothing becomes or stays failed instead of deleting,
+     * so that a deletion that is cut off doesn't make it look like a backup.
      *
      * @param  array<int, BackupFileStatus>  $refused
      */
     private function claim(
         BackupFile $file,
         array $refused = [BackupFileStatus::CREATING, BackupFileStatus::DELETING],
-    ): ?BackupFileStatus {
+    ): bool {
         $status = $file->fresh()?->status;
 
         $claimed = BackupFile::query()
@@ -130,17 +130,16 @@ class ManageBackupFile
             ->whereNot(fn (Builder $query) => $query
                 ->where('status', BackupFileStatus::RESTORING)
                 ->where('updated_at', '>=', BackupFile::staleBefore()))
-            ->update([
-                'status' => BackupFileStatus::DELETING,
-                'message' => null,
-            ]);
+            ->update(in_array($status, [BackupFileStatus::CREATING, BackupFileStatus::FAILED], true)
+                ? ['status' => BackupFileStatus::FAILED]
+                : ['status' => BackupFileStatus::DELETING, 'message' => null]);
 
         if ($claimed === 0) {
-            return null;
+            return false;
         }
 
         $file->refresh();
 
-        return $status;
+        return true;
     }
 }

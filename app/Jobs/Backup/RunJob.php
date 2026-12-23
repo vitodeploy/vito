@@ -7,9 +7,9 @@ use App\Actions\Backup\ManageBackupFile;
 use App\Actions\Backup\RunBackup;
 use App\DTOs\SocketEventDTO;
 use App\Enums\BackupFileStatus;
-use App\Enums\BackupStatus;
 use App\Enums\BackupType;
 use App\Events\SocketEvent;
+use App\Exceptions\StorageFileNotFound;
 use App\Facades\Notifier;
 use App\Http\Resources\BackupFileResource;
 use App\Models\Backup;
@@ -49,7 +49,7 @@ class RunJob implements ShouldQueue
     public function handle(): void
     {
         $this->run("backup-{$this->backup->id}", function () {
-            if ($this->backup->status === BackupStatus::DELETING) {
+            if ($this->backup->isBeingDeleted()) {
                 $this->release(30);
 
                 return;
@@ -91,12 +91,15 @@ class RunJob implements ShouldQueue
 
     /**
      * An error after the backup was stored, such as a worker dying before it
-     * finished the job, must not turn a good backup into a failed one.
+     * finished the job, must not turn a good backup into a failed one. The job
+     * still has to save its status and delete older backups then.
      */
     public function failed(Exception $e): void
     {
         if ($this->isStored()) {
+            $this->file->save();
             ServerLog::log($this->backup->server, 'finish-backup-failed', $e->getMessage());
+            app(ManageBackupFile::class)->deleteExpired($this->file);
 
             return;
         }
@@ -126,6 +129,8 @@ class RunJob implements ShouldQueue
         foreach ($deletions as $delete) {
             try {
                 $delete();
+            } catch (StorageFileNotFound) {
+                continue;
             } catch (Throwable $e) {
                 ServerLog::log($this->backup->server, 'cleanup-failed-backup', $e->getMessage());
             }

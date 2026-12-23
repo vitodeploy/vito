@@ -20,20 +20,14 @@ class DeleteFileJob implements ShouldQueue
     use Queueable;
     use UniqueQueue;
 
-    /**
-     * Not promoted, so that jobs queued before an upgrade still have the default.
-     */
-    protected bool $failedRun = false;
+    public bool $deleteWhenMissingModels = true;
 
-    public function __construct(protected BackupFile $file, bool $failedRun = false)
-    {
-        $this->failedRun = $failedRun;
-    }
+    public function __construct(protected BackupFile $file) {}
 
     public function handle(): void
     {
         $this->run("backup-file-{$this->file->id}", function () {
-            if ($this->file->status !== BackupFileStatus::DELETING) {
+            if (! in_array($this->file->status, [BackupFileStatus::DELETING, BackupFileStatus::FAILED], true)) {
                 return;
             }
 
@@ -41,7 +35,7 @@ class DeleteFileJob implements ShouldQueue
             $projectId = $backup->server->project_id;
             $fileId = $this->file->id;
 
-            $this->file->deleteFile($this->failedRun);
+            $this->file->deleteFile();
 
             if ($this->file->exists) {
                 SocketEvent::dispatch(new SocketEventDTO(

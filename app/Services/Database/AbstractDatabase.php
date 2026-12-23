@@ -277,15 +277,7 @@ abstract class AbstractDatabase extends AbstractService implements Database
             'backup-size'
         ));
 
-        $backupFile->backup->storage->provider()->ssh($this->service->server)->upload(
-            $backupFile->tempPath(),
-            $backupFile->path(),
-        );
-
-        $this->service->server->os()->deleteFile($backupFile->tempPath());
-
-        $backupFile->size = is_numeric($size) ? (int) $size : null;
-        $backupFile->save();
+        $backupFile->store($size);
     }
 
     /**

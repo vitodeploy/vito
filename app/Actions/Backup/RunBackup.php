@@ -4,7 +4,6 @@ namespace App\Actions\Backup;
 
 use App\DTOs\SocketEventDTO;
 use App\Enums\BackupFileStatus;
-use App\Enums\BackupStatus;
 use App\Enums\BackupType;
 use App\Events\SocketEvent;
 use App\Http\Resources\BackupFileResource;
@@ -23,7 +22,7 @@ class RunBackup
      */
     public function run(Backup $backup): BackupFile
     {
-        if ($backup->fresh()?->status === BackupStatus::DELETING) {
+        if ($backup->isBeingDeleted()) {
             throw ValidationException::withMessages([
                 'backup' => __('This backup is being deleted and cannot run.'),
             ]);
@@ -89,14 +88,6 @@ class RunBackup
             'backup-size'
         ));
 
-        $upload = $backup->storage->provider()->ssh($server)->upload(
-            $tempZipPath,
-            $file->path()
-        );
-
-        $server->os()->deleteFile($tempZipPath);
-
-        $file->size = is_numeric($size) ? (int) $size : ($upload['size'] ?? null);
-        $file->save();
+        $file->store($size);
     }
 }
