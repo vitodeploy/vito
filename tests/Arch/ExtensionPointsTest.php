@@ -2,18 +2,33 @@
 
 use App\ComponentCapabilities\AbstractComponentCapability;
 use App\DNSProviders\AbstractDNSProvider;
+use App\Models\DNSProvider;
+use App\Models\NotificationChannel;
+use App\Models\Server;
+use App\Models\ServerProvider;
+use App\Models\SourceControl;
+use App\Models\StorageProvider;
 use App\NotificationChannels\AbstractNotificationChannel;
+use App\NotificationChannels\Discord;
+use App\NotificationChannels\Slack;
 use App\RuntimePresets\AbstractRuntimePreset;
 use App\ServerProviders\AbstractProvider;
+use App\ServerProviders\Proxmox;
 use App\Services\AbstractService;
 use App\SiteTypes\AbstractSiteType;
 use App\SourceControlProviders\AbstractSourceControlProvider;
+use App\SourceControlProviders\Gitea;
+use App\SourceControlProviders\Gitlab;
 use App\StorageProviders\AbstractStorageProvider;
+use App\StorageProviders\FTP;
+use App\StorageProviders\S3;
+use App\StorageProviders\SFTP;
 use App\Tooling\AbstractTooling;
 use App\WorkflowActions\AbstractWorkflowAction;
 use Forjed\InertiaTable\Table;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Notifications\Notification;
+use Illuminate\Support\Str;
 use Tests\ArchTestCase;
 
 const PRESENTATION_LAYER = ['App\Http\Controllers', 'Inertia\Inertia'];
@@ -128,3 +143,35 @@ arch('storage providers do not reach into the http layer')
 arch('tooling does not reach into the http layer')
     ->expect('App\Tooling')
     ->not->toUse(PRESENTATION_LAYER);
+
+it('checks every address a user can choose before a provider contacts it', function (): void {
+    $providers = [
+        ...array_map(fn (array $config): array => [$config['handler'], (new SourceControl)->forceFill(['provider' => 'x']), 'createRules', [[]]], array_values(config('source-control.providers'))),
+        ...array_map(fn (array $config): array => [$config['handler'], new StorageProvider, 'validationRules', []], array_values(config('storage-provider.providers'))),
+        ...array_map(fn (array $config): array => [$config['handler'], new NotificationChannel, 'createRules', [[]]], array_values(config('notification-channel.providers'))),
+        ...array_map(fn (array $config): array => [$config['handler'], new ServerProvider, 'credentialValidationRules', [[]]], array_values(config('server-provider.providers'))),
+        ...array_map(fn (array $config): array => [$config['handler'], new DNSProvider, 'validationRules', [[]]], array_values(config('dns-provider.providers'))),
+    ];
+    $offenders = [];
+    $checked = [];
+
+    foreach ($providers as [$class, $model, $method, $arguments]) {
+        $provider = $model instanceof ServerProvider ? new $class($model, new Server) : new $class($model);
+        $fields = preg_grep('/(url|host|endpoint|address)$/', array_keys($provider->{$method}(...$arguments)));
+
+        if ($fields === []) {
+            continue;
+        }
+
+        $source = (string) file_get_contents((string) (new ReflectionClass($class))->getFileName());
+        $checked[] = $class;
+
+        if (! Str::contains($source, ['new OutboundAddress(', 'outboundAddress()', 'selfHostedClient(', 'postToWebhook('])
+            || (Str::contains($source, 'Http::') && ! Str::contains($source, 'new OutboundAddress('))) {
+            $offenders[] = $class;
+        }
+    }
+
+    expect($offenders)->toBe([])
+        ->and($checked)->toContain(Gitea::class, Gitlab::class, S3::class, FTP::class, SFTP::class, Slack::class, Discord::class, Proxmox::class);
+});
