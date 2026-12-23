@@ -72,8 +72,8 @@ details of that process:
 
 Vito sends the visitor's details to your app in `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host`, and the
 visitor's IP address alone in `X-Real-IP`. When the request comes through a load balancer or proxy on a private network,
-`X-Real-IP` is the address that proxy reported. A proxy on a public address isn't trusted for `X-Real-IP`; read
-`X-Forwarded-For` instead. On Nginx and Apache, `X-Forwarded-Proto` is the scheme the proxy or client reported, so don't
+`X-Real-IP` is the address that proxy reported. A proxy on a public address isn't trusted for `X-Real-IP`; on Nginx
+and Apache, read `X-Forwarded-For` instead. Caddy puts that proxy's own address in both headers. On Nginx and Apache, `X-Forwarded-Proto` is the scheme the proxy or client reported, so don't
 use it to decide who may access something. Existing sites get these headers when their VHost is next regenerated.
 
 The worker status updates in real time. It begins as `pending_deploy` until the worker has been
