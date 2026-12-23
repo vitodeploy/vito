@@ -172,15 +172,10 @@ VitoDeploy is a Laravel project which means you can follow [Laravel Documentatio
 here we will recommend only one way.
 
 VitoDeploy uses OpenSSL keys to connect to your servers so you can manage them, Every Vito instance should have its own
-public and private key to do so. With the following command, you can generate a key pair.
-
-If you're using Mac or Linux, You can run it on your terminal. If you're using Windows, You can run it on the app
-container after booting up the app via Laravel Sail.
+public and private key to do so. With the following command, you can generate a key pair after you installed the dependencies.
 
 ```sh
-openssl genpkey -algorithm RSA -out /PATH_TO_VITO/storage/ssh-private.pem
-chmod 600 /PATH_TO_VITO/storage/ssh-private.pem
-ssh-keygen -y -f /PATH_TO_VITO/storage/ssh-private.pem > /PATH_TO_VITO/storage/ssh-public.key
+php artisan ssh-key:generate
 ```
 
 ### Laravel Sail

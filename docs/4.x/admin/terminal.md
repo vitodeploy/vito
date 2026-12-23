@@ -43,14 +43,17 @@ connect to Custom servers to authenticate, and are then removed from the target 
 re-generate them if needed.
 
 ```bash
-php artisan ssh-key:generate {--force}
+php artisan ssh-key:generate {--force} {--upgrade}
 ```
+
+`--force` replaces the keys. `--upgrade` replaces them only if they were created before version 4.4.0. Vito runs it for you after an
+update.
 
 The keys are located in the `storage` directory.
 
 :::warning
-Always keep a backup of your existing keys before running this command. Servers connected with the
-old keys will no longer be reachable once the keys change.
+If you put the public key on new machines with a script or an image, use the new key there after you replace it. Servers that are
+already in Vito are not affected.
 :::
 
 ## Maintenance commands

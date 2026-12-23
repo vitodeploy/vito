@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Actions\Bootstrap\GetBootstrap;
+use App\Actions\Server\GenerateInstanceKey;
 use App\Http\Controllers\Controller;
 use Exception;
 use Illuminate\Http\RedirectResponse;
@@ -133,6 +135,10 @@ class VitoSettingController extends Controller
         } finally {
             umask($umask);
             File::deleteDirectory($extractPath);
+        }
+
+        if (! app(GenerateInstanceKey::class)->ensure()) {
+            GetBootstrap::forgetVersion();
         }
 
         Artisan::call('optimize');
