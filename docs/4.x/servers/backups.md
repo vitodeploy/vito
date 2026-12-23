@@ -83,6 +83,10 @@ You can restore a database backup to another database.
 :::
 
 :::warning
+Everything in a backup file runs with full database rights on the target server: as the `root` user on MySQL and MariaDB, and as the superuser `postgres` on PostgreSQL. Restore a backup to another server only if you trust the server it was taken from.
+:::
+
+:::warning
 Database backups created in **v3.x are stored as `.zip` and cannot be restored in v4.x**. v4 stores database backups as compressed `.sql.gz` archives and can only restore backups created in v4. After upgrading, take a fresh database backup so you have a restorable v4 copy. See [Breaking Changes](../prologue/breaking-changes#database-backup-format) for details. (File/directory backups are unaffected.)
 :::
 

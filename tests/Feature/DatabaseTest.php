@@ -424,3 +424,9 @@ test('the owner of a postgresql database is quoted in privilege changes', functi
 
     expect($script)->toContain("SELECT replace(pg_catalog.pg_get_userbyid(d.datdba), '\\\"', '\\\"\\\"')");
 });
+
+test('mysql and mariadb restores only run sql', function (string $engine) {
+    $script = (string) view("ssh.services.database.$engine.restore", ['database' => 'app', 'path' => '/tmp/x.sql.gz']);
+
+    expect($script)->toContain($engine.' --binary-mode -u root');
+})->with(['mysql', 'mariadb']);
