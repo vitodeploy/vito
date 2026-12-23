@@ -9,7 +9,7 @@ BUILT=$(cargo build --release --message-format=json 2> /dev/null | sed -n 's|.*"
 BIN=$(printf '%s\n' "$BUILT" | sed -n 's|.*/src/main\.rs ||p')
 if [ ! -f "$BIN" ]; then
   # Without this, a site would keep starting the app of an earlier build.
-  case "$BUILT" in *" $PWD/target/release/app"*) ;; *) rm -f target/release/app ;; esac
+  printf '%s\n' "$BUILT" | grep -q " $(pwd -P)/target/release/app$" || rm -f target/release/app
 elif ! [ "$BIN" -ef target/release/app ]; then
   ln -sfn "$BIN" target/release/app
 fi
