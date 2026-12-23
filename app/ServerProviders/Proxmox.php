@@ -389,11 +389,7 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
      */
     private function destroyVm(): void
     {
-        $config = $this->request('GET', $this->vmPath().'/config');
-
-        if (! str_contains((string) ($config['description'] ?? ''), $this->marker())) {
-            throw new ServerProviderError('Proxmox VM '.$this->server->provider_data['vmid'].' was not created for this server.');
-        }
+        $this->ensureOwnVm();
 
         if ($this->vmRunning()) {
             $this->waitForTask((string) $this->request('POST', $this->vmPath().'/status/stop'));
@@ -403,6 +399,19 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
             'purge' => 1,
             'destroy-unreferenced-disks' => 1,
         ]);
+    }
+
+    /**
+     * @throws ServerProviderError
+     * @throws ConnectionException
+     */
+    private function ensureOwnVm(): void
+    {
+        $config = $this->request('GET', $this->vmPath().'/config');
+
+        if (! str_contains((string) ($config['description'] ?? ''), $this->marker())) {
+            throw new ServerProviderError('Proxmox VM '.$this->server->provider_data['vmid'].' was not created for this server.');
+        }
     }
 
     private function marker(): string
@@ -449,6 +458,7 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
             $config['tags'] = $data['tags'];
         }
 
+        $this->ensureOwnVm();
         $this->request('PUT', $this->vmPath().'/config', $config);
         $this->resizeBootDisk($size['disk']);
 

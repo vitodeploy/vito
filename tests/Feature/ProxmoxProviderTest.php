@@ -421,6 +421,7 @@ test('proxmox configures and starts the vm once the clone finishes', function (a
         '*/api2/json/nodes/pve/tasks/*' => Http::response(['data' => ['status' => 'stopped', 'exitstatus' => 'OK']]),
         '*/api2/json/nodes/pve/qemu/101/config' => fn (Request $request) => $request->method() === 'GET'
             ? Http::response(['data' => [
+                'description' => 'Managed by Vito (server #'.$this->server->id.')',
                 'boot' => 'order=scsi0;ide2;net0',
                 'ide2' => 'local-lvm:vm-101-cloudinit,media=cdrom',
                 'scsi0' => 'local-lvm:vm-101-disk-0,size=3584M',
@@ -469,7 +470,10 @@ test('proxmox does not shrink the disk or restart a running vm on retry', functi
     Http::fake([
         '*/api2/json/nodes/pve/tasks/*' => Http::response(['data' => ['status' => 'stopped', 'exitstatus' => 'OK']]),
         '*/api2/json/nodes/pve/qemu/101/config' => fn (Request $request) => $request->method() === 'GET'
-            ? Http::response(['data' => ['scsi0' => 'local-lvm:vm-101-disk-0,size=80G']])
+            ? Http::response(['data' => [
+                'description' => 'Managed by Vito (server #'.$this->server->id.')',
+                'scsi0' => 'local-lvm:vm-101-disk-0,size=80G',
+            ]])
             : Http::response(['data' => null]),
         '*/api2/json/nodes/pve/qemu/101/status/current' => Http::response(['data' => ['status' => 'running']]),
         '*' => Http::response(['data' => null]),
@@ -487,6 +491,27 @@ test('proxmox does not shrink the disk or restart a running vm on retry', functi
     'same size' => [[]],
     'larger template disk' => [['plan' => 'custom', 'cores' => 3, 'memory' => 32, 'disk' => 60]],
 ]);
+
+test('proxmox does not configure a vm that reused the id of its clone', function () {
+    $this->server->update([
+        'provider_data' => array_merge($this->server->provider_data, [
+            'task' => 'UPID:pve:0001:qmclone:9000:vito@pve!vito:',
+        ]),
+    ]);
+
+    Http::fake([
+        '*/api2/json/nodes/pve/tasks/*' => Http::response(['data' => ['status' => 'stopped', 'exitstatus' => 'OK']]),
+        '*/api2/json/nodes/pve/qemu/101/config' => Http::response(['data' => [
+            'description' => 'Managed by Vito (server #'.($this->server->id + 1).')',
+        ]]),
+        '*' => Http::response(['data' => null]),
+    ]);
+
+    expect(fn () => $this->server->provider()->isRunning())
+        ->toThrow(ServerProviderError::class, 'Proxmox VM 101 was not created for this server.');
+
+    Http::assertNotSent(fn (Request $request): bool => $request->method() !== 'GET');
+});
 
 test('proxmox fails the install when the clone task fails', function () {
     $this->server->update([
