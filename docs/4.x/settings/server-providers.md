@@ -236,6 +236,8 @@ When you [create a server](../servers/create.md) on a Proxmox connection:
 | 2xlarge | 16 | 32 GB | 640 GB |
 
 - **Operating System** must be a version with a template on the connection.
+- **VM ID** is optional. Enter a free ID from 100 to 999999999, or leave it empty to use the next free one. If the ID is already taken, Vito shows the Proxmox error and leaves the existing VM alone.
+- **Tags** are optional. Separate them with commas or semicolons, for example `vito, web`. Leave the field empty to keep the template's tags.
 - **Static IP (CIDR)** and **Gateway** set a static address, for example `192.168.1.50/24` and `192.168.1.1`. Leave both empty to use DHCP.
 
 Vito waits up to 10 minutes for the clone, the first boot and SSH. The VM gets `Managed by Vito (server #…)` in its **Notes**; keep that line, because Vito only deletes VMs that carry it. When you delete the server with **Delete from Vito and Proxmox VE**, Vito stops the VM and destroys it along with its disks.
