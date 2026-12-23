@@ -1,1 +1,1 @@
-rm -rf {{ $path }}
+rm -rf {!! escapeshellarg($path) !!}

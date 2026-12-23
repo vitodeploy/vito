@@ -332,3 +332,10 @@ test('capability validation rejects cross-project servers', function (string $ca
     expect($record->config)->toBeNull();
     $this->assertDatabaseCount('component_capabilities', 0);
 })->with(['web', 'worker', 'scheduler']);
+
+test('web capability is rejected on webservers without component support', function () {
+    $this->server->webserver()->update(['name' => 'apache']);
+    $record = componentCapabilityForTest($this->component);
+
+    assertCapabilityValidationError(fn () => $record->handler()->validate($this->component, $this->server->fresh()), 'capabilities');
+});

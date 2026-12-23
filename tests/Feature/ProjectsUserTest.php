@@ -19,15 +19,45 @@ test('user can invite others', function () {
 
     $project = $this->user->ensureHasDefaultProject();
 
+    /** @var User $invitee */
+    $invitee = User::factory()->create();
+
     $this
         ->from(route('projects'))
         ->post(route('projects.users.store', ['project' => $project]), [
-            'email' => 'new-user@example.com',
+            'email' => $invitee->email,
             'role' => UserRole::ADMIN->value,
         ])
         ->assertRedirect(route('projects'))
         ->assertSessionDoesntHaveErrors()
-        ->assertSessionHas('success');
+        ->assertSessionHas('success')
+        ->assertSessionMissing('warning');
+
+    $this->assertDatabaseHas('user_project', [
+        'project_id' => $project->id,
+        'email' => $invitee->email,
+    ]);
+
+    Mail::assertSent(ProjectInvitation::class);
+});
+
+test('inviting an email without a Vito account warns the inviter', function () {
+    Mail::fake();
+
+    $this->actingAs($this->user);
+
+    $project = $this->user->ensureHasDefaultProject();
+
+    $this
+        ->from(route('projects'))
+        ->post(route('projects.users.store', ['project' => $project]), [
+            'email' => 'new-user@example.com',
+            'role' => UserRole::USER->value,
+        ])
+        ->assertRedirect(route('projects'))
+        ->assertSessionDoesntHaveErrors()
+        ->assertSessionMissing('success')
+        ->assertSessionHas('warning', __('Invitation sent, but no Vito account uses :email yet. An admin must create one in Admin > Users before they can accept it.', ['email' => 'new-user@example.com']));
 
     $this->assertDatabaseHas('user_project', [
         'project_id' => $project->id,
@@ -35,6 +65,93 @@ test('user can invite others', function () {
     ]);
 
     Mail::assertSent(ProjectInvitation::class);
+});
+
+test('project users list tells invitations with and without a Vito account apart', function () {
+    $this->actingAs($this->user);
+
+    $project = $this->user->ensureHasDefaultProject();
+
+    /** @var User $member */
+    $member = User::factory()->create();
+    /** @var User $invitee */
+    $invitee = User::factory()->create();
+
+    $project->users()->create(['user_id' => $member->id, 'role' => UserRole::USER]);
+    $project->users()->create(['email' => $invitee->email, 'role' => UserRole::USER]);
+    $project->users()->create(['email' => 'no-account@example.com', 'role' => UserRole::USER]);
+
+    $this->get(route('projects'))
+        ->assertOk()
+        ->assertInertia(function (AssertableInertia $page) use ($project, $member, $invitee) {
+            $users = collect($page->toArray()['props']['projects']['data'])->firstWhere('id', $project->id)['users'];
+            $hasAccount = collect($users)->pluck('has_account', 'email');
+
+            expect($hasAccount->sortKeys()->all())->toBe(collect([
+                $this->user->email => true,
+                $member->email => true,
+                $invitee->email => true,
+                'no-account@example.com' => false,
+            ])->sortKeys()->all());
+        });
+});
+
+test('read-only project members do not see whether invited emails have an account', function () {
+    /** @var User $owner */
+    $owner = User::factory()->create();
+    $project = $owner->ensureHasDefaultProject();
+
+    $project->users()->create(['user_id' => $this->user->id, 'role' => UserRole::USER]);
+    $project->users()->create(['email' => 'no-account@example.com', 'role' => UserRole::USER]);
+
+    $this->actingAs($this->user)
+        ->get(route('projects'))
+        ->assertOk()
+        ->assertInertia(function (AssertableInertia $page) use ($project) {
+            $users = collect($page->toArray()['props']['projects']['data'])->firstWhere('id', $project->id)['users'];
+
+            expect($users)->toHaveCount(3)
+                ->and(collect($users)->every(fn (array $user) => ! array_key_exists('has_account', $user)))->toBeTrue();
+        });
+});
+
+test('invitation email explains that an account is needed to accept', function () {
+    $project = $this->user->ensureHasDefaultProject();
+
+    $html = (new ProjectInvitation($project, 'secret-token'))->render();
+
+    expect($html)
+        ->toContain('It does not create a Vito account')
+        ->toContain('ask a Vito admin to create one for this email')
+        ->toContain('Click the button below and accept the invitation.');
+});
+
+test('a guest opening an invitation link is sent to the invitation after signing in', function () {
+    /** @var User $owner */
+    $owner = User::factory()->create();
+    $ownerProject = $owner->ensureHasDefaultProject();
+
+    /** @var User $invitee */
+    $invitee = User::factory()->create();
+
+    $ownerProject->users()->create([
+        'email' => $invitee->email,
+        'role' => UserRole::USER,
+    ])->forceFill(['invitation_token' => InviteToProject::hashToken('secret-token')])->save();
+
+    $invitationUrl = route('projects.invitations.show', ['project' => $ownerProject, 'token' => 'secret-token']);
+
+    $this->get($invitationUrl)->assertRedirect(url('/'));
+    $this->get('/')->assertRedirect(route('login'));
+
+    $this->post(route('login.store'), [
+        'email' => $invitee->email,
+        'password' => 'password',
+    ])->assertRedirect($invitationUrl);
+
+    $this->get($invitationUrl)
+        ->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page->component('projects/accept-invitation'));
 });
 
 test('can remove registered user from project', function () {

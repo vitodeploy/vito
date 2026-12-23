@@ -40,11 +40,9 @@ class Disable extends Action
     {
         $this->ssh = $this->site->server->ssh($this->site->user);
 
-        $sharedResources = data_get($this->site->type_data, 'modern_deployment_shared_resources', []);
-
         $this->ssh->exec(view('ssh.modern-deployment.disable', [
             'site' => $this->site,
-            'sharedResources' => $sharedResources,
+            'sharedResources' => $this->site->modernDeploymentSharedResources(),
         ]), 'disable-modern-deployment', $this->site->id);
 
         $typeData = $this->site->type_data;

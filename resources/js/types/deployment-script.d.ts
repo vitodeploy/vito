@@ -1,5 +1,6 @@
 export interface DeploymentScriptConfigs {
   restart_workers: boolean;
+  reload_php_fpm: boolean;
 }
 
 export interface DeploymentScript {

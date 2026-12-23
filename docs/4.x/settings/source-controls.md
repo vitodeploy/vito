@@ -5,6 +5,16 @@
 Vito uses source controls to pull your source codes for the websites you install. It also uses to set up hooks for auto
 deployments.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/settings/settings-source-controls.dark.webp" />
+  <img src="../images/settings/settings-source-controls.light.webp" alt="Source controls" width="1024" height="379" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/settings/settings-source-controls-create.dark.webp" />
+  <img src="../images/settings/settings-source-controls-create.light.webp" alt="The connect source control form" width="576" height="416" loading="lazy" />
+</picture>
+
 ## Supported Providers
 
 - GitHub App

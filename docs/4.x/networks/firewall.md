@@ -4,6 +4,11 @@
 
 A network's **Firewall** tab controls what traffic is allowed between its members. Vito turns each rule into real firewall rules on every server in the network, using the server's own [UFW firewall](../servers/firewall.md).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/networks/network-firewall.dark.webp" />
+  <img src="../images/networks/network-firewall.light.webp" alt="Firewall of a network" width="1024" height="322" loading="lazy" />
+</picture>
+
 This is the main reason to define a network even when the private connectivity already exists: you describe the rule once, for the network, and Vito keeps it applied on every member.
 
 ## The Default Rule
@@ -13,6 +18,11 @@ Every new network starts with a single **Allow all** rule, which lets members re
 ## Creating a Rule
 
 Click **Create** and provide:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/networks/network-firewall-create.dark.webp" />
+  <img src="../images/networks/network-firewall-create.light.webp" alt="The create network firewall rule form" width="512" height="416" loading="lazy" />
+</picture>
 
 ### Name
 

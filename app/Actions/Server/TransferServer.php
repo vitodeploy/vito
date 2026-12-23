@@ -2,12 +2,14 @@
 
 namespace App\Actions\Server;
 
+use App\Enums\ServerStatus;
 use App\Models\Component;
 use App\Models\EnvironmentAttachment;
 use App\Models\NetworkServer;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\User;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
@@ -28,37 +30,68 @@ class TransferServer
         $project = Project::query()->findOrFail($input['project_id']);
         Gate::forUser($user)->authorize('create', [Server::class, $project]);
 
-        return DB::transaction(function () use ($server, $project): Server {
-            $server = Server::query()->lockForUpdate()->findOrFail($server->id);
+        $runLock = $server->updateRunLock();
+        if (! $runLock->get()) {
+            throw ValidationException::withMessages(['project_id' => 'Wait for the update run to finish before transferring this server.']);
+        }
 
-            if ($server->project_id !== $project->id
-                && NetworkServer::query()->where('server_id', $server->id)->exists()) {
-                throw ValidationException::withMessages([
-                    'project_id' => 'Remove the server from its networks and wait for removal to complete before transferring it.',
-                ]);
-            }
+        try {
+            return $server->withPackageUpdatesLock(fn (): Server => DB::transaction(fn (): Server => $this->move($server, $project)), false);
+        } catch (LockTimeoutException) {
+            throw ValidationException::withMessages(['project_id' => 'Updates are being refreshed. Try again in a moment.']);
+        } finally {
+            $runLock->release();
+        }
+    }
 
-            if (EnvironmentAttachment::query()->where('server_id', $server->id)->exists()) {
-                throw ValidationException::withMessages(['project_id' => 'Detach the resources hosted by this server and finish cleanup before transferring it.']);
-            }
+    /**
+     * @throws ValidationException
+     */
+    private function move(Server $server, Project $project): Server
+    {
+        $server = Server::query()->lockForUpdate()->findOrFail($server->id);
 
-            $environments = $server->components()->with('environment.application')->get()
-                ->map(fn (Component $component): string => $component->environment->application->name.' / '.$component->environment->name)
-                ->unique();
+        if ($server->status === ServerStatus::UPDATING) {
+            throw ValidationException::withMessages(['project_id' => 'Wait for the update run to finish before transferring this server.']);
+        }
 
-            if ($environments->isNotEmpty()) {
-                throw ValidationException::withMessages([
-                    'project_id' => __('This server hosts components in the following environments: :environments. Remove them before transferring it.', [
-                        'environments' => $environments->implode(', '),
-                    ]),
-                ]);
-            }
+        if ($server->project_id !== $project->id
+            && NetworkServer::query()->where('server_id', $server->id)->exists()) {
+            throw ValidationException::withMessages([
+                'project_id' => 'Remove the server from its networks and wait for removal to complete before transferring it.',
+            ]);
+        }
 
-            $server->project_id = $project->id;
-            $server->save();
+        if (EnvironmentAttachment::query()->where('server_id', $server->id)->exists()) {
+            throw ValidationException::withMessages(['project_id' => 'Detach the resources hosted by this server and finish cleanup before transferring it.']);
+        }
 
-            return $server;
-        });
+        $environments = $server->components()->with('environment.application')->get()
+            ->map(fn (Component $component): string => $component->environment->application->name.' / '.$component->environment->name)
+            ->unique();
+
+        if ($environments->isNotEmpty()) {
+            throw ValidationException::withMessages([
+                'project_id' => __('This server hosts components in the following environments: :environments. Remove them before transferring it.', [
+                    'environments' => $environments->implode(', '),
+                ]),
+            ]);
+        }
+
+        if ($server->project_id !== $project->id && isset($server->feature_data['package_updates'])) {
+            $server->jsonUpdate('feature_data', 'package_updates', [
+                ...$server->feature_data['package_updates'],
+                'approved' => [],
+                'kernel_approved' => false,
+                'ignored' => [],
+                'notified' => [],
+            ], false);
+        }
+
+        $server->project_id = $project->id;
+        $server->save();
+
+        return $server;
     }
 
     private function validate(User $user, array $input): void

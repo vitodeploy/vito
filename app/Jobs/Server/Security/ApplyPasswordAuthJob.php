@@ -11,6 +11,7 @@ use App\Traits\UniqueQueue;
 use Exception;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Throwable;
 
 class ApplyPasswordAuthJob implements ShouldQueue
 {
@@ -38,9 +39,11 @@ class ApplyPasswordAuthJob implements ShouldQueue
 
     public function failed(Exception $e): void
     {
-        $this->writeState([
-            'status' => SecurityControlStatus::FAILED->value,
-        ]);
+        try {
+            $this->writeState(['status' => SecurityControlStatus::FAILED->value]);
+        } catch (Throwable) {
+            Server::query()->whereKey($this->server->id)->update(['feature_data->security->password_authentication->status' => SecurityControlStatus::FAILED->value]);
+        }
 
         ServerLog::log($this->server, ($this->enabled ? 'enable' : 'disable').'-password-auth-failed', $e->getMessage());
 
@@ -52,10 +55,7 @@ class ApplyPasswordAuthJob implements ShouldQueue
      */
     private function writeState(array $values): void
     {
-        $this->server->refresh();
-        $security = $this->server->feature_data['security'] ?? [];
-        $security['password_authentication'] = array_merge($security['password_authentication'] ?? [], $values);
-        $this->server->jsonUpdate('feature_data', 'security', $security);
+        $this->server->updateSecurity(fn (array $security): array => [...$security, 'password_authentication' => array_merge($security['password_authentication'] ?? [], $values)]);
     }
 
     private function broadcast(): void

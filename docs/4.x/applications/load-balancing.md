@@ -9,6 +9,11 @@ A load balancer component routes an environment's public traffic to app/web comp
 3. Choose ready web components in the same environment, or enter external IP addresses and ports.
 4. Add public [domains](domains.md) targeting the load balancer.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/applications/application-environment.dark.webp" />
+  <img src="../images/applications/application-environment.light.webp" alt="An application environment" width="1392" height="624" loading="lazy" />
+</picture>
+
 Internal component backends use loopback on the same server or a shared available private network across servers. A server's legacy local-IP field alone is not a private-network membership. Missing connectivity is rejected. Vito prepares private backend listeners, trusted forwarding and firewall rules allowing the corresponding load balancer sources.
 
 External IP/port backends receive **no Vito-managed listener or firewall**. You are responsible for reachability, access restrictions, the service and its handling of forwarded headers. IPv4 and IPv6 addresses are supported.

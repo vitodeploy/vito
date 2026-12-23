@@ -6,4 +6,5 @@ export interface ProjectUser {
   email: string;
   role: string;
   type: 'user' | 'invitation';
+  has_account?: boolean;
 }

@@ -1,1 +1,1 @@
-curl {{ $passive }} -T "{{ $src }}" -u "{{ $username }}:{{ $password }}" ftp{{ $ssl }}://{{ $host }}:{{ $port }}/{{ $dest }}
+curl {!! $flags !!}--ftp-create-dirs -T {!! escapeshellarg($src) !!} -u {!! escapeshellarg($auth) !!} {!! escapeshellarg($url) !!}

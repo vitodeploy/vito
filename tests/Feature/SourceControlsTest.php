@@ -404,6 +404,47 @@ test('cannot transfer ownership via update', function () {
     $this->assertNotEquals($otherUser->id, $sourceControl->user_id);
 });
 
+test('status reports whether the source control can still connect', function (int $status, bool $connected) {
+    $this->actingAs($this->user);
+
+    Http::fake(['api.github.com/*' => Http::response([], $status)]);
+
+    $sourceControl = SourceControl::factory()->create([
+        'user_id' => $this->user->id,
+        'provider' => Github::id(),
+    ]);
+
+    $this->getJson(route('source-controls.status', $sourceControl))
+        ->assertSuccessful()
+        ->assertExactJson(['connected' => $connected]);
+})->with([
+    'valid token' => [200, true],
+    'expired token' => [401, false],
+]);
+
+test('status reports not connected when the provider throws', function () {
+    $this->actingAs($this->user);
+
+    Http::fake(['bitbucket.org/*' => fn () => throw new ConnectionException('boom'), 'api.bitbucket.org/*' => fn () => throw new ConnectionException('boom')]);
+
+    $sourceControl = SourceControl::factory()->create([
+        'user_id' => $this->user->id,
+        'provider' => BitbucketV2::id(),
+    ]);
+
+    $this->getJson(route('source-controls.status', $sourceControl))
+        ->assertSuccessful()
+        ->assertExactJson(['connected' => false]);
+});
+
+test('user cannot check the status of other users source control', function () {
+    $this->actingAs($this->user);
+
+    $sourceControl = SourceControl::factory()->create(['user_id' => User::factory()->create()->id]);
+
+    $this->getJson(route('source-controls.status', $sourceControl))->assertForbidden();
+});
+
 test('user can only see own source controls in list', function () {
     $this->actingAs($this->user);
 

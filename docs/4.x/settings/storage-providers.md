@@ -4,6 +4,16 @@
 
 Vito supports multiple storage providers to store your backups, files, and other data.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/settings/settings-storage-providers.dark.webp" />
+  <img src="../images/settings/settings-storage-providers.light.webp" alt="Storage providers" width="1024" height="322" loading="lazy" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/settings/settings-storage-providers-create.dark.webp" />
+  <img src="../images/settings/settings-storage-providers-create.light.webp" alt="The connect storage provider form" width="512" height="416" loading="lazy" />
+</picture>
+
 ## Supported Providers
 
 - Amazon S3 (and S3-compatible providers such as Wasabi)

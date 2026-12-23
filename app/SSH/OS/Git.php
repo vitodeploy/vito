@@ -5,10 +5,14 @@ namespace App\SSH\OS;
 use App\DTOs\GitCloneDTO;
 use App\Exceptions\SSHError;
 use App\Models\Site;
+use App\SourceControlProviders\HasSshHostname;
+use App\SourceControlProviders\SourceControlProvider;
 use RuntimeException;
 
 class Git
 {
+    private const string PLAIN_HOST = '/\A[a-zA-Z0-9.-]+\z/';
+
     /**
      * @throws SSHError
      */
@@ -28,6 +32,7 @@ class Git
             variables: $usesToken ? $site->environmentVariables() : [],
             commit: $commit,
             siteId: $site->id,
+            sshHostname: self::providerSshHostname($site->sourceControl?->provider()),
         ));
     }
 
@@ -39,6 +44,7 @@ class Git
         $target->server->ssh($target->user)->setLog($target->log)->variables($target->variables)->exec(
             view('ssh.git.clone', [
                 'host' => $this->sshHost($target->repoUrl, $target->keyName, $target->usesToken),
+                'hostname' => $this->sshHostname($target->sshHostname),
                 'repo' => escapeshellarg($target->repoUrl),
                 'path' => escapeshellarg($target->path),
                 'branch' => escapeshellarg($target->branch),
@@ -82,6 +88,7 @@ class Git
      */
     public function fetchOrigin(Site $site, ?string $path = null): void
     {
+        $this->refreshSshHost($site);
         $ssh = $site->server->ssh($site->user);
 
         if ($site->sourceControl?->isGithubApp()) {
@@ -111,9 +118,7 @@ class Git
 
         $ssh->exec(
             view('ssh.git.set-remote', [
-                'host' => $this->sshHost($newRepoUrl, $site->getSshKeyName(), $usesToken),
-                'key' => $site->getSshKeyName(),
-                'port' => $site->sourceControl?->provider()->getSshPort() ?? 22,
+                ...$this->siteSshHost($site, $newRepoUrl, $usesToken),
                 'path' => escapeshellarg((string) $site->path),
                 'newRepoUrl' => escapeshellarg($newRepoUrl),
                 'usesToken' => $usesToken,
@@ -123,6 +128,36 @@ class Git
         );
     }
 
+    /**
+     * @throws SSHError
+     */
+    public function refreshSshHost(Site $site): void
+    {
+        $repoUrl = $site->getFullRepositoryUrl();
+        if ($repoUrl === null || $site->sourceControl?->isGithubApp() || self::providerSshHostname($site->sourceControl?->provider()) === null) {
+            return;
+        }
+
+        $site->server->ssh($site->user)->exec(
+            view('ssh.git.ssh-host', $this->siteSshHost($site, $repoUrl, false)),
+            'refresh-ssh-host',
+            $site->id
+        );
+    }
+
+    /**
+     * @return array{host: string, hostname: ?string, key: string, port: int}
+     */
+    private function siteSshHost(Site $site, string $repoUrl, bool $usesToken): array
+    {
+        return [
+            'host' => $this->sshHost($repoUrl, $site->getSshKeyName(), $usesToken),
+            'hostname' => $this->sshHostname(self::providerSshHostname($site->sourceControl?->provider())),
+            'key' => $site->getSshKeyName(),
+            'port' => $site->sourceControl?->provider()->getSshPort() ?? 22,
+        ];
+    }
+
     private function sshHost(string $repoUrl, string $keyName, bool $usesToken): string
     {
         if ($usesToken) {
@@ -130,10 +165,24 @@ class Git
         }
 
         $host = str($repoUrl)->after('@')->before(':')->replaceEnd('-'.$keyName, '')->toString();
-        if (preg_match('/\A[a-zA-Z0-9.-]+\z/', $host) !== 1) {
+        if (preg_match(self::PLAIN_HOST, $host) !== 1) {
             throw new RuntimeException('Invalid SSH repository host.');
         }
 
         return $host;
+    }
+
+    public static function providerSshHostname(?SourceControlProvider $provider): ?string
+    {
+        return $provider instanceof HasSshHostname ? $provider->getSshHostname() : null;
+    }
+
+    private function sshHostname(?string $hostname): ?string
+    {
+        if ($hostname !== null && preg_match(self::PLAIN_HOST, $hostname) !== 1) {
+            throw new RuntimeException('Invalid SSH hostname.');
+        }
+
+        return $hostname;
     }
 }

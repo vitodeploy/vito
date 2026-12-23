@@ -21,6 +21,7 @@ use App\Models\PersonalAccessToken;
 use App\Models\Project;
 use Illuminate\Foundation\Http\Middleware\ConvertEmptyStringsToNull;
 use Illuminate\Http\Resources\Json\ResourceCollection;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
@@ -32,6 +33,8 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        $this->freezeScreenshotTime();
+
         ResourceCollection::withoutWrapping();
 
         TrimStrings::skipWhen(fn ($request): bool => $request->is('applications/*/environments/*/variables*'));
@@ -54,5 +57,12 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(SocketEvent::class, SocketEventListener::class);
         Event::listen(SiteCreatedEvent::class, HandleSiteCreatedStats::class);
         Event::listen(SiteDeletedEvent::class, HandleSiteDeletedStats::class);
+    }
+
+    public function freezeScreenshotTime(): void
+    {
+        if ($this->app->environment('screenshots') && config('app.screenshots_now')) {
+            Date::setTestNow(config('app.screenshots_now'));
+        }
     }
 }

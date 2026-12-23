@@ -22,12 +22,12 @@ if ! command_exists aws; then
     exit 1
 fi
 
-export AWS_ACCESS_KEY_ID={{ $key }}
-export AWS_SECRET_ACCESS_KEY={{ $secret }}
-export AWS_DEFAULT_REGION={{ $region }}
-export AWS_ENDPOINT_URL={{ $endpoint }}
+export AWS_ACCESS_KEY_ID={!! escapeshellarg($key) !!}
+export AWS_SECRET_ACCESS_KEY={!! escapeshellarg($secret) !!}
+export AWS_DEFAULT_REGION={!! escapeshellarg($region) !!}
+export AWS_ENDPOINT_URL={!! escapeshellarg($endpoint) !!}
 
-aws s3 cp --no-progress "s3://{{ $bucket }}/{{ $src }}" "{{ $dest }}" &
+aws s3 cp --no-progress {!! escapeshellarg('s3://'.$bucket.'/'.$src) !!} {!! escapeshellarg($dest) !!} &
 download_pid=$!
 
 elapsed=0

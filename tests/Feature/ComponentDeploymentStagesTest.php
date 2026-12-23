@@ -122,6 +122,17 @@ test('clone rechecks source control access before obtaining credentials or runni
     expect(SSH::getExecutedCommands())->toBeEmpty();
 })->with([false, true]);
 
+test('bitbucket component clones connect to ssh.bitbucket.org', function () {
+    $run = app(DeployEnvironment::class)->run($this->environment);
+    app(StartEnvironmentDeployment::class)->start($run->id);
+    $this->application->update(['source_control_id' => SourceControl::factory()->bitbucket()->create(['project_id' => $this->server->project_id])->id]);
+    $this->mock(Git::class)->shouldReceive('cloneRepository')->once()->withArgs(function (GitCloneDTO $target): bool {
+        return $target->sshHostname === 'ssh.bitbucket.org' && str_starts_with($target->repoUrl, 'git@bitbucket.org-component_');
+    });
+
+    app(RunComponentStage::class)->run($run->deployments()->sole()->id, DeploymentStage::CLONE);
+});
+
 test('github app clones receive the installation token and the pinned SHA without a token in logs', function () {
     $source = SourceControl::factory()->githubApp()->create(['project_id' => $this->server->project_id]);
     Cache::put('github_app_token_'.$source->external_identifier, 'installation-secret', 3600);
@@ -130,7 +141,8 @@ test('github app clones receive the installation token and the pinned SHA withou
     app(StartEnvironmentDeployment::class)->start($run->id);
     $this->mock(Git::class)->shouldReceive('cloneRepository')->once()->withArgs(function (GitCloneDTO $target) use ($run): bool {
         return $target->usesToken && $target->variables === ['GIT_HTTP_TOKEN' => 'installation-secret']
-            && $target->commit === $run->fresh()->commit_id && $target->log->id === $run->deployments()->sole()->log_id;
+            && $target->commit === $run->fresh()->commit_id && $target->log->id === $run->deployments()->sole()->log_id
+            && $target->sshHostname === null;
     });
     $deployment = $run->deployments()->sole();
     app(RunComponentStage::class)->run($deployment->id, DeploymentStage::CLONE);

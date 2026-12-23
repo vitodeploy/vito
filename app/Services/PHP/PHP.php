@@ -152,11 +152,18 @@ class PHP extends AbstractService implements HasLogs
             view('ssh.services.php.fpm-pool', [
                 'user' => $user,
                 'version' => $version,
+                'sshUser' => $this->service->server->getSshUser(),
             ]),
             'root'
         );
 
-        $this->service->server->systemd()->restart($this->unit());
+        try {
+            $this->service->server->systemd()->restart('php'.$version.'-fpm');
+        } catch (SSHError $e) {
+            $this->removeFpmPool($user, $version, null);
+
+            throw $e;
+        }
     }
 
     /**

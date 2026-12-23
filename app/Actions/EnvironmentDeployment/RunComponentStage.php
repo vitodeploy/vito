@@ -97,6 +97,7 @@ class RunComponentStage
             server: $component->server, user: $component->user, repoUrl: $url, branch: $run->branch,
             path: $deployment->path(), keyName: $key, port: $provider->getSshPort(), usesToken: $source->isGithubApp(),
             variables: $source->cloneVariables(), commit: $run->commit_id, log: $deployment->log,
+            sshHostname: Git::providerSshHostname($provider),
         ));
         DB::transaction(function () use ($component, $run): void {
             $environment = Environment::query()->lockForUpdate()->findOrFail($component->environment_id);

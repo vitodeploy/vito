@@ -28,11 +28,13 @@ export default function RestoreBackup({
   const sourceServerName = page.props.server?.name ?? 'Original server';
   const [targetServerId, setTargetServerId] = useState(backup.server_id);
   const [targetServerName, setTargetServerName] = useState<string | undefined>(sourceServerName);
+  const sshUser = page.props.server?.ssh_user;
+  const defaultOwner = sshUser ? `${sshUser}:${sshUser}` : '';
 
   const form = useForm({
     database: '',
     path: '',
-    owner: 'vito:vito',
+    owner: defaultOwner,
     permissions: '755',
   });
 
@@ -111,12 +113,12 @@ export default function RestoreBackup({
                     id="owner"
                     name="owner"
                     type="text"
-                    placeholder="vito:vito"
+                    placeholder={defaultOwner || 'user:group'}
                     value={form.data.owner}
                     onChange={(e) => form.setData('owner', e.target.value)}
                   />
                   <div className="text-muted-foreground mt-1 text-sm">
-                    Default: vito:vito. If using isolated users, change this field. Examples: "user1", "user1:group1", "root:root"
+                    Defaults to the server&apos;s SSH user. If using isolated users, change this field. Examples: "user1", "user1:group1", "root:root"
                   </div>
                   <InputError message={form.errors.owner} />
                 </FormField>

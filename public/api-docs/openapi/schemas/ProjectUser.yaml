@@ -26,3 +26,7 @@ properties:
     type: string
     enum: ['user', 'invitation']
     example: 'user'
+  has_account:
+    type: boolean
+    description: 'Whether a Vito account exists for the user or the invited email. Only present for users who can manage the project.'
+    example: true

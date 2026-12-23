@@ -649,6 +649,10 @@ paths:
                   type: boolean
                   description: Whether to restart workers after deployment
                   example: false
+                reload_php_fpm:
+                  type: boolean
+                  description: Modern deployment only. Whether to gracefully reload the site's PHP-FPM after the release is activated or rolled back. Defaults to true; omit it to keep the current value.
+                  example: true
             example:
               script: "#!/bin/bash\necho 'Deploying...'"
       responses:
@@ -1246,7 +1250,7 @@ paths:
                 method:
                   type: string
                   enum: ['round-robin', 'least-connections', 'ip-hash']
-                  description: Load balancing method
+                  description: Load balancing method. Allowed values depend on the server's webserver and are listed in the site's `webserver_load_balancer_methods` (Apache does not support `ip-hash`).
                   example: 'round-robin'
             example:
               method: 'round-robin'

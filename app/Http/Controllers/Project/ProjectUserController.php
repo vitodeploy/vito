@@ -23,7 +23,11 @@ class ProjectUserController extends Controller
     {
         $this->authorize('update', $project);
 
-        app(InviteToProject::class)->invite($project, $request->input());
+        $invitation = app(InviteToProject::class)->invite($project, $request->input());
+
+        if (! $invitation->invitedUser) {
+            return back()->with('warning', __('Invitation sent, but no Vito account uses :email yet. An admin must create one in Admin > Users before they can accept it.', ['email' => $invitation->email]));
+        }
 
         return back()->with('success', __('An invitation has been sent to the email address.'));
     }

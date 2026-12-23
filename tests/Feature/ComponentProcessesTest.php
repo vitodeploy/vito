@@ -110,6 +110,15 @@ test('component commands retain optional tooling installed for their shared linu
         ->not->toContain($this->component->basePath().'/.local/vito/bin');
 });
 
+test('component worker commands may span multiple lines', function () {
+    $input = [...$this->workerInput, 'command' => "node a.mjs\nnode b.mjs"];
+
+    $worker = app(CreateWorker::class)->create($this->server, $input, component: $this->component);
+    app(EditWorker::class)->edit($worker, [...$input, 'command' => "node c.mjs\nnode d.mjs"]);
+
+    expect($worker->fresh()->command)->toBe("node c.mjs\nnode d.mjs");
+});
+
 test('manual component process mutations reject pending and running deployments', function (string $operation, EnvironmentDeploymentStatus $status) {
     $worker = app(CreateWorker::class)->create($this->server, $this->workerInput, component: $this->component);
     EnvironmentDeployment::factory()->for($this->environment)->create(['status' => $status]);

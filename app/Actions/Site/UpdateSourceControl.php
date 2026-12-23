@@ -89,6 +89,7 @@ class UpdateSourceControl
 
         $oldSourceControl = $site->sourceControl;
         $oldDeployKeyId = $site->type_data['deploy_key_id'] ?? null;
+        $oldSshKey = $site->getRawOriginal('ssh_key');
         $oldGitHook = $site->gitHook;
 
         $this->swap($site, $newSourceControl, null);
@@ -96,7 +97,7 @@ class UpdateSourceControl
         try {
             app(SyncSiteDeployKey::class)->setup($site);
         } catch (Throwable $e) {
-            $this->rollback($site, $newSourceControl, $oldSourceControl, $oldDeployKeyId);
+            $this->rollback($site, $newSourceControl, $oldSourceControl, $oldDeployKeyId, $oldSshKey);
 
             if ($e instanceof FailedToDeployGitKey) {
                 throw ValidationException::withMessages([
@@ -111,7 +112,7 @@ class UpdateSourceControl
             app(Git::class)->setRemote($site, $newSourceControl->provider()->fullRepoUrl($site->repository, $site->getSshKeyName()));
         } catch (Throwable $e) {
             $newDeployKeyId = $site->type_data['deploy_key_id'] ?? null;
-            if ($this->rollback($site, $newSourceControl, $oldSourceControl, $oldDeployKeyId) && $newDeployKeyId) {
+            if ($this->rollback($site, $newSourceControl, $oldSourceControl, $oldDeployKeyId, $oldSshKey) && $newDeployKeyId) {
                 $this->removeDeployKey($site, $newSourceControl, (string) $newDeployKeyId);
             }
 
@@ -138,13 +139,14 @@ class UpdateSourceControl
         }
     }
 
-    private function rollback(Site $site, SourceControl $newSourceControl, ?SourceControl $oldSourceControl, int|string|null $oldDeployKeyId): bool
+    private function rollback(Site $site, SourceControl $newSourceControl, ?SourceControl $oldSourceControl, int|string|null $oldDeployKeyId, ?string $oldSshKey): bool
     {
         $site->refresh();
         if ($site->source_control_id !== $newSourceControl->id) {
             return false;
         }
 
+        $site->ssh_key = $oldSshKey;
         $this->swap($site, $oldSourceControl, $oldDeployKeyId);
 
         return true;

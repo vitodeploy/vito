@@ -1,14 +1,18 @@
 <?php
 
+use App\Actions\Site\ReloadSitePhpFpm;
 use App\Actions\Site\UpdateEnv;
 use App\Enums\DeploymentStatus;
 use App\Enums\UserRole;
 use App\Enums\WorkerStatus;
 use App\Events\SocketEvent;
 use App\Facades\SSH;
+use App\Jobs\Site\DeployJob;
+use App\Jobs\Site\RollbackJob;
 use App\Models\Deployment;
 use App\Models\GitHook;
 use App\Models\Site;
+use App\Models\SourceControl;
 use App\Models\Worker;
 use App\Notifications\DeploymentCompleted;
 use App\SiteTypes\Blank;
@@ -122,8 +126,12 @@ test('cannot update a deployment script belonging to another site', function () 
     ]);
 });
 
-test('deploy classic', function () {
+test('deploy classic', function (bool $bitbucket) {
     SSH::fake('fake output');
+    if ($bitbucket) {
+        $this->site->update(['source_control_id' => SourceControl::factory()->bitbucket()->create(['user_id' => $this->user->id])->id]);
+        Http::fake(['api.bitbucket.org/*' => Http::response(['values' => []])]);
+    }
     Http::fake([
         'github.com/*' => Http::response([
             'sha' => '123',
@@ -156,9 +164,14 @@ test('deploy classic', function () {
 
     SSH::assertExecutedContains('cd -- '.escapeshellarg('/home/vito/'.$this->site->domain));
     SSH::assertExecutedContains('git pull');
+    if ($bitbucket) {
+        SSH::assertExecutedContains('Host bitbucket.org-'.$this->site->getSshKeyName()."\n        Hostname ssh.bitbucket.org");
+    } else {
+        SSH::assertNotExecutedContains('ssh-keyscan');
+    }
 
     Notification::assertSentTo($this->notificationChannel, DeploymentCompleted::class);
-});
+})->with(['github' => false, 'bitbucket' => true]);
 
 test('deploy proceeds when the source control API is temporarily unavailable', function (int $status) {
     SSH::fake('fake output');
@@ -287,8 +300,12 @@ test('deploy reverse proxy with port and start command is allowed', function () 
     ]);
 });
 
-test('deploy modern', function () {
+test('deploy modern', function (bool $bitbucket) {
     SSH::fake('fake output');
+    if ($bitbucket) {
+        $this->site->update(['source_control_id' => SourceControl::factory()->bitbucket()->create(['user_id' => $this->user->id])->id]);
+        Http::fake(['api.bitbucket.org/*' => Http::response(['values' => []])]);
+    }
     Http::fake([
         'github.com/*' => Http::response([
             'sha' => '123',
@@ -339,9 +356,12 @@ test('deploy modern', function () {
     expect($lastDeployment->release)->not->toBeNull();
 
     SSH::assertExecutedContains('composer install');
+    if ($bitbucket) {
+        SSH::assertExecutedContains('Host bitbucket.org-'.$this->site->getSshKeyName()."\n        Hostname ssh.bitbucket.org");
+    }
 
     Notification::assertSentTo($this->notificationChannel, DeploymentCompleted::class);
-});
+})->with(['github' => false, 'bitbucket' => true]);
 
 test('rollback', function () {
     SSH::fake('fake output');
@@ -1651,3 +1671,239 @@ function vitoPestFeatureApplicationTestMakeUserReadOnly(): void
         'role' => UserRole::USER,
     ]);
 }
+
+function vitoPestFeatureApplicationTestEnableModernDeployment(Site $site, array $typeData = []): void
+{
+    Http::fake([
+        'github.com/*' => Http::response([
+            'sha' => '123',
+            'commit' => [
+                'message' => 'test commit message',
+                'name' => 'test commit name',
+                'email' => 'test@example.com',
+                'url' => 'https://github.com/commit-url',
+            ],
+        ]),
+    ]);
+    Notification::fake();
+
+    $site->update([
+        'type_data' => [
+            'modern_deployment' => true,
+            'modern_deployment_history' => 10,
+            'modern_deployment_shared_resources' => ['.env'],
+            ...$typeData,
+        ],
+    ]);
+    $site->ensureDeploymentScriptsExist();
+    $site->refresh();
+}
+
+test('deploy modern reloads php fpm after the release by default', function () {
+    SSH::fake('fake output');
+    vitoPestFeatureApplicationTestEnableModernDeployment($this->site);
+
+    expect($this->site->preFlightScript->shouldReloadPhpFpm())->toBeTrue();
+
+    $this->actingAs($this->user)
+        ->post(route('application.deploy', ['server' => $this->server, 'site' => $this->site]))
+        ->assertSessionDoesntHaveErrors();
+
+    $this->assertDatabaseHas('deployments', [
+        'site_id' => $this->site->id,
+        'status' => DeploymentStatus::FINISHED,
+    ]);
+    SSH::assertExecutedContains("sudo systemctl reload 'php8.2-fpm'");
+    SSH::assertExecutedContains("sudo sed -i '/^\\[global\\]/a process_control_timeout = 10s' '/etc/php/8.2/fpm/php-fpm.conf'");
+});
+
+test('deploy modern does not reload php fpm when the option is off', function () {
+    SSH::fake('fake output');
+    vitoPestFeatureApplicationTestEnableModernDeployment($this->site);
+    $this->site->preFlightScript->update(['configs' => ['reload_php_fpm' => false]]);
+
+    $this->actingAs($this->user)
+        ->post(route('application.deploy', ['server' => $this->server, 'site' => $this->site]))
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains('ln -sfn');
+    SSH::assertNotExecutedContains('systemctl reload');
+});
+
+test('deploy modern always reloads php fpm when the webserver does not resolve release symlinks', function () {
+    SSH::fake('fake output');
+    $this->server->webserver()->update(['name' => 'apache']);
+    vitoPestFeatureApplicationTestEnableModernDeployment($this->site);
+    $this->site->preFlightScript->update(['configs' => ['reload_php_fpm' => false]]);
+
+    $this->actingAs($this->user)
+        ->post(route('application.deploy', ['server' => $this->server, 'site' => $this->site]))
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains("sudo systemctl reload 'php8.2-fpm'");
+});
+
+test('deploy modern does not reload php fpm for octane sites', function () {
+    SSH::fake('fake output');
+    vitoPestFeatureApplicationTestEnableModernDeployment($this->site, ['octane' => true]);
+
+    $this->actingAs($this->user)
+        ->post(route('application.deploy', ['server' => $this->server, 'site' => $this->site]))
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains('ln -sfn');
+    SSH::assertNotExecutedContains('systemctl reload');
+});
+
+test('deploy modern finishes and logs when the php fpm reload fails', function () {
+    SSH::fake('fake output')->execWillFail('systemctl reload');
+    vitoPestFeatureApplicationTestEnableModernDeployment($this->site);
+
+    $this->actingAs($this->user)
+        ->post(route('application.deploy', ['server' => $this->server, 'site' => $this->site]))
+        ->assertSessionDoesntHaveErrors();
+
+    /** @var Deployment $deployment */
+    $deployment = $this->site->deployments()->latest()->first();
+    expect($deployment->status)->toBe(DeploymentStatus::FINISHED)
+        ->and($deployment->active)->toBeTrue()
+        ->and($deployment->log->getContent())->toContain('Failed to reload PHP 8.2 FPM');
+});
+
+test('deploy classic does not reload php fpm', function () {
+    SSH::fake('fake output');
+    Notification::fake();
+    $this->site->deploymentScript->update(['content' => 'git pull']);
+
+    $this->actingAs($this->user)
+        ->post(route('application.deploy', ['server' => $this->server, 'site' => $this->site]))
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertNotExecutedContains('systemctl reload');
+});
+
+test('rollback reloads php fpm after switching the release', function (bool $reload) {
+    SSH::fake('fake output');
+    vitoPestFeatureApplicationTestEnableModernDeployment($this->site);
+    $this->site->preFlightScript->update(['configs' => ['reload_php_fpm' => $reload]]);
+
+    Deployment::factory()->create([
+        'site_id' => $this->site->id,
+        'status' => DeploymentStatus::FINISHED,
+        'active' => true,
+        'release' => '20250901000000',
+    ]);
+    /** @var Deployment $oldRelease */
+    $oldRelease = Deployment::factory()->create([
+        'site_id' => $this->site->id,
+        'status' => DeploymentStatus::FINISHED,
+        'active' => false,
+        'release' => '20240901000000',
+    ]);
+
+    $this->actingAs($this->user)
+        ->post(route('application.rollback', [
+            'server' => $this->server,
+            'site' => $this->site,
+            'deployment' => $oldRelease->id,
+        ]))
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains('ln -sfn');
+    if ($reload) {
+        SSH::assertExecutedContains("sudo systemctl reload 'php8.2-fpm'");
+    } else {
+        SSH::assertNotExecutedContains('systemctl reload');
+    }
+})->with(['enabled' => true, 'disabled' => false]);
+
+test('update deployment script toggles php fpm reload and keeps it when omitted', function () {
+    vitoPestFeatureApplicationTestEnableModernDeployment($this->site);
+    $script = $this->site->preFlightScript;
+
+    $this->actingAs($this->user);
+
+    $this->put(route('application.update-deployment-script', [
+        'server' => $this->server,
+        'site' => $this->site,
+        'deploymentScript' => $script,
+    ]), ['script' => 'php artisan migrate --force', 'reload_php_fpm' => false])
+        ->assertSessionDoesntHaveErrors();
+
+    expect($script->refresh()->shouldReloadPhpFpm())->toBeFalse();
+
+    $this->put(route('application.update-deployment-script', [
+        'server' => $this->server,
+        'site' => $this->site,
+        'deploymentScript' => $script,
+    ]), ['script' => 'php artisan migrate'])
+        ->assertSessionDoesntHaveErrors();
+
+    expect($script->refresh()->shouldReloadPhpFpm())->toBeFalse();
+
+    $this->put(route('application.update-deployment-script', [
+        'server' => $this->server,
+        'site' => $this->site,
+        'deploymentScript' => $script,
+    ]), ['script' => 'php artisan migrate', 'reload_php_fpm' => 'nope'])
+        ->assertSessionHasErrors('reload_php_fpm');
+});
+
+test('failed modern deploy reloads php fpm after restoring the release only where symlinks are not resolved', function (string $webserver, bool $reloads) {
+    SSH::fake('fake output');
+    Notification::fake();
+    $this->server->webserver()->update(['name' => $webserver]);
+    $this->site->refresh();
+    Deployment::factory()->create([
+        'site_id' => $this->site->id,
+        'status' => DeploymentStatus::FINISHED,
+        'active' => true,
+        'release' => '20250901000000',
+    ]);
+    $failing = Deployment::factory()->create([
+        'site_id' => $this->site->id,
+        'status' => DeploymentStatus::DEPLOYING,
+        'active' => false,
+        'release' => '20250902000000',
+    ]);
+
+    (new DeployJob($failing))->failed(new Exception('build failed'));
+
+    $this->assertDatabaseHas('deployments', ['site_id' => $this->site->id, 'release' => '20250901000000', 'active' => true]);
+    $this->assertDatabaseMissing('deployments', ['id' => $failing->id, 'active' => true]);
+    SSH::assertExecutedContains('ln -sfn');
+    $reloads
+        ? SSH::assertExecutedContains("sudo systemctl reload 'php8.2-fpm'")
+        : SSH::assertNotExecutedContains('systemctl reload');
+})->with([['apache', true], ['nginx', false]]);
+
+test('a rollback that fails after switching restores the previous release under the site lock', function (string $webserver, bool $reloads) {
+    SSH::fake('fake output');
+    Notification::fake();
+    $this->server->webserver()->update(['name' => $webserver]);
+    $this->site->refresh();
+    $current = Deployment::factory()->create([
+        'site_id' => $this->site->id,
+        'status' => DeploymentStatus::FINISHED,
+        'active' => true,
+        'release' => '20250901000000',
+    ]);
+    $target = Deployment::factory()->create([
+        'site_id' => $this->site->id,
+        'status' => DeploymentStatus::FINISHED,
+        'active' => false,
+        'release' => '20240901000000',
+    ]);
+    $this->partialMock(ReloadSitePhpFpm::class, fn ($mock) => $mock->shouldReceive('reloadAfterRelease')->andThrow(new RuntimeException('switch failed')));
+
+    (new RollbackJob($target))->handle();
+
+    $releases = collect(SSH::getExecutedCommands())->filter(fn (string $command) => str_contains($command, 'ln -sfn'))->values();
+    expect($releases)->toHaveCount(2);
+    expect($releases[1])->toContain($current->release);
+    $this->assertDatabaseHas('deployments', ['id' => $current->id, 'active' => true]);
+    $this->assertDatabaseMissing('deployments', ['id' => $target->id, 'active' => true]);
+    $reloads
+        ? SSH::assertExecutedContains("sudo systemctl reload 'php8.2-fpm'")
+        : SSH::assertNotExecutedContains('systemctl reload');
+})->with([['apache', true], ['nginx', false]]);

@@ -47,8 +47,12 @@ export default function ChangeSourceControl({ site, children }: { site: Site; ch
         <Form id="change-php-version-form" onSubmit={submit} className="p-4">
           <FormFields>
             <FormField>
-              <Label htmlFor="versino">PHP version</Label>
-              <SourceControlSelect value={form.data.source_control} onValueChange={(value) => form.setData('source_control', value)} />
+              <Label htmlFor="source_control">Source control</Label>
+              <SourceControlSelect
+                id="source_control"
+                value={form.data.source_control}
+                onValueChange={(value) => form.setData('source_control', value)}
+              />
               <InputError message={form.errors.source_control} />
             </FormField>
           </FormFields>

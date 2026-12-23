@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Throwable;
 
-class Bitbucket extends AbstractSourceControlProvider implements SupportsApplications
+class Bitbucket extends AbstractSourceControlProvider implements HasSshHostname, SupportsApplications
 {
     protected string $apiUrl = 'https://api.bitbucket.org/2.0';
 
@@ -86,6 +86,11 @@ class Bitbucket extends AbstractSourceControlProvider implements SupportsApplica
     public function fullRepoUrl(string $repo, string $key): string
     {
         return sprintf('git@bitbucket.org-%s:%s.git', $key, $repo);
+    }
+
+    public function getSshHostname(): string
+    {
+        return 'ssh.bitbucket.org';
     }
 
     /**

@@ -49,6 +49,17 @@ properties:
     type: boolean
     description: 'Whether the webserver provisions SSL certificates for the site.'
     example: true
+  webserver_supports_basic_auth:
+    type: boolean
+    description: 'Whether the webserver supports HTTP basic auth for the site.'
+    example: true
+  webserver_load_balancer_methods:
+    type: array
+    description: 'Load balancing methods the webserver supports.'
+    items:
+      type: string
+      enum: [round-robin, least-connections, ip-hash]
+    example: [round-robin, least-connections, ip-hash]
   path:
     type: string
     example: '/var/www/example.com'

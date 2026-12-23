@@ -9,6 +9,11 @@ When you create a site you choose an **isolated user**. VitoDeploy provisions th
 files live under the user's home directory (e.g. `/home/your-user/domain.com`). The site's PHP-FPM pool, processes,
 and deployments all run as that user.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/sites/create-site.dark.webp" />
+  <img src="../images/sites/create-site.light.webp" alt="The create site form" width="768" height="1100" loading="lazy" />
+</picture>
+
 ## Sharing a user across sites
 
 In v4.x an isolated user can be **shared by multiple sites on the same server**, rather than being tied to a single
@@ -26,6 +31,11 @@ Sites that share a user also share that user's PHP-FPM pool and its installed
 :::info
 If you prefer the older behaviour, simply give every site its own unique user. Sharing is optional.
 :::
+
+Each site still gets its own SSH key (`~/.ssh/site_<id>` in the shared user's home), registered as that site's deploy
+key, so sites sharing a user can deploy different repositories or the same repository. Sites that were set up with the
+user's shared key (`iuser_<id>`) on an earlier version keep using it; they only get their own key when their source
+control is switched to another token-based provider. GitHub App source controls do not use deploy keys.
 
 ## Usernames
 

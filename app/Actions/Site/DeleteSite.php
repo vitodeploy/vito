@@ -53,6 +53,8 @@ class DeleteSite
             }
         }
 
+        $this->deleteSshKey($site);
+
         if (! $site->isIsolated()) {
             $site->webserver()->deleteSite($site);
             $this->deleteRow($site);
@@ -98,6 +100,25 @@ class DeleteSite
         }
 
         return $deployKeyRemoved;
+    }
+
+    private function deleteSshKey(Site $site): void
+    {
+        try {
+            $site->server->ssh()->exec(
+                view('ssh.components.delete-key', [
+                    'key' => 'site_'.$site->id,
+                    'user' => $site->user ?? $site->server->getSshUser(),
+                ]),
+                'delete-site-ssh-key',
+                $site->id
+            );
+        } catch (Exception $e) {
+            Log::warning('Site SSH key cleanup failed; continuing site deletion.', [
+                'site_id' => $site->id,
+                'exception' => $e::class,
+            ]);
+        }
     }
 
     private function deleteRow(Site $site): void

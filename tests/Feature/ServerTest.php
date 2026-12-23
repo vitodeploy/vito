@@ -9,6 +9,7 @@ use App\Enums\ServiceStatus;
 use App\Enums\UserRole;
 use App\Facades\Notifier;
 use App\Facades\SSH;
+use App\Http\Resources\ServerResource;
 use App\Jobs\Server\InstallJob;
 use App\Models\Application;
 use App\Models\Component;
@@ -28,6 +29,7 @@ use App\ServerProviders\DigitalOcean;
 use App\ServerProviders\Hetzner;
 use App\ServerProviders\Linode;
 use App\ServerProviders\Vultr;
+use App\ValidationRules\RestrictedIPAddressesRule;
 use Aws\CommandInterface;
 use Aws\Ec2\Ec2Client;
 use Aws\MockHandler;
@@ -316,6 +318,44 @@ test('create ubuntu server keeps its base system steps', function () {
     SSH::assertNotExecutedContains('install -y sudo psmisc openssl');
     SSH::assertNotExecutedContains('--no-install-recommends cron');
     SSH::assertNotExecutedContains('/etc/environment');
+});
+
+test('create custom server rejects restricted ip addresses', function (string $ip, bool $restricted) {
+    $this->actingAs($this->user);
+    Storage::fake();
+    SSH::fake('user_not_found');
+
+    $response = $this->post(route('servers.store'), [
+        'provider' => Custom::id(),
+        'name' => 'restricted',
+        'ip' => $ip,
+        'port' => '22',
+        'os' => OperatingSystem::UBUNTU22->value,
+    ]);
+
+    $restricted ? $response->assertSessionHasErrors('ip') : $response->assertSessionDoesntHaveErrors('ip');
+})->with([
+    'loopback' => ['127.0.0.1', true],
+    'other loopback' => ['127.0.0.2', true],
+    'unspecified' => ['0.0.0.0', true],
+    'link local metadata' => ['169.254.169.254', true],
+    'ipv6 loopback' => ['::1', true],
+    'expanded ipv6 loopback' => ['0:0:0:0:0:0:0:1', true],
+    'ipv4 mapped loopback' => ['::ffff:127.0.0.1', true],
+    'ipv6 link local' => ['fe80::1', true],
+    'nat64 loopback' => ['64:ff9b::7f00:1', true],
+    '6to4 loopback' => ['2002:7f00:1::', true],
+    'public ipv6' => ['2606:4700::1111', false],
+    'private lan' => ['192.168.1.10', false],
+    'public' => ['1.1.1.1', false],
+]);
+
+test('restricted ip addresses accept custom ranges from config', function () {
+    config()->set('core.restricted_ip_addresses', ['10.20.0.0/16', '192.168.1.77']);
+
+    expect(RestrictedIPAddressesRule::isRestricted('10.20.5.5'))->toBeTrue()
+        ->and(RestrictedIPAddressesRule::isRestricted('192.168.1.77'))->toBeTrue()
+        ->and(RestrictedIPAddressesRule::isRestricted('10.21.0.1'))->toBeFalse();
 });
 
 test('create server rejects a wildcard provider', function () {
@@ -779,7 +819,7 @@ test('update server', function () {
 
     $this->actingAs($this->user);
 
-    $this->post(route('servers.update', $this->server))
+    $this->post(route('servers.update', $this->server), ['kernel_approved' => false])
         ->assertSessionDoesntHaveErrors();
 
     $this->server->refresh();
@@ -836,20 +876,6 @@ test('auto update is silent when nothing changed', function () {
     Notifier::shouldNotHaveReceived('send');
 });
 
-test('update kernel', function () {
-    SSH::fake("Available updates:0\nKernel updates:0");
-
-    $this->actingAs($this->user);
-
-    $this->post(route('servers.update-kernel', $this->server))
-        ->assertSessionDoesntHaveErrors();
-
-    $this->server->refresh();
-
-    expect($this->server->status)->toEqual(ServerStatus::DISCONNECTED);
-    expect($this->server->kernel_updates)->toEqual(0);
-});
-
 test('only owner can transfer server', function () {
     $this->actingAs($this->user);
 
@@ -903,6 +929,79 @@ test('transfer server', function (UserRole $role): void {
 
     expect($this->user->refresh()->current_project_id)->toEqual($newProject->id);
 })->with([UserRole::OWNER, UserRole::ADMIN]);
+
+test('a server cannot be transferred while an update run is in progress', function () {
+    $this->actingAs($this->user);
+    $this->server->project->users()->where('user_id', $this->user->id)->update(['role' => UserRole::OWNER]);
+
+    /** @var Project $newProject */
+    $newProject = $this->user->projects()->create(['name' => 'New Project']);
+    $newProject->users()->create(['user_id' => $this->user->id, 'role' => UserRole::OWNER]);
+
+    $this->server->update(['status' => ServerStatus::UPDATING]);
+    $projectId = $this->server->project_id;
+
+    $this->post(route('servers.transfer', $this->server), ['project_id' => $newProject->id])
+        ->assertSessionHasErrors(['project_id' => 'Wait for the update run to finish before transferring this server.']);
+
+    $this->assertDatabaseHas('servers', ['id' => $this->server->id, 'project_id' => $projectId]);
+});
+
+test('a server cannot be transferred while an update job holds the run lock, whatever its status', function () {
+    $this->actingAs($this->user);
+    $this->server->project->users()->where('user_id', $this->user->id)->update(['role' => UserRole::OWNER]);
+
+    /** @var Project $newProject */
+    $newProject = $this->user->projects()->create(['name' => 'New Project']);
+    $newProject->users()->create(['user_id' => $this->user->id, 'role' => UserRole::OWNER]);
+
+    $this->server->update(['status' => ServerStatus::READY]);
+    $projectId = $this->server->project_id;
+    $runLock = $this->server->updateRunLock();
+    $runLock->get();
+
+    try {
+        $this->post(route('servers.transfer', $this->server), ['project_id' => $newProject->id])
+            ->assertSessionHasErrors(['project_id' => 'Wait for the update run to finish before transferring this server.']);
+    } finally {
+        $runLock->release();
+    }
+
+    $this->assertDatabaseHas('servers', ['id' => $this->server->id, 'project_id' => $projectId]);
+
+    $this->post(route('servers.transfer', $this->server), ['project_id' => $newProject->id])
+        ->assertSessionDoesntHaveErrors();
+
+    $this->assertDatabaseHas('servers', ['id' => $this->server->id, 'project_id' => $newProject->id]);
+});
+
+test('transferring a server clears its pending update approvals', function () {
+    $this->actingAs($this->user);
+    $this->server->project->users()->where('user_id', $this->user->id)->update(['role' => UserRole::OWNER]);
+
+    /** @var Project $newProject */
+    $newProject = $this->user->projects()->create(['name' => 'New Project']);
+    $newProject->users()->create(['user_id' => $this->user->id, 'role' => UserRole::OWNER]);
+
+    $this->server->jsonUpdate('feature_data', 'package_updates', [
+        'packages' => [['name' => 'libfoo', 'current' => '1.0', 'candidate' => '1.1', 'security' => false, 'kind' => 'held_back']],
+        'approved' => ['libfoo'],
+        'kernel_approved' => true,
+        'ignored' => ['libbar' => '2.0'],
+        'notified' => ['libfoo' => '1.1'],
+    ]);
+
+    $this->post(route('servers.transfer', $this->server), ['project_id' => $newProject->id])
+        ->assertSessionDoesntHaveErrors();
+
+    $this->assertDatabaseHas('servers', ['id' => $this->server->id, 'project_id' => $newProject->id]);
+    $stored = $this->server->refresh()->feature_data['package_updates'];
+    expect($stored['approved'])->toBe([])
+        ->and($stored['kernel_approved'])->toBeFalse()
+        ->and($stored['ignored'])->toBe([])
+        ->and($stored['notified'])->toBe([])
+        ->and($stored['packages'])->toHaveCount(1);
+});
 
 test('server transfer refreshes placement under a transaction before saving', function () {
     $project = Project::factory()->create();
@@ -1249,10 +1348,7 @@ test('user role cannot manage server operations', function () {
     $this->post(route('servers.check-for-updates', $this->server))
         ->assertForbidden();
 
-    $this->post(route('servers.update', $this->server))
-        ->assertForbidden();
-
-    $this->post(route('servers.update-kernel', $this->server))
+    $this->post(route('servers.update', $this->server), ['kernel_approved' => false])
         ->assertForbidden();
 });
 
@@ -1274,7 +1370,7 @@ test('admin role can manage server operations', function () {
         ->assertSessionDoesntHaveErrors();
 
     SSH::fake('Available updates:0');
-    $this->post(route('servers.update', $this->server))
+    $this->post(route('servers.update', $this->server), ['kernel_approved' => false])
         ->assertSessionDoesntHaveErrors();
 });
 
@@ -1296,7 +1392,7 @@ test('owner role can manage server operations', function () {
         ->assertSessionDoesntHaveErrors();
 
     SSH::fake('Available updates:0');
-    $this->post(route('servers.update', $this->server))
+    $this->post(route('servers.update', $this->server), ['kernel_approved' => false])
         ->assertSessionDoesntHaveErrors();
 });
 
@@ -1398,4 +1494,13 @@ test('can create server when host has unrelated vito user', function () {
         'name' => 'unrelated-vito-user',
         'ip' => '7.7.7.7',
     ]);
+});
+
+test('server resource falls back to the configured ssh user', function () {
+    config(['core.ssh_user' => 'deploy']);
+    $this->server->forceFill(['ssh_user' => null])->save();
+
+    $data = (new ServerResource($this->server))->toArray(request());
+
+    expect($data['ssh_user'])->toBe('deploy');
 });

@@ -156,3 +156,14 @@ test('the underlying ssh failure is preserved when the server never becomes reac
             ->and($e->getPrevious()?->getMessage())->toBe('Connection failed');
     }
 });
+
+test('install dependencies quotes the creator git identity', function () {
+    SSH::fake();
+
+    $this->server->creator->update(['name' => "O'Brien \$(id) & Co", 'email' => "a'b\$c@example.com"]);
+
+    $this->server->refresh()->os()->installDependencies();
+
+    SSH::assertExecutedContains('user.name '.escapeshellarg("O'Brien \$(id) & Co"));
+    SSH::assertExecutedContains('user.email '.escapeshellarg("a'b\$c@example.com"));
+});

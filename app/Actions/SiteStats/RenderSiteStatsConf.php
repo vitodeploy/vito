@@ -3,6 +3,7 @@
 namespace App\Actions\SiteStats;
 
 use App\Models\Site;
+use App\Services\Webserver\Webserver;
 use Exception;
 
 class RenderSiteStatsConf
@@ -10,35 +11,28 @@ class RenderSiteStatsConf
     /**
      * @throws Exception
      */
-    public function render(Site $site, ?string $webserverId = null, ?int $retentionMonths = null): string
+    public function render(Site $site, ?Webserver $webserver = null, ?int $retentionMonths = null): string
     {
         $domain = $this->safeDomain($site);
-        $caddy = ($webserverId ?? $this->resolveWebserverId($site)) === 'caddy';
+        $log = ($webserver ?? $site->server->webserverHandler())?->siteAccessLog($domain) ?? throw new Exception('The webserver does not provide site access logs.');
         $retention = $retentionMonths ?? (int) ($site->server->service('log_analysis')?->type_data['data_retention'] ?? 12);
 
         $vars = [
             'SITE_ID' => (string) $site->id,
             'DOMAIN' => $domain,
-            'LOG_FORMAT' => $caddy ? 'CADDY' : 'COMBINED',
-            'LIVE_LOG' => $caddy ? "/var/log/caddy/{$domain}-access.log" : "/var/log/nginx/{$domain}-access.log",
-            'LOG_GLOB' => $caddy ? "/var/log/caddy/{$domain}-access*.log*" : "/var/log/nginx/{$domain}-access.log*",
+            'LOG_FORMAT' => $log['format'],
+            'LIVE_LOG' => $log['path'],
+            'LOG_GLOB' => $log['glob'],
             'RETENTION_MONTHS' => (string) $retention,
             'SSH_USER' => $this->safeSshUser($site),
         ];
 
         $lines = [];
         foreach ($vars as $key => $value) {
-            $lines[] = $key."='".$value."'";
+            $lines[] = $key.'='.escapeshellarg($value);
         }
 
         return implode("\n", $lines)."\n";
-    }
-
-    private function resolveWebserverId(Site $site): string
-    {
-        $webserver = $site->server->webserver();
-
-        return $webserver ? $webserver->handler()::id() : 'nginx';
     }
 
     private function safeDomain(Site $site): string

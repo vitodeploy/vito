@@ -97,9 +97,8 @@ class ValidateEnvironmentDomain
             || ($component->type !== ComponentType::LOAD_BALANCER && ! $component->capabilities->contains(fn ($capability): bool => $capability->capability === 'web' && $capability->status === ComponentStatus::READY))) {
             throw ValidationException::withMessages(['component_id' => 'Select a ready web component or load balancer in this environment.']);
         }
-        $webserver = $component->server->webserver();
-        if (! $webserver || ! in_array($webserver->name, ['nginx', 'caddy'], true)) {
-            throw ValidationException::withMessages(['component_id' => 'The target needs an Nginx or Caddy webserver.']);
+        if (! $component->server->webserverHandler()?->supportsComponents()) {
+            throw ValidationException::withMessages(['component_id' => 'The target needs a webserver that supports components.']);
         }
         if ($domain?->exists && $domain->redirects()->exists() && ($redirect || $component->id !== $domain->component_id || str_starts_with($data['host'], '*.'))) {
             throw ValidationException::withMessages(['host' => 'Remove the redirects using this alias before changing its target or type.']);

@@ -90,4 +90,9 @@ class DeploymentScript extends AbstractModel
     {
         return (bool) ($this->configs['restart_workers'] ?? false);
     }
+
+    public function shouldReloadPhpFpm(): bool
+    {
+        return (bool) ($this->configs['reload_php_fpm'] ?? true);
+    }
 }

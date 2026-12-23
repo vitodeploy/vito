@@ -139,7 +139,7 @@ export default function Databases() {
                 </Button>
               </VHost>
             </div>
-            {(page.props.site.webserver === 'nginx' || page.props.site.webserver === 'caddy') && (
+            {page.props.site.webserver_supports_basic_auth && (
               <>
                 <Separator />
                 <div className="flex items-center justify-between p-4">

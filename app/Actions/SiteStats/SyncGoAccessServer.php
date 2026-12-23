@@ -44,20 +44,19 @@ class SyncGoAccessServer
         ]), 'root');
 
         $renderer = app(RenderSiteStatsConf::class);
-        $webserver = $server->webserver();
-        $webserverId = $webserver ? $webserver->handler()::id() : 'nginx';
+        $webserver = $server->webserverHandler();
         $retention = (int) ($service->type_data['data_retention'] ?? 12);
 
         foreach ($server->sites as $site) {
             $site->setRelation('server', $server);
 
-            if (! $site->statsEnabled()) {
+            if (! $site->statsEnabled() || $webserver?->siteAccessLog($site->domain) === null) {
                 $ssh->exec('sudo rm -f '.escapeshellarg("{$base}/sites/{$site->id}.conf"), 'goaccess-skip-disabled');
 
                 continue;
             }
 
-            $ssh->write("{$base}/sites/{$site->id}.conf", $renderer->render($site, $webserverId, $retention), 'root');
+            $ssh->write("{$base}/sites/{$site->id}.conf", $renderer->render($site, $webserver, $retention), 'root');
         }
 
         $this->ensureCron($server);

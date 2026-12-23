@@ -22,7 +22,8 @@ RUN curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local
 RUN rm -rf /var/www/html
 COPY . /var/www/html
 RUN composer install --no-dev
-RUN chown -R www-data:www-data /var/www/html \
+RUN chown www-data:www-data /var/www \
+  && chown -R www-data:www-data /var/www/html \
   && chmod -R 755 /var/www/html/storage /var/www/html/bootstrap/cache
 
 RUN rm /etc/nginx/sites-available/default
@@ -30,7 +31,8 @@ RUN rm /etc/nginx/sites-enabled/default
 COPY docker/nginx.conf /etc/nginx/sites-available/default
 RUN ln -s /etc/nginx/sites-available/default /etc/nginx/sites-enabled/default
 
-RUN echo "* * * * * cd /var/www/html && php artisan schedule:run >> /var/log/cron.log 2>&1" | crontab -
+RUN touch /var/log/cron.log && chown www-data:www-data /var/log/cron.log \
+  && echo "* * * * * cd /var/www/html && php artisan schedule:run >> /var/log/cron.log 2>&1" | crontab -u www-data -
 
 COPY docker/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
 

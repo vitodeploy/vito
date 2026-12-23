@@ -4,6 +4,11 @@
 
 The server's **SSL** section manages server-level certificates. These are certificates that live on the server and can be assigned to one or more [site domains](../sites/domains.md), including wildcard certificates that cover many subdomains at once.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-ssl.dark.webp" />
+  <img src="../images/servers/server-ssl.light.webp" alt="SSL certificates on a server" width="1024" height="265" loading="lazy" />
+</picture>
+
 :::info
 For issuing a certificate for a single site domain, you can also use the per-domain SSL options on the
 site's [Domains](../sites/domains.md#ssl-per-domain) page. Use this server-level section when you want
@@ -21,6 +26,11 @@ Vito supports three ways to create a server-level certificate:
 ## Creating a Certificate
 
 From the server's SSL page, click to create a new certificate, pick the type, and provide the required details. Vito then generates or installs the certificate on the server in the background.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-ssl-create.dark.webp" />
+  <img src="../images/servers/server-ssl-create.light.webp" alt="The add SSL certificate form" width="512" height="225" loading="lazy" />
+</picture>
 
 ## Activating & Assigning
 

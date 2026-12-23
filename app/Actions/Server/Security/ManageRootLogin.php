@@ -5,6 +5,7 @@ namespace App\Actions\Server\Security;
 use App\Enums\SecurityControlStatus;
 use App\Jobs\Server\Security\ApplyRootLoginJob;
 use App\Models\Server;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
@@ -29,13 +30,14 @@ class ManageRootLogin
             ]);
         }
 
-        $server->refresh();
-        $security = $server->feature_data['security'] ?? [];
-        $security['root_login'] = array_merge($security['root_login'] ?? [], [
-            'enabled' => $enabled,
-            'status' => SecurityControlStatus::UPDATING->value,
-        ]);
-        $server->jsonUpdate('feature_data', 'security', $security);
+        try {
+            $server->updateSecurity(fn (array $security): array => [...$security, 'root_login' => array_merge($security['root_login'] ?? [], [
+                'enabled' => $enabled,
+                'status' => SecurityControlStatus::UPDATING->value,
+            ])]);
+        } catch (LockTimeoutException) {
+            throw ValidationException::withMessages(['enabled' => 'Updates are being refreshed. Try again in a moment.']);
+        }
 
         dispatch(new ApplyRootLoginJob($server, $enabled))->onQueue('ssh');
     }

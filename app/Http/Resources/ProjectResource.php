@@ -18,6 +18,10 @@ class ProjectResource extends JsonResource
         /** @var ?User $user */
         $user = $request->user();
 
+        if ($this->relationLoaded('users') && $user?->can('update', $this->resource)) {
+            $this->users->loadMissing('invitedUser');
+        }
+
         return [
             'id' => $this->id,
             'name' => $this->name,

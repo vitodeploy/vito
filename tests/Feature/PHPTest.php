@@ -3,6 +3,7 @@
 use App\Enums\OperatingSystem;
 use App\Enums\PHPIniType;
 use App\Enums\ServiceStatus;
+use App\Exceptions\SSHCommandError;
 use App\Facades\SSH;
 use App\Models\Server;
 use App\Models\Service;
@@ -31,6 +32,27 @@ test('install does not install global composer', function () {
 
     Event::assertDispatched('service.installed');
     SSH::assertNotExecutedContains('getcomposer.org');
+});
+
+test('install gives php fpm a graceful reload timeout unless one is set', function () {
+    SSH::fake();
+    Event::fake();
+
+    $php = Service::factory()->create([
+        'server_id' => $this->server->id,
+        'type' => 'php',
+        'type_data' => [
+            'extensions' => [],
+        ],
+        'name' => 'php',
+        'version' => '8.3',
+        'status' => ServiceStatus::READY,
+    ]);
+
+    $php->handler()->install();
+
+    SSH::assertExecutedContains("if ! sudo grep -Eq '^\\s*process_control_timeout\\s*=' '/etc/php/8.3/fpm/php-fpm.conf'; then");
+    SSH::assertExecutedContains("sudo sed -i '/^\\[global\\]/a process_control_timeout = 10s' '/etc/php/8.3/fpm/php-fpm.conf'");
 });
 
 test('install uses the php repository for the server os', function (OperatingSystem $os, string $repository, string $otherRepository) {
@@ -220,3 +242,27 @@ test('php routes reject a service from another server', function (string $method
     ['POST', 'php.install-extension'],
     ['POST', 'php.default-cli'],
 ]);
+
+test('fpm pool listen owner uses the server ssh user', function () {
+    $ssh = SSH::fake();
+    $this->server->update(['ssh_user' => 'ubuntu']);
+
+    $this->server->php('8.2')->handler()->createFpmPool('isolated', '8.2');
+
+    expect($ssh->getUploadedContent())
+        ->toContain('user = isolated')
+        ->toContain('listen.owner = ubuntu')
+        ->toContain('listen.group = ubuntu')
+        ->not->toContain('vito');
+});
+
+test('fpm pool is removed when the fpm restart fails', function () {
+    $ssh = SSH::fake();
+    $ssh->execWillFail('systemctl restart php8.2-fpm');
+
+    expect(fn () => $this->server->php('8.2')->handler()->createFpmPool('isolated', '8.2'))
+        ->toThrow(SSHCommandError::class);
+
+    SSH::assertExecutedContains('systemctl restart php8.2-fpm');
+    SSH::assertExecutedContains('rm -f /etc/php/8.2/fpm/pool.d/isolated.conf');
+});

@@ -263,7 +263,12 @@ test('deployment scripts receive the pinned commit and modern builds check it ou
     SSH::fake();
     Sanctum::actingAs($this->user, ['read', 'write']);
     $commit = str_repeat('a', 40);
-    $this->site->update(['type' => Laravel::id(), 'type_data' => ['modern_deployment' => $modern]]);
+    $branch = $modern ? 'feat/it\'s-$x' : 'main';
+    $this->site->update([
+        'type' => Laravel::id(),
+        'branch' => $branch,
+        'type_data' => ['modern_deployment' => $modern, 'modern_deployment_shared_resources' => ["storage/it's here"]],
+    ]);
     $this->site->deploymentScript->update(['content' => 'echo "Deploying $COMMIT_ID"']);
     if ($modern) {
         $this->site->buildScript()->create(['name' => 'build', 'content' => 'echo build-release-marker']);
@@ -290,7 +295,7 @@ test('deployment scripts receive the pinned commit and modern builds check it ou
     SSH::assertExecutedContains("export COMMIT_ID='".$commit."'");
     if ($modern) {
         $commands = collect(SSH::getExecutedCommands());
-        $cloneIndex = $commands->search(fn (string $command) => str_contains($command, "clone -b 'main'"));
+        $cloneIndex = $commands->search(fn (string $command) => str_contains($command, 'clone -b '.escapeshellarg($branch)));
         $checkoutIndex = $commands->search(fn (string $command) => str_contains($command, "git checkout -f '".$commit."'"));
         $buildIndex = $commands->search(fn (string $command) => str_contains($command, 'echo build-release-marker'));
         expect($cloneIndex)->not->toBeFalse();
@@ -299,6 +304,9 @@ test('deployment scripts receive the pinned commit and modern builds check it ou
         expect($cloneIndex)->toBeLessThan($checkoutIndex);
         SSH::assertExecutedContains("git cat-file -e '".$commit."'^{commit} 2>/dev/null && ! git fetch origin '".$commit."'");
         expect($checkoutIndex)->toBeLessThan($buildIndex);
+        SSH::assertNotExecutedContains('git pull');
+        SSH::assertExecutedContains('ln -sfn '.escapeshellarg($this->site->basePath()."/source/storage/it's here"));
+        SSH::assertNotExecutedContains('&#039;');
     }
 })->with([false, true]);
 

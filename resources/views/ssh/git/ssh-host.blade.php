@@ -1,7 +1,8 @@
-if ! ssh-keygen -F '{{ (int) $port === 22 ? $host : '['.$host.']:'.$port }}' > /dev/null 2>&1; then
-    host_keys=$(ssh-keyscan -T 5 -p {{ $port }} -H {{ $host }} 2> /dev/null)
+@php($sshHostname = $hostname ?? $host)
+if ! ssh-keygen -F '{{ (int) $port === 22 ? $sshHostname : '['.$sshHostname.']:'.$port }}' > /dev/null 2>&1; then
+    host_keys=$(ssh-keyscan -T 5 -p {{ $port }} -H {{ $sshHostname }} 2> /dev/null)
     if [ -z "$host_keys" ]; then
-        echo 'VITO_SSH_ERROR: could not read the SSH host key of {{ $host }}:{{ $port }}' && exit 1
+        echo 'VITO_SSH_ERROR: could not read the SSH host key of {{ $sshHostname }}:{{ $port }}' && exit 1
     fi
     printf '%s\n' "$host_keys" >> ~/.ssh/known_hosts
 fi
@@ -20,7 +21,7 @@ if ! (
     fi
 
     echo "Host {{ $host }}-{{ $key }}
-        Hostname {{ $host }}
+        Hostname {{ $sshHostname }}
         Port {{ $port }}
         IdentityFile=~/.ssh/{{ $key }}" >> ~/.ssh/config || exit 1
 

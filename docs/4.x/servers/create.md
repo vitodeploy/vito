@@ -11,6 +11,11 @@ VitoDeploy makes server creation easy and fast. Server provisioning has gone lig
 
 Vito now provisions bare servers and focuses on the essential tools to install and configure your server.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/servers-list.dark.webp" />
+  <img src="../images/servers/servers-list.light.webp" alt="The servers list" width="1024" height="488" loading="lazy" />
+</picture>
+
 :::info
 You will need to install services like Nginx, MySQL, Redis, etc. on your server after the server installation is done.
 :::
@@ -18,6 +23,11 @@ You will need to install services like Nginx, MySQL, Redis, etc. on your server 
 ### Select a server provider
 
 Vito allows you to create servers on the top cloud providers by default or a custom server by having root access to it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/create-server.dark.webp" />
+  <img src="../images/servers/create-server.light.webp" alt="The create server form" width="896" height="1060" loading="lazy" />
+</picture>
 
 :::info
 To add more server providers, You can develop a plugin for it.

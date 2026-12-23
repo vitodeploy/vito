@@ -18,6 +18,7 @@ use App\Services\ProcessManager\Supervisor;
 use App\Services\Redis\Redis;
 use App\Services\Valkey\Valkey;
 use App\Services\VPN\WireGuard;
+use App\Services\Webserver\Apache;
 use App\Services\Webserver\Caddy;
 use App\Services\Webserver\Nginx;
 use Illuminate\Support\ServiceProvider;
@@ -47,7 +48,7 @@ class ServiceTypeServiceProvider extends ServiceProvider
             ->type(Nginx::type())
             ->label('Nginx')
             ->handler(Nginx::class)
-            ->data(['creates_site_ssls' => true])
+            ->data(['creates_site_ssls' => true, 'default' => true])
             ->configPaths([
                 [
                     'name' => 'nginx.conf',
@@ -66,6 +67,20 @@ class ServiceTypeServiceProvider extends ServiceProvider
                 [
                     'name' => 'Caddyfile',
                     'path' => '/etc/caddy/Caddyfile',
+                    'sudo' => true,
+                ],
+            ])
+            ->register();
+
+        RegisterServiceType::make(Apache::id())
+            ->type(Apache::type())
+            ->label('Apache (beta)')
+            ->handler(Apache::class)
+            ->data(['creates_site_ssls' => true])
+            ->configPaths([
+                [
+                    'name' => 'apache2.conf',
+                    'path' => '/etc/apache2/apache2.conf',
                     'sudo' => true,
                 ],
             ])

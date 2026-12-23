@@ -21,6 +21,7 @@ class ProjectUserResource extends JsonResource
             'email' => $this->email ?? $this->user?->email,
             'role' => $this->role,
             'type' => $this->user_id ? 'user' : 'invitation',
+            'has_account' => $this->when($this->relationLoaded('invitedUser'), fn (): bool => $this->user_id !== null || $this->invitedUser !== null),
         ];
     }
 }

@@ -1,1 +1,1 @@
-curl {{ $passive }} -u "{{ $username }}:{{ $password }}" ftp{{ $ssl }}://{{ $host }}:{{ $port }}/{{ $src }} -o "{{ $dest }}"
+curl {!! $flags !!}-u {!! escapeshellarg($auth) !!} {!! escapeshellarg($url) !!} -o {!! escapeshellarg($dest) !!}
