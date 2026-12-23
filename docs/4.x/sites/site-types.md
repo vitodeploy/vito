@@ -57,8 +57,8 @@ Deploys a [Laravel Rust](https://laravel.com/rust/docs) application as a reverse
 first; PHP is not needed. Vito installs the Rust toolchain and Node.js with [Site Tooling](./site-tooling.md) and creates `.env` from
 `.env.example` when the site has none.
 
-The default deployment script builds the binary with `cargo build --release`, links it as `target/release/app` when your
-Cargo package has another name, builds the frontend with `npm run build`, generates `APP_KEY` when `.env` has none, and
+The default deployment script builds the binary with `cargo build --release`, links the binary built from `src/main.rs` as
+`target/release/app` when it has another name, builds the frontend with `npm run build`, generates `APP_KEY` when `.env` has none, and
 runs `./target/release/app migrate --force`. The start command is
 `env SERVER_HOST=127.0.0.1 SERVER_PORT=<port> ./target/release/app`.
 
@@ -69,8 +69,8 @@ runs `./target/release/app migrate --force`. The start command is
 - The starter supports only PostgreSQL. For MySQL or MariaDB, enable the `database-mysql` Cargo feature.
 - Add `trust_proxies(["127.0.0.1"])` in `src/app.rs`, so the app sees the visitor's IP address and `https`. Behind a
   [load balancer](./load-balancer.md), add its local IP address too.
-- If `Cargo.toml` defines the binary under `[[bin]]` with its own name, or the app is a workspace member, change `app`
-  in the deployment script and start command to that name.
+- If the app's binary is not built from `src/main.rs`, or a workspace has several, change `app` in the deployment script
+  and start command to its name.
 - Changing the site's port updates the default start command and restarts the app. If you wrote your own start command,
   change the port there too.
 - For queues, add a worker that runs `env ./target/release/app queue:work`. For scheduled tasks, add a cron job that runs

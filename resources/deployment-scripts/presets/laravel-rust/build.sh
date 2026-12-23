@@ -4,12 +4,9 @@ if git ls-files --error-unmatch Cargo.lock > /dev/null 2>&1; then
 else
   cargo build --release
 fi
-# Cargo names the binary after the package. Link it as "app" so every command below and in Vito works for any name.
-if [ -L target/release/app ]; then
-  rm target/release/app
-fi
-BIN=$(sed -n "/^\[package\]/,/^\[/s/^ *name *= *[\"']\([^\"']*\)[\"'].*/\1/p" Cargo.toml)
-if [ -n "$BIN" ] && [ "$BIN" != app ] && [ "target/release/$BIN" -nt target/release/app ]; then
+# Cargo names the binary after the package or its [[bin]]. Link the one built from src/main.rs as "app", so every command below and in Vito works for any name.
+BIN=$(cargo build --release --message-format=json 2> /dev/null | sed -n 's|.*"src_path":"[^"]*/src/main\.rs".*"executable":"\([^"]*\)".*|\1|p')
+if [ -f "$BIN" ] && ! [ "$BIN" -ef target/release/app ]; then
   ln -sfn "$BIN" target/release/app
 fi
 # Application releases are fresh clones that never reuse Cargo's intermediate files, which take over 1 GB each.
