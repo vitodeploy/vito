@@ -33,7 +33,7 @@ class UpdateSourceControl
     public function update(Site $site, array $input, User $actor): void
     {
         Validator::make($input, [
-            'source_control' => SourceControl::siteValidationRules($site->server),
+            'source_control' => SourceControl::siteValidationRules($site->server, $actor),
         ])->validate();
 
         $newSourceControlId = (int) $input['source_control'];

@@ -27,7 +27,7 @@ class ManageBackup
      */
     public function create(Server $server, array $input, User $actor): Backup
     {
-        $this->validate($server, $input);
+        $this->validate($server, $input, $actor);
 
         Gate::forUser($actor)->authorize('view', StorageProvider::query()->findOrFail($input['storage']));
 
@@ -100,7 +100,7 @@ class ManageBackup
         app(BroadcastBackupUpdate::class)->broadcast($backup);
     }
 
-    private function validate(Server $server, array $input): void
+    private function validate(Server $server, array $input, User $actor): void
     {
         $backupType = BackupType::from($input['type'] ?? BackupType::DATABASE->value);
 
@@ -112,6 +112,7 @@ class ManageBackup
             'storage' => [
                 'required',
                 Rule::exists('storage_providers', 'id')
+                    ->where('user_id', $actor->id)
                     ->where(fn ($query) => $query->where('project_id', $server->project_id)->orWhereNull('project_id')),
             ],
             'keep' => [

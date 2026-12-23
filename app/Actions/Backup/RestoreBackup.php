@@ -81,6 +81,7 @@ class RestoreBackup
 
         if ($backupType === BackupType::DATABASE) {
             $rules['database'] = [
+                'bail',
                 'required',
                 Rule::exists('databases', 'id')
                     ->whereNull('deleted_at')

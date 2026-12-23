@@ -68,11 +68,7 @@ test('backup creation rejects inaccessible storage before dispatching work', fun
         'keep' => 10,
     ]);
 
-    if ($scope === 'foreign-owner') {
-        $response->assertForbidden();
-    } else {
-        $response->assertSessionHasErrors('storage');
-    }
+    $response->assertSessionHasErrors(['storage' => 'The selected storage is invalid.']);
 
     $this->assertDatabaseMissing('backups', ['storage_id' => $storage->id]);
     Bus::assertNothingDispatched();
@@ -926,6 +922,12 @@ test('restore to database in another project is rejected', function () {
 
     vitoPestFeatureBackupTestPostRestore($backupFile, $targetDatabase)
         ->assertSessionHasErrors('database');
+
+    $foreign = session('errors')->get('database');
+    $targetDatabase->forceDelete();
+    vitoPestFeatureBackupTestPostRestore($backupFile, $targetDatabase);
+
+    expect(session('errors')->get('database'))->toBe($foreign);
 
     Bus::assertNotDispatched(RestoreDatabaseJob::class);
 });

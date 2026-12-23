@@ -254,7 +254,7 @@ test('user cannot create domain with dns provider from other project', function 
 
     $response = $this->postJson("/api/projects/{$this->user->current_project_id}/domains", $domainData);
 
-    $response->assertForbidden();
+    $response->assertJsonValidationErrors(['dns_provider_id' => 'The selected dns provider id is invalid.']);
 });
 
 test('user without write ability cannot create domain', function () {
@@ -518,7 +518,7 @@ test('user cannot create domain in other project', function () {
 
     $response = $this->postJson("/api/projects/{$this->user->current_project_id}/domains", $domainData);
 
-    $response->assertForbidden();
+    $response->assertJsonValidationErrors(['dns_provider_id' => 'The selected dns provider id is invalid.']);
 });
 
 test('user cannot delete domain from other project', function () {
