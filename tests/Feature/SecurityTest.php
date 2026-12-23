@@ -2114,6 +2114,27 @@ test('the same uri with another suite can be added', function () {
     Queue::assertPushed(ManageAptRepositoriesJob::class);
 });
 
+test('a failed repository change keeps retrying the lock to record the failure', function () {
+    Event::fake([SocketEvent::class]);
+    vitoPestFeatureSecurityTestSeedRepositories($this->server);
+    $this->server->jsonUpdate('feature_data', 'apt_repositories', [...$this->server->feature_data['apt_repositories'], 'status' => SecurityControlStatus::UPDATING->value]);
+    $busy = 0;
+    $lock = Mockery::mock(Lock::class);
+    $lock->shouldReceive('block')->andReturnUsing(function (int $seconds, callable $callback) use (&$busy): mixed {
+        if (++$busy <= 5) {
+            throw new LockTimeoutException;
+        }
+
+        return $callback();
+    });
+    Cache::shouldReceive('lock')->andReturn($lock);
+
+    (new ManageAptRepositoriesJob($this->server, 'toggle'))->failed(new RuntimeException('failed'));
+
+    expect($busy)->toBe(6)
+        ->and($this->server->refresh()->feature_data['apt_repositories']['status'])->toBe(SecurityControlStatus::FAILED->value);
+});
+
 test('a lock timeout while saving the result fails the job instead of running the change again', function () {
     Queue::fake([CheckForUpdatesJob::class]);
     Event::fake([SocketEvent::class]);

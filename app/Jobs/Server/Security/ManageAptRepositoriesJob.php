@@ -26,6 +26,8 @@ class ManageAptRepositoriesJob implements ShouldQueue
     use Queueable;
     use UniqueQueue;
 
+    private const CRITICAL_ATTEMPTS = 10;
+
     private const OUTCOMES = [
         'rolled_back' => 'The source update failed, so the previous source was restored: ',
         'restore_failed' => 'The source update failed and the previous source could not be restored: ',
@@ -60,8 +62,7 @@ class ManageAptRepositoriesJob implements ShouldQueue
                 });
             } catch (RuntimeException $e) {
                 if ($this->operation === 'migrate' && $result['restore_failed']) {
-                    $stored = $this->server->refresh()->feature_data['apt_repositories'] ?? [];
-                    $this->server->jsonUpdate('feature_data', 'apt_repositories', AptRepositories::holdRestore([...$this->values($stored, $result), 'revision' => (int) ($stored['revision'] ?? 0) + 1]));
+                    $this->storeRestoreFailure($result);
                 }
                 throw $e;
             }
@@ -177,7 +178,7 @@ class ManageAptRepositoriesJob implements ShouldQueue
             $values = [...$stored, 'status' => SecurityControlStatus::FAILED->value, 'error' => $message];
 
             return $outcome !== null ? $this->outcome($stored, $values, $outcome, $message) : $values;
-        }, false);
+        }, false, self::CRITICAL_ATTEMPTS);
 
         ServerLog::log($this->server, "apt-repositories-{$this->operation}-failed", $e->getMessage());
 
@@ -189,9 +190,9 @@ class ManageAptRepositoriesJob implements ShouldQueue
      *
      * @throws RuntimeException
      */
-    private function store(Closure $values, bool $throw = true): void
+    private function store(Closure $values, bool $throw = true, int $attempts = 3): void
     {
-        for ($attempt = 1; $attempt <= 3; $attempt++) {
+        for ($attempt = 1; $attempt <= $attempts; $attempt++) {
             try {
                 $this->server->withPackageUpdatesLock(function () use ($values): void {
                     $this->server->jsonUpdate('feature_data', 'apt_repositories', AptRepositories::holdRestore($values($this->server->feature_data['apt_repositories'] ?? [])));
@@ -199,7 +200,7 @@ class ManageAptRepositoriesJob implements ShouldQueue
 
                 return;
             } catch (LockTimeoutException $e) {
-                if ($attempt < 3) {
+                if ($attempt < $attempts) {
                     continue;
                 }
                 if ($throw) {
@@ -207,6 +208,21 @@ class ManageAptRepositoriesJob implements ShouldQueue
                 }
                 report($e);
             }
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $result
+     */
+    private function storeRestoreFailure(array $result): void
+    {
+        $values = fn (array $stored): array => [...$this->values($stored, $result), 'revision' => (int) ($stored['revision'] ?? 0) + 1];
+
+        try {
+            $this->store($values, true, self::CRITICAL_ATTEMPTS);
+        } catch (RuntimeException $e) {
+            report($e);
+            $this->server->jsonUpdate('feature_data', 'apt_repositories', AptRepositories::holdRestore($values($this->server->refresh()->feature_data['apt_repositories'] ?? [])));
         }
     }
 
