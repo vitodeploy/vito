@@ -43,3 +43,13 @@ And then recreate the container!
 :::info
 To get the `alpha` or `beta` releases of VitoDeploy you can use the version tags like `vitodeploy/vito:4.0.0-beta-10` or use the `4.x` tag to get the latest code on the `4.x` branch.
 :::
+
+## Update to 4.4.0
+
+The first update to 4.4.0 replaces the SSH key pair of your Vito instance once.
+
+- Servers that are already in Vito keep working. Each custom server gets its own key, see
+  [Rotate server SSH keys](/docs/4.x/admin/terminal#rotate-server-ssh-keys).
+- **If you put Vito's public key on new machines with a script, a template or an image, switch it to the new key.** The create server
+  form shows it.
+- If you prepared a machine with the old public key but did not add it to Vito yet, add the new key to it.

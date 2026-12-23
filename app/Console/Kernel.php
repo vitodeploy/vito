@@ -18,6 +18,7 @@ class Kernel extends ConsoleKernel
         $schedule->command('metrics:get')->everyMinute()->withoutOverlapping(5);
         $schedule->command('servers:check')->everyFiveMinutes();
         $schedule->command('ssh-key:generate --upgrade')->hourly();
+        $schedule->command('servers:rotate-keys')->hourly();
         $schedule->command('servers:check-updates')->dailyAt('02:00');
         $schedule->command('servers:auto-update')->everyMinute()->withoutOverlapping();
         $schedule->command('domains:check-pending')->everyFiveMinutes();

@@ -1474,7 +1474,7 @@ test('cannot create server on vito server', function () {
     ]);
 });
 
-test('can create server when host has unrelated vito user', function () {
+test('can create server on a host that vito did not set up', function () {
     $this->actingAs($this->user);
 
     Storage::fake();
@@ -1482,7 +1482,7 @@ test('can create server when host has unrelated vito user', function () {
 
     $this->post(route('servers.store'), [
         'provider' => Custom::id(),
-        'name' => 'unrelated-vito-user',
+        'name' => 'fresh-host',
         'ip' => '7.7.7.7',
         'port' => '22',
         'os' => OperatingSystem::UBUNTU22->value,
@@ -1491,7 +1491,7 @@ test('can create server when host has unrelated vito user', function () {
         ->assertSessionDoesntHaveErrors();
 
     $this->assertDatabaseHas('servers', [
-        'name' => 'unrelated-vito-user',
+        'name' => 'fresh-host',
         'ip' => '7.7.7.7',
     ]);
 });
