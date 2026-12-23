@@ -201,6 +201,22 @@ class ServerProviderServiceProvider extends ServiceProvider
             )
             ->createForm(
                 DynamicForm::make([
+                    DynamicField::make('cores')
+                        ->third()
+                        ->label('CPU Cores')
+                        ->placeholder('4')
+                        ->componentProps(['plan' => 'custom']),
+                    DynamicField::make('memory')
+                        ->third()
+                        ->label('Memory (GiB)')
+                        ->placeholder('32')
+                        ->componentProps(['plan' => 'custom']),
+                    DynamicField::make('disk')
+                        ->third()
+                        ->label('Boot Disk (GiB)')
+                        ->placeholder('80')
+                        ->description('Vito can grow the template disk but cannot shrink it.')
+                        ->componentProps(['plan' => 'custom']),
                     DynamicField::make('static_ip')
                         ->text()
                         ->half()
