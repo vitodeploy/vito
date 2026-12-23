@@ -217,6 +217,18 @@ class ServerProviderServiceProvider extends ServiceProvider
                         ->placeholder('80')
                         ->description('Vito can grow the template disk but cannot shrink it.')
                         ->componentProps(['plan' => 'custom']),
+                    DynamicField::make('vmid')
+                        ->text()
+                        ->half()
+                        ->label('VM ID')
+                        ->placeholder('Next free ID')
+                        ->description('Leave empty to let Proxmox choose the next free ID.'),
+                    DynamicField::make('tags')
+                        ->text()
+                        ->half()
+                        ->label('Tags')
+                        ->placeholder('vito, web')
+                        ->description('Separate tags with commas or semicolons.'),
                     DynamicField::make('static_ip')
                         ->text()
                         ->half()
