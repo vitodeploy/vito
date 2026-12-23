@@ -27,6 +27,7 @@ export function TagsInput({
   maxTags,
   allowDuplicates = false,
   separator = ',',
+  onBlur,
   ...props
 }: TagsInputProps & React.InputHTMLAttributes<HTMLInputElement>) {
   const [inputValue, setInputValue] = React.useState('');
@@ -37,18 +38,20 @@ export function TagsInput({
     setTags(value);
   }, [value]);
 
-  const addTag = (tag: string) => {
-    const trimmedTag = tag.trim();
-    if (!trimmedTag) return;
-
-    if (!allowDuplicates && tags.includes(trimmedTag)) return;
-    if (maxTags && tags.length >= maxTags) return;
-
-    const newTags = [...tags, trimmedTag];
+  const addTags = (candidates: string[]) => {
+    const newTags = [...tags];
+    candidates.forEach((tag) => {
+      const trimmedTag = tag.trim();
+      if (!trimmedTag || (!allowDuplicates && newTags.includes(trimmedTag)) || (maxTags && newTags.length >= maxTags)) return;
+      newTags.push(trimmedTag);
+    });
+    setInputValue('');
+    if (newTags.length === tags.length) return;
     setTags(newTags);
     onValueChange?.(newTags);
-    setInputValue('');
   };
+
+  const addTag = (tag: string) => addTags([tag]);
 
   const removeTag = (indexToRemove: number) => {
     const newTags = tags.filter((_, index) => index !== indexToRemove);
@@ -75,13 +78,13 @@ export function TagsInput({
       const newTags = newValue.split(separator);
       const lastTag = newTags.pop() || '';
 
-      newTags.forEach((tag) => addTag(tag));
+      addTags(newTags);
       setInputValue(lastTag);
     } else if (separator instanceof RegExp && separator.test(newValue)) {
       const newTags = newValue.split(separator);
       const lastTag = newTags.pop() || '';
 
-      newTags.forEach((tag) => addTag(tag));
+      addTags(newTags);
       setInputValue(lastTag);
     } else {
       setInputValue(newValue);
@@ -99,6 +102,10 @@ export function TagsInput({
         value={inputValue}
         onChange={handleInputChange}
         onKeyDown={handleInputKeyDown}
+        onBlur={(e) => {
+          addTag(inputValue);
+          onBlur?.(e);
+        }}
         placeholder={tags.length === 0 ? placeholder : ''}
         disabled={disabled || (maxTags ? tags.length >= maxTags : false)}
         {...props}

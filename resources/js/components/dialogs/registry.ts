@@ -35,6 +35,7 @@ import RestoreBackup from '@/pages/backups/components/restore-backup';
 import SiteFeatureAction from '@/pages/site-features/components/feature-action';
 import ServerFeatureAction from '@/pages/server-features/components/feature-action';
 import Fail2banForm from '@/pages/security/components/fail2ban-form';
+import RepositoryForm from '@/pages/security/components/repository-form';
 import PhpSettingsDialog from '@/pages/site-settings/components/php-settings-dialog';
 import CreateNetwork from '@/pages/networks/components/create-network';
 import AddNetworkServer from '@/pages/networks/components/add-server';
@@ -95,6 +96,7 @@ export const dialogs = {
   siteFeatureAction: SiteFeatureAction,
   serverFeatureAction: ServerFeatureAction,
   fail2banForm: Fail2banForm,
+  aptRepositoryForm: RepositoryForm,
   phpSettings: PhpSettingsDialog,
   networkCreate: CreateNetwork,
   networkAddServer: AddNetworkServer,

@@ -10,6 +10,7 @@ use App\Models\DatabaseUser;
 use App\Models\Server;
 use App\Services\Database\Mysql;
 use App\Services\Database\Postgresql;
+use App\SSH\OS\AptSources;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Validation\ValidationException;
@@ -350,7 +351,7 @@ test('database deletion rejects a database from another server', function () {
 });
 
 test('mysql install refuses a different apt candidate before touching an existing installation', function (string $version) {
-    $rendered = view('ssh.services.database.mysql.install', ['version' => $version, 'isDebian' => false])->render();
+    $rendered = view('ssh.services.database.mysql.install', ['version' => $version, 'aptSource' => AptSources::view($this->server, 'mysql', $version)])->render();
 
     expect($rendered)->toContain("mysql-{$version}-lts", "    {$version}.*) ;;", "VITO_SSH_ERROR: MySQL {$version} packages are not available")
         ->and(strpos($rendered, 'apt-cache policy mysql-server'))->toBeLessThan(strpos($rendered, 'sudo systemctl stop mysql'))

@@ -9,6 +9,7 @@ use App\Enums\CronjobStatus;
 use App\Exceptions\SSHError;
 use App\Models\CronJob;
 use App\Services\AbstractService;
+use App\SSH\OS\AptSources;
 use Closure;
 use Illuminate\Validation\Rule;
 
@@ -82,6 +83,7 @@ class GoAccess extends AbstractService
             ->exec(
                 view('ssh.services.log_analysis.goaccess.install', [
                     'user' => $this->service->server->getSshUser(),
+                    'aptSource' => AptSources::view($this->service->server, 'goaccess'),
                 ]),
                 'install-goaccess'
             );

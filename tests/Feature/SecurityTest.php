@@ -9,23 +9,30 @@ use App\Enums\ServerStatus;
 use App\Enums\ServiceStatus;
 use App\Enums\UserRole;
 use App\Events\SocketEvent;
+use App\Exceptions\AptSourcesUnreadable;
 use App\Exceptions\SSHCommandError;
+use App\Facades\Notifier;
 use App\Facades\SSH;
 use App\Http\Resources\ServerResource;
 use App\Jobs\Server\CheckForUpdatesJob;
 use App\Jobs\Server\Security\ApplyPasswordAuthJob;
+use App\Jobs\Server\Security\ManageAptRepositoriesJob;
 use App\Jobs\Server\UpdateJob;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\ServerLog;
 use App\Models\User;
 use App\Notifications\PackageUpdatesAwaitingAction;
 use App\Notifications\ServerUpdateFailed;
 use App\Services\Fail2ban\Fail2ban;
+use App\SSH\OS\AptRepositories;
+use App\SSH\OS\AptSources;
 use App\SSH\OS\OS;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
@@ -528,7 +535,10 @@ test('detection script skips pinned packages and survives a failed simulation', 
         ->toContain('apt list --upgradable < /dev/null > "$UPGRADABLE" 2>/dev/null; then')
         ->toContain('exit 1')
         ->toContain('(name in pinned)')
-        ->toContain('kind = (name in inst) ? "regular"');
+        ->toContain('kind = (name in inst) ? "regular"')
+        ->toContain('|| APT_UPDATE_STATUS=$?')
+        ->toContain('Could not get lock')
+        ->toContain('<<< "$APT_UPDATE"');
 });
 
 test('approval changes broadcast the server update', function () {
@@ -1453,4 +1463,1433 @@ test('an approval change is rejected when the server moved to another project wh
 
     expect(fn () => app(ManageUpdateApproval::class)->update($stale, ['package' => 'libfoo', 'candidate' => '1.1', 'approved' => true]))
         ->toThrow(ValidationException::class, 'This server was moved to another project.');
+});
+
+const VITO_APT_REPOSITORIES_OUTPUT = "VITO_APT_FILE|/etc/apt/sources.list|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+    ."|deb http://archive.ubuntu.com/ubuntu noble main\n"
+    ."|deb http://archive.ubuntu.com/ubuntu noble-updates main\n\n"
+    ."VITO_APT_FILE|/etc/apt/sources.list.d/php.list|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"
+    ."|deb [signed-by=/usr/share/keyrings/sury-php-archive-keyring.gpg] https://packages.sury.org/php/ noble main\n"
+    ."|# deb-src https://packages.sury.org/php/ noble main\n\n"
+    ."VITO_APT_FILE|/etc/apt/sources.list.d/vito-acme.sources|cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\n"
+    ."|Types: deb\n|URIs: https://apt.acme.test/\n|Suites: stable\n|Components: main\n|Signed-By: /etc/apt/keyrings/vito-acme.gpg\n\n"
+    ."VITO_APT_UPDATE\n"
+    ."|Hit:1 http://archive.ubuntu.com/ubuntu noble InRelease\n"
+    ."|Err:2 https://apt.acme.test stable InRelease\n"
+    ."|  Could not resolve 'apt.acme.test'\n"
+    ."|W: Failed to fetch https://apt.acme.test/dists/stable/InRelease  Could not resolve 'apt.acme.test'\n"
+    ."|E: Something unrelated\n\n";
+
+const VITO_APT_SOURCES_LIST_HASH = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+
+function vitoPestFeatureSecurityTestSeedRepositories(Server $server, string $output = VITO_APT_REPOSITORIES_OUTPUT): void
+{
+    $result = AptRepositories::parse($output);
+
+    $server->jsonUpdate('feature_data', 'apt_repositories', [
+        'status' => SecurityControlStatus::READY->value,
+        'started_at' => null,
+        'error' => null,
+        'checked_at' => now()->toIso8601String(),
+        'health_checked' => true,
+        'files' => $result['files'],
+        'general_errors' => $result['general_errors'],
+        'repositories' => $result['repositories'],
+        'keys' => $result['keys'],
+        'codename' => $result['codename'],
+    ]);
+}
+
+/**
+ * @return array<string, mixed>
+ */
+function vitoPestFeatureSecurityTestRepositoryIdentity(string $file, int $line, string $uri, string $hash): array
+{
+    return ['file' => $file, 'line' => $line, 'uri' => $uri, 'hash' => $hash];
+}
+
+test('see repositories page', function () {
+    vitoPestFeatureSecurityTestSeedRepositories($this->server);
+    $this->actingAs($this->user);
+
+    $this->get(route('security.repositories', $this->server))
+        ->assertSuccessful()
+        ->assertInertia(fn (AssertableInertia $page) => $page->component('security/repositories')
+            ->has('repositories', 5)
+            ->where('status', 'active')
+            ->where('updating', false)
+            ->where('ppa_supported', true)
+            ->where('can.manage', true)
+            ->where('files', fn ($files): bool => collect($files)->get('/etc/apt/sources.list') === VITO_APT_SOURCES_LIST_HASH));
+});
+
+test('read-only members see the repositories page without write access', function () {
+    vitoPestFeatureSecurityTestSeedRepositories($this->server);
+    $this->actingAs(vitoPestFeatureSecurityTestProjectMember($this->server, UserRole::USER));
+
+    $this->get(route('security.repositories', $this->server))
+        ->assertSuccessful()
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('can.manage', false));
+});
+
+test('the update check stores repositories and their health in one call', function () {
+    Notification::fake();
+    SSH::fake(VITO_UPDATES_OUTPUT."\n".VITO_APT_REPOSITORIES_OUTPUT);
+    $this->actingAs($this->user);
+
+    $this->post(route('servers.check-for-updates', $this->server))->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains('VITO_APT_FILE|');
+    $this->server->refresh();
+    $stored = $this->server->feature_data['apt_repositories'];
+    expect($this->server->feature_data['package_updates']['packages'])->toHaveCount(3)
+        ->and($this->server->feature_data['package_updates'])->not->toHaveKey('apt_errors')
+        ->and($stored['status'])->toBe(SecurityControlStatus::READY->value)
+        ->and($stored['error'])->toBeNull()
+        ->and($stored['health_checked'])->toBeTrue()
+        ->and($stored['checked_at'])->not->toBeNull()
+        ->and($stored['files'])->toHaveKey('/etc/apt/sources.list', VITO_APT_SOURCES_LIST_HASH)
+        ->and($stored['repositories'])->toHaveCount(5)
+        ->and($stored['repositories'][4]['errors'])->toBe(["Could not resolve 'apt.acme.test'"])
+        ->and($stored['general_errors'])->toBe(['E: Something unrelated']);
+});
+
+test('the update check stores installed package counts per repository', function () {
+    Notification::fake();
+    SSH::fake(VITO_UPDATES_OUTPUT."\n".VITO_APT_REPOSITORIES_OUTPUT.implode("\n", [
+        'VITO_APT_PKGS_BEGIN',
+        'VITO_APT_LIST|http://archive.ubuntu.com/ubuntu/ noble main',
+        'VITO_APT_LIST|http://archive.ubuntu.com/ubuntu/ noble-updates main',
+        'VITO_APT_LIST|https://packages.sury.org/php/ noble main',
+        'VITO_APT_PKGS|12|http://archive.ubuntu.com/ubuntu/ noble main',
+        'VITO_APT_PKGS|5|http://archive.ubuntu.com/ubuntu/ noble main|http://archive.ubuntu.com/ubuntu/ noble-updates main',
+        'VITO_APT_PKGS|7|https://packages.sury.org/php/ noble main',
+        'VITO_APT_PKGS_DONE',
+    ])."\n");
+    $this->actingAs($this->user);
+
+    $this->post(route('servers.check-for-updates', $this->server))->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains('apt-get indextargets');
+    expect($this->server->refresh()->feature_data['apt_repositories']['package_counts']['lists'])->toHaveCount(3);
+
+    $this->get(route('security.repositories', $this->server))
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('repositories.0.installed_packages', 17)
+            ->where('repositories.1.installed_packages', 5)
+            ->where('repositories.2.installed_packages', 7)
+            ->where('repositories.3.installed_packages', null)
+            ->where('repositories.4.uris.0', 'https://apt.acme.test/')
+            ->where('repositories.4.installed_packages', null));
+});
+
+test('a repository change keeps the last package counts', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    SSH::fake(VITO_APT_REPOSITORIES_OUTPUT);
+    vitoPestFeatureSecurityTestSeedRepositories($this->server);
+    $counts = ['lists' => ['http://archive.ubuntu.com/ubuntu noble main'], 'counts' => [['count' => 3, 'keys' => ['http://archive.ubuntu.com/ubuntu noble main']]]];
+    $this->server->jsonUpdate('feature_data', 'apt_repositories', [...$this->server->feature_data['apt_repositories'], 'package_counts' => $counts]);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.toggle', $this->server), [
+        ...vitoPestFeatureSecurityTestRepositoryIdentity('/etc/apt/sources.list', 2, 'http://archive.ubuntu.com/ubuntu', VITO_APT_SOURCES_LIST_HASH),
+        'enabled' => false,
+    ])->assertSessionDoesntHaveErrors();
+
+    expect($this->server->refresh()->feature_data['apt_repositories']['package_counts'])->toBe($counts);
+});
+
+test('the update check keeps a running repository operation state', function () {
+    Notification::fake();
+    $startedAt = now()->toIso8601String();
+    $this->server->jsonUpdate('feature_data', 'apt_repositories', ['status' => SecurityControlStatus::UPDATING->value, 'started_at' => $startedAt, 'error' => null]);
+    SSH::fake(VITO_UPDATES_OUTPUT."\n".VITO_APT_REPOSITORIES_OUTPUT);
+
+    $this->server->checkForUpdates();
+
+    $stored = $this->server->refresh()->feature_data['apt_repositories'];
+    expect($stored['status'])->toBe(SecurityControlStatus::UPDATING->value)
+        ->and($stored['started_at'])->toBe($startedAt)
+        ->and($stored['repositories'])->toHaveCount(5);
+});
+
+test('the update check right after a repository operation keeps its message once', function () {
+    Notification::fake();
+    $this->server->jsonUpdate('feature_data', 'apt_repositories', ['status' => SecurityControlStatus::READY->value, 'error' => AptRepositories::STALE_MESSAGE, 'keep_error' => true]);
+    SSH::fake(VITO_UPDATES_OUTPUT."\n".VITO_APT_REPOSITORIES_OUTPUT);
+
+    $this->server->checkForUpdates();
+    expect($this->server->refresh()->feature_data['apt_repositories']['error'])->toBe(AptRepositories::STALE_MESSAGE);
+
+    $this->server->checkForUpdates();
+    expect($this->server->refresh()->feature_data['apt_repositories']['error'])->toBeNull();
+});
+
+test('the update check clears a failed operation message and its own notices', function (string $status, string $error) {
+    Notification::fake();
+    $this->server->jsonUpdate('feature_data', 'apt_repositories', ['status' => $status, 'error' => $error, 'keep_error' => false]);
+    SSH::fake(VITO_UPDATES_OUTPUT."\n".VITO_APT_REPOSITORIES_OUTPUT);
+
+    $this->server->checkForUpdates();
+
+    $stored = $this->server->refresh()->feature_data['apt_repositories'];
+    expect($stored['error'])->toBeNull()
+        ->and($stored['status'])->toBe(SecurityControlStatus::READY->value);
+})->with([
+    'failed operation' => [SecurityControlStatus::FAILED->value, 'add-apt-repository could not add the PPA.'],
+    'busy notice' => [SecurityControlStatus::READY->value, AptRepositories::BUSY_MESSAGE],
+    'unreadable notice' => [SecurityControlStatus::READY->value, AptRepositories::UNREADABLE_MESSAGE],
+]);
+
+test('the update check reports unreadable sources instead of healthy repositories', function () {
+    Notification::fake();
+    SSH::fake(VITO_UPDATES_OUTPUT."\n".str_replace('|E: Something unrelated', "|E: Malformed entry 1 in list file /etc/apt/sources.list.d/broken.list (Component)\n|E: The list of sources could not be read.", VITO_APT_REPOSITORIES_OUTPUT));
+
+    $this->server->checkForUpdates();
+
+    $stored = $this->server->refresh()->feature_data['apt_repositories'];
+    expect($stored['health_checked'])->toBeFalse()
+        ->and($stored['error'])->toBe(AptRepositories::UNREADABLE_MESSAGE)
+        ->and($stored['general_errors'])->toContain('E: The list of sources could not be read.');
+});
+
+test('a repository change reports health as unknown when apt is busy', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    SSH::fake('VITO_APT_FILE|/etc/apt/sources.list|'.VITO_APT_SOURCES_LIST_HASH."\n|deb http://archive.ubuntu.com/ubuntu noble main\n|deb http://archive.ubuntu.com/ubuntu noble-updates main\n\nVITO_APT_UPDATE\n|E: Could not get lock /var/lib/apt/lists/lock. It is held by process 1234 (apt-get)\n\n");
+    vitoPestFeatureSecurityTestSeedRepositories($this->server);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.toggle', $this->server), [
+        ...vitoPestFeatureSecurityTestRepositoryIdentity('/etc/apt/sources.list', 1, 'http://archive.ubuntu.com/ubuntu', VITO_APT_SOURCES_LIST_HASH),
+        'enabled' => false,
+    ])->assertSessionDoesntHaveErrors();
+
+    $stored = $this->server->refresh()->feature_data['apt_repositories'];
+    expect($stored['health_checked'])->toBeFalse()
+        ->and($stored['error'])->toBe(AptRepositories::BUSY_MESSAGE);
+});
+
+test('a failed repository operation is recorded', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    SSH::fake()->execWillFail();
+    vitoPestFeatureSecurityTestSeedRepositories($this->server);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.toggle', $this->server), [
+        ...vitoPestFeatureSecurityTestRepositoryIdentity('/etc/apt/sources.list', 1, 'http://archive.ubuntu.com/ubuntu', VITO_APT_SOURCES_LIST_HASH),
+        'enabled' => false,
+    ])->assertSessionDoesntHaveErrors();
+
+    $stored = $this->server->refresh()->feature_data['apt_repositories'];
+    expect($stored['status'])->toBe(SecurityControlStatus::FAILED->value)
+        ->and($stored['error'])->toBe('Repository operation failed. See the server logs for details.')
+        ->and($stored['repositories'])->toHaveCount(5);
+    $this->assertDatabaseHas('server_logs', ['server_id' => $this->server->id, 'type' => 'apt-repositories-toggle-failed']);
+    Queue::assertNotPushed(CheckForUpdatesJob::class);
+});
+
+test('a failed repository operation stores the script message', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    $log = ServerLog::log($this->server, 'apt-repository-add', "Downloading\nVITO_APT_MSG|could not download signing key\n");
+
+    (new ManageAptRepositoriesJob($this->server, 'add'))->failed(new SSHCommandError('SSH command failed with an error', log: $log));
+
+    expect($this->server->refresh()->feature_data['apt_repositories']['error'])->toBe('could not download signing key');
+    Queue::assertNotPushed(CheckForUpdatesJob::class);
+});
+
+test('a repository operation is refused while another one is running', function () {
+    Queue::fake();
+    vitoPestFeatureSecurityTestSeedRepositories($this->server);
+    $this->actingAs($this->user);
+    $remove = vitoPestFeatureSecurityTestRepositoryIdentity('/etc/apt/sources.list', 1, 'http://archive.ubuntu.com/ubuntu', VITO_APT_SOURCES_LIST_HASH);
+    $this->server->jsonUpdate('feature_data', 'apt_repositories', [...$this->server->feature_data['apt_repositories'], 'status' => SecurityControlStatus::UPDATING->value, 'started_at' => now()->toIso8601String()]);
+
+    $this->post(route('security.repositories.remove', $this->server), $remove)->assertSessionHasErrors('repository');
+    Queue::assertNothingPushed();
+
+    $this->server->jsonUpdate('feature_data', 'apt_repositories', [...$this->server->feature_data['apt_repositories'], 'started_at' => now()->subMinutes(71)->toIso8601String()]);
+
+    $this->post(route('security.repositories.remove', $this->server), $remove)->assertSessionDoesntHaveErrors();
+    Queue::assertPushed(ManageAptRepositoriesJob::class);
+    expect($this->server->refresh()->feature_data['apt_repositories']['status'])->toBe(SecurityControlStatus::UPDATING->value);
+});
+
+test('a repository operation is refused while an update run is in progress', function () {
+    Queue::fake();
+    vitoPestFeatureSecurityTestSeedRepositories($this->server);
+    $this->server->update(['status' => ServerStatus::UPDATING]);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.remove', $this->server), vitoPestFeatureSecurityTestRepositoryIdentity('/etc/apt/sources.list', 1, 'http://archive.ubuntu.com/ubuntu', VITO_APT_SOURCES_LIST_HASH))
+        ->assertSessionHasErrors(['repository' => 'Updates are being applied. Try again once the update run finishes.']);
+    Queue::assertNothingPushed();
+});
+
+test('repository changes require manage permission', function () {
+    Queue::fake();
+    vitoPestFeatureSecurityTestSeedRepositories($this->server);
+    $this->actingAs(vitoPestFeatureSecurityTestProjectMember($this->server, UserRole::USER));
+
+    $this->post(route('security.repositories.remove', $this->server), vitoPestFeatureSecurityTestRepositoryIdentity('/etc/apt/sources.list', 1, 'http://archive.ubuntu.com/ubuntu', VITO_APT_SOURCES_LIST_HASH))->assertForbidden();
+    Queue::assertNothingPushed();
+});
+
+test('disable a repository', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    SSH::fake(VITO_APT_REPOSITORIES_OUTPUT);
+    vitoPestFeatureSecurityTestSeedRepositories($this->server);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.toggle', $this->server), [
+        ...vitoPestFeatureSecurityTestRepositoryIdentity('/etc/apt/sources.list', 2, 'http://archive.ubuntu.com/ubuntu', VITO_APT_SOURCES_LIST_HASH),
+        'enabled' => false,
+    ])->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains("sha256sum '/etc/apt/sources.list'");
+    SSH::assertExecutedContains("sudo sed -i '2s/^/# /' '/etc/apt/sources.list'");
+    SSH::assertExecutedContains('VITO_STALE');
+    expect($this->server->refresh()->feature_data['apt_repositories']['status'])->toBe(SecurityControlStatus::READY->value);
+    Queue::assertPushed(CheckForUpdatesJob::class);
+});
+
+test('enable a disabled entry and disable a deb822 stanza', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    SSH::fake(VITO_APT_REPOSITORIES_OUTPUT);
+    vitoPestFeatureSecurityTestSeedRepositories($this->server);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.toggle', $this->server), [
+        ...vitoPestFeatureSecurityTestRepositoryIdentity('/etc/apt/sources.list.d/php.list', 2, 'https://packages.sury.org/php/', str_repeat('b', 64)),
+        'enabled' => true,
+    ])->assertSessionDoesntHaveErrors();
+    SSH::assertExecutedContains("sudo sed -i -E '2s/^[[:space:]]*#[[:space:]]*//' '/etc/apt/sources.list.d/php.list'");
+
+    $this->post(route('security.repositories.toggle', $this->server), [
+        ...vitoPestFeatureSecurityTestRepositoryIdentity('/etc/apt/sources.list.d/vito-acme.sources', 1, 'https://apt.acme.test/', str_repeat('c', 64)),
+        'enabled' => false,
+    ])->assertSessionDoesntHaveErrors();
+    SSH::assertExecutedContains("sudo sed -i '5a Enabled: no' '/etc/apt/sources.list.d/vito-acme.sources'");
+});
+
+test('repository changes are rejected when the listing is out of date', function (array $input) {
+    Queue::fake();
+    vitoPestFeatureSecurityTestSeedRepositories($this->server);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.toggle', $this->server), [...$input, 'enabled' => false])->assertSessionHasErrors();
+    $this->post(route('security.repositories.remove', $this->server), $input)->assertSessionHasErrors();
+    Queue::assertNothingPushed();
+})->with([
+    'wrong line' => [vitoPestFeatureSecurityTestRepositoryIdentity('/etc/apt/sources.list', 3, 'http://archive.ubuntu.com/ubuntu', VITO_APT_SOURCES_LIST_HASH)],
+    'wrong uri' => [vitoPestFeatureSecurityTestRepositoryIdentity('/etc/apt/sources.list', 1, 'http://other.test/ubuntu', VITO_APT_SOURCES_LIST_HASH)],
+    'wrong hash' => [vitoPestFeatureSecurityTestRepositoryIdentity('/etc/apt/sources.list', 1, 'http://archive.ubuntu.com/ubuntu', str_repeat('d', 64))],
+    'unsafe file' => [vitoPestFeatureSecurityTestRepositoryIdentity('/etc/apt/sources.list;reboot', 1, 'http://archive.ubuntu.com/ubuntu', VITO_APT_SOURCES_LIST_HASH)],
+    'non-string file' => [['file' => ['x'], 'line' => 1, 'uri' => 'http://archive.ubuntu.com/ubuntu', 'hash' => VITO_APT_SOURCES_LIST_HASH]],
+]);
+
+test('a repository file changed on the server refreshes the list', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    SSH::fake("VITO_STALE\n".VITO_APT_REPOSITORIES_OUTPUT);
+    vitoPestFeatureSecurityTestSeedRepositories($this->server);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.toggle', $this->server), [
+        ...vitoPestFeatureSecurityTestRepositoryIdentity('/etc/apt/sources.list', 1, 'http://archive.ubuntu.com/ubuntu', VITO_APT_SOURCES_LIST_HASH),
+        'enabled' => false,
+    ])->assertSessionDoesntHaveErrors();
+
+    $stored = $this->server->refresh()->feature_data['apt_repositories'];
+    expect($stored['status'])->toBe(SecurityControlStatus::READY->value)
+        ->and($stored['error'])->toBe('The repository file changed on the server; the list was refreshed, try again.')
+        ->and($stored['repositories'])->toHaveCount(5);
+});
+
+test('add a repository', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    SSH::fake(VITO_APT_REPOSITORIES_OUTPUT);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.store', $this->server), [
+        'type' => 'repository',
+        'name' => 'other',
+        'uri' => 'https://apt.other.test/debian',
+        'suites' => ['stable'],
+        'components' => ['main', 'extra'],
+        'architectures' => ['amd64'],
+        'key_url' => 'https://apt.other.test/key.asc',
+    ])->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains("'/etc/apt/sources.list.d/vito-other.sources'");
+    SSH::assertExecutedContains("'/etc/apt/keyrings/vito-other.gpg'");
+    SSH::assertExecutedContains('--dearmor');
+    SSH::assertExecutedContains("--proto '=https'");
+    SSH::assertExecutedContains("'https://apt.other.test/key.asc'");
+    SSH::assertExecutedContains("Types: deb\nURIs: https://apt.other.test/debian\nSuites: stable\nComponents: main extra\nArchitectures: amd64\nSigned-By: /etc/apt/keyrings/vito-other.gpg'");
+    Queue::assertPushed(CheckForUpdatesJob::class);
+});
+
+test('add a flat repository without a key', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    SSH::fake(VITO_APT_REPOSITORIES_OUTPUT);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.store', $this->server), [
+        'type' => 'repository',
+        'name' => 'flat',
+        'uri' => 'https://flat.test/repo',
+        'suites' => ['./'],
+        'components' => [],
+    ])->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains("'Types: deb\nURIs: https://flat.test/repo\nSuites: ./'");
+    SSH::assertNotExecutedContains('curl');
+});
+
+test('invalid repositories are rejected', function (array $input, string $error) {
+    Queue::fake();
+    vitoPestFeatureSecurityTestSeedRepositories($this->server);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.store', $this->server), [
+        'type' => 'repository',
+        'name' => 'other',
+        'uri' => 'https://apt.other.test/debian',
+        'suites' => ['stable'],
+        'components' => ['main'],
+        ...$input,
+    ])->assertSessionHasErrors($error);
+    Queue::assertNothingPushed();
+})->with([
+    'ftp uri' => [['uri' => 'ftp://apt.other.test/debian'], 'uri'],
+    'uri with a space' => [['uri' => 'https://apt.other.test/de bian'], 'uri'],
+    'uri with a quote' => [['uri' => "https://apt.other.test/it's"], 'uri'],
+    'suite injection' => [['suites' => ['noble;id']], 'suites.0'],
+    'component injection' => [['components' => ['$(x)']], 'components.0'],
+    'flat suite with components' => [['suites' => ['./'], 'components' => ['main']], 'components'],
+    'flat suite mixed with a normal suite' => [['suites' => ['stable', './'], 'components' => []], 'suites'],
+    'missing components' => [['components' => []], 'components'],
+    'insecure key url' => [['key_url' => 'http://apt.other.test/key.asc'], 'key_url'],
+    'duplicate name' => [['name' => 'acme'], 'name'],
+    'unsafe name' => [['name' => 'Acme;x'], 'name'],
+]);
+
+test('add a ppa on ubuntu', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    SSH::fake(VITO_APT_REPOSITORIES_OUTPUT);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.store', $this->server), [
+        'type' => 'ppa',
+        'ppa' => 'ppa:ondrej/nginx',
+    ])->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains("add-apt-repository -y -n 'ppa:ondrej/nginx'");
+});
+
+test('ppas are rejected on debian and when unsafe', function (OperatingSystem $os, string $ppa) {
+    Queue::fake();
+    $this->server->update(['os' => $os]);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.store', $this->server), ['type' => 'ppa', 'ppa' => $ppa])->assertSessionHasErrors('ppa');
+    Queue::assertNothingPushed();
+})->with([
+    'debian' => [OperatingSystem::DEBIAN12, 'ppa:ondrej/nginx'],
+    'injection' => [OperatingSystem::UBUNTU24, 'ppa:foo/bar;reboot'],
+]);
+
+test('remove a repository added in vito with its keyring', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    SSH::fake(VITO_APT_REPOSITORIES_OUTPUT);
+    vitoPestFeatureSecurityTestSeedRepositories($this->server);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.remove', $this->server), vitoPestFeatureSecurityTestRepositoryIdentity('/etc/apt/sources.list.d/vito-acme.sources', 1, 'https://apt.acme.test/', str_repeat('c', 64)))
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains("sudo sed -i '1,5d' '/etc/apt/sources.list.d/vito-acme.sources'");
+    SSH::assertExecutedContains("sudo rm -f '/etc/apt/sources.list.d/vito-acme.sources'");
+    SSH::assertExecutedContains("grep -qvE '^[[:space:]]*(#|$)'");
+    SSH::assertExecutedContains("sudo rm -f '/etc/apt/keyrings/vito-acme.gpg'");
+    Queue::assertPushed(CheckForUpdatesJob::class);
+});
+
+test('remove a service repository keeps its keyring and other entries', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    SSH::fake(VITO_APT_REPOSITORIES_OUTPUT);
+    vitoPestFeatureSecurityTestSeedRepositories($this->server);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.remove', $this->server), vitoPestFeatureSecurityTestRepositoryIdentity('/etc/apt/sources.list.d/php.list', 1, 'https://packages.sury.org/php/', str_repeat('b', 64)))
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains("sudo sed -i '1,1d' '/etc/apt/sources.list.d/php.list'");
+    SSH::assertExecutedContains("grep -qE '^[[:space:]]*#?[[:space:]]*deb(-src)?[[:space:]]' '/etc/apt/sources.list.d/php.list'");
+    SSH::assertNotExecutedContains('keyrings');
+});
+
+test('remove never deletes the main sources list', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    SSH::fake(VITO_APT_REPOSITORIES_OUTPUT);
+    vitoPestFeatureSecurityTestSeedRepositories($this->server);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.remove', $this->server), vitoPestFeatureSecurityTestRepositoryIdentity('/etc/apt/sources.list', 1, 'http://archive.ubuntu.com/ubuntu', VITO_APT_SOURCES_LIST_HASH))
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains("sudo sed -i '1,1d' '/etc/apt/sources.list'");
+    SSH::assertNotExecutedContains("rm -f '/etc/apt/sources.list'");
+});
+
+test('a removal shifts lines so an old request for the next entry is refused', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    $after = 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd';
+    SSH::fake("VITO_APT_FILE|/etc/apt/sources.list|{$after}\n|deb http://archive.ubuntu.com/ubuntu noble-updates main\n\nVITO_APT_UPDATE\n\n");
+    vitoPestFeatureSecurityTestSeedRepositories($this->server);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.remove', $this->server), vitoPestFeatureSecurityTestRepositoryIdentity('/etc/apt/sources.list', 1, 'http://archive.ubuntu.com/ubuntu', VITO_APT_SOURCES_LIST_HASH))
+        ->assertSessionDoesntHaveErrors();
+    expect($this->server->refresh()->feature_data['apt_repositories']['files'])->toBe(['/etc/apt/sources.list' => $after]);
+
+    $this->post(route('security.repositories.remove', $this->server), vitoPestFeatureSecurityTestRepositoryIdentity('/etc/apt/sources.list', 2, 'http://archive.ubuntu.com/ubuntu', VITO_APT_SOURCES_LIST_HASH))
+        ->assertSessionHasErrors('repository');
+});
+
+test('the update check tolerates failing repositories', function () {
+    $script = view('ssh.os.available-updates')->render();
+
+    expect($script)
+        ->toContain('|| APT_UPDATE_STATUS=$?')
+        ->toContain('VITO_APT_FILE|$f|')
+        ->toContain('head -c 65536')
+        ->toContain('echo VITO_APT_UPDATE')
+        ->toContain("sed -E 's#://[^/[:space:]]*@#://#g; s/^/|/'")
+        ->not->toContain('VITO_APT_ERR');
+});
+
+test('a busy apt lock fails the update check and keeps the stored repositories', function () {
+    vitoPestFeatureSecurityTestSeedRepositories($this->server);
+    $before = $this->server->refresh()->feature_data['apt_repositories'];
+    SSH::fake()->execWillFail();
+
+    expect(fn () => $this->server->checkForUpdates())->toThrow(SSHCommandError::class);
+
+    expect($this->server->refresh()->feature_data['apt_repositories'])->toBe($before);
+});
+
+test('apt update waits for the lists lock before giving up', function (string $view, array $data, int $wait) {
+    $script = view($view, $data)->render();
+
+    expect($script)
+        ->toContain('APT_UPDATE_DEADLINE=$(( $(date +%s) + '.$wait.' ))')
+        ->toContain('sleep 5');
+})->with([
+    'update check' => ['ssh.os.available-updates', [], 20],
+    'upgrade' => ['ssh.os.upgrade', ['packages' => '', 'packageNames' => '', 'kernelPackages' => '', 'kernelPackageNames' => ''], 300],
+]);
+
+test('upgrade script tolerates failing repositories but not a busy apt lock', function () {
+    $script = view('ssh.os.upgrade', ['packages' => '', 'packageNames' => '', 'kernelPackages' => '', 'kernelPackageNames' => ''])->render();
+
+    expect($script)
+        ->toContain('|| APT_UPDATE_STATUS=$?')
+        ->toContain('Could not get lock')
+        ->toContain('<<< "$APT_UPDATE"')
+        ->toContain('VITO_SSH_ERROR: apt is busy')
+        ->toContain('echo VITO_APT_UPDATE');
+    collect(explode("\n", $script))
+        ->filter(fn (string $line) => str_contains($line, 'apt-get update'))
+        ->each(fn (string $line) => expect($line)->toContain('APT_UPDATE=$('));
+});
+
+test('an update run completes when a repository fails', function () {
+    Notifier::spy();
+    SSH::fake("Packages upgraded:1\nKernel upgraded:0\nReboot required:0\nAvailable updates:0\nKernel updates:0\n".VITO_APT_REPOSITORIES_OUTPUT);
+
+    app(Update::class)->update($this->server);
+
+    Notifier::shouldNotHaveReceived('send');
+    $this->assertDatabaseMissing('server_logs', ['server_id' => $this->server->id, 'type' => 'update-server-failed']);
+    expect($this->server->refresh()->feature_data['apt_repositories']['repositories'][4]['errors'])->toBe(["Could not resolve 'apt.acme.test'"]);
+});
+
+test('updates page links failing repositories', function () {
+    vitoPestFeatureSecurityTestSeedRepositories($this->server);
+    $this->actingAs($this->user);
+
+    $this->get(route('security.updates', $this->server))
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('aptErrors', ["https://apt.acme.test/: Could not resolve 'apt.acme.test'", 'E: Something unrelated']));
+});
+
+test('repositories that are already configured cannot be added again', function (string $uri, array $suites) {
+    Queue::fake();
+    vitoPestFeatureSecurityTestSeedRepositories($this->server);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.store', $this->server), [
+        'type' => 'repository',
+        'name' => 'again',
+        'uri' => $uri,
+        'suites' => $suites,
+        'components' => ['main'],
+    ])->assertSessionHasErrors('uri');
+    Queue::assertNothingPushed();
+})->with([
+    'same uri' => ['https://apt.acme.test/', ['stable']],
+    'case and trailing slash' => ['https://APT.acme.test', ['stable', 'testing']],
+    'service repository' => ['https://packages.sury.org/php', ['noble']],
+]);
+
+test('the same uri with another suite can be added', function () {
+    Queue::fake();
+    vitoPestFeatureSecurityTestSeedRepositories($this->server);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.store', $this->server), [
+        'type' => 'repository',
+        'name' => 'testing',
+        'uri' => 'https://apt.acme.test',
+        'suites' => ['testing'],
+        'components' => ['main'],
+    ])->assertSessionDoesntHaveErrors();
+    Queue::assertPushed(ManageAptRepositoriesJob::class);
+});
+
+test('a lock timeout while saving the result fails the job instead of running the change again', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    Event::fake([SocketEvent::class]);
+    SSH::fake(VITO_APT_REPOSITORIES_OUTPUT);
+    $repository = AptRepositories::parse(VITO_APT_REPOSITORIES_OUTPUT)['repositories'][0];
+    $uniqueLock = Mockery::mock(Lock::class);
+    $uniqueLock->shouldReceive('get')->andReturn(true);
+    $uniqueLock->shouldReceive('release')->andReturn(true);
+    $stateLock = Mockery::mock(Lock::class);
+    $stateLock->shouldReceive('block')->andThrow(new LockTimeoutException);
+    Cache::shouldReceive('lock')->andReturnUsing(fn (string $key) => str_starts_with($key, 'unique-queue:') ? $uniqueLock : $stateLock);
+
+    $job = (new ManageAptRepositoriesJob($this->server, 'toggle', ['repository' => $repository, 'hash' => VITO_APT_SOURCES_LIST_HASH, 'enabled' => false]))->withFakeQueueInteractions();
+    $job->handle();
+
+    $job->assertFailedWith(RuntimeException::class);
+    $job->assertNotReleased();
+    expect(SSH::getExecutedCommands())->toHaveCount(1);
+    Queue::assertNotPushed(CheckForUpdatesJob::class);
+
+    $job->failed(new RuntimeException('Could not save the repository list. Run a check to refresh it.', previous: new LockTimeoutException));
+
+    $this->assertDatabaseHas('server_logs', ['server_id' => $this->server->id, 'type' => 'apt-repositories-toggle-failed']);
+});
+
+test('a job that could not save its result marks the operation as failed', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    $this->server->jsonUpdate('feature_data', 'apt_repositories', ['status' => SecurityControlStatus::UPDATING->value, 'started_at' => now()->toIso8601String()]);
+
+    (new ManageAptRepositoriesJob($this->server, 'toggle'))->failed(new RuntimeException('Could not save the repository list. Run a check to refresh it.', previous: new LockTimeoutException));
+
+    $stored = $this->server->refresh()->feature_data['apt_repositories'];
+    expect($stored['status'])->toBe(SecurityControlStatus::FAILED->value)
+        ->and($stored['error'])->toBe('Could not save the repository list. Run a check to refresh it.');
+});
+
+const VITO_APT_UNREADABLE_OUTPUT = "Packages upgraded:2\nKernel upgraded:1\nReboot required:1\n"
+    ."VITO_APT_FILE|/etc/apt/sources.list|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+    ."|deb http://archive.ubuntu.com/ubuntu noble main\n"
+    ."|deb http://archive.ubuntu.com/ubuntu noble-updates main\n\n"
+    ."VITO_APT_FILE|/etc/apt/sources.list.d/php.list|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"
+    ."|deb [signed-by=/usr/share/keyrings/sury-php-archive-keyring.gpg] https://packages.sury.org/php/ noble main\n"
+    ."|# deb-src https://packages.sury.org/php/ noble main\n\n"
+    ."VITO_APT_FILE|/etc/apt/sources.list.d/vito-acme.sources|cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\n"
+    ."|Types: deb\n|URIs: https://apt.acme.test/\n|Suites: stable\n|Components: main\n|Signed-By: /etc/apt/keyrings/vito-acme.gpg\n\n"
+    ."VITO_APT_UPDATE\n"
+    ."|E: Malformed entry 1 in list file /etc/apt/sources.list.d/broken.list (Component)\n"
+    ."|E: The list of sources could not be read.\n\n"
+    ."VITO_PACKAGES_UNAVAILABLE\n";
+
+test('the update check stores repository health when apt cannot read the sources', function () {
+    Notification::fake();
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo']);
+    $packages = $this->server->refresh()->feature_data['package_updates'];
+    SSH::fake(VITO_APT_UNREADABLE_OUTPUT);
+
+    expect(fn () => $this->server->checkForUpdates())->toThrow(AptSourcesUnreadable::class, 'apt could not read the repository configuration. Fix it on the Repositories page.');
+
+    $this->server->refresh();
+    $stored = $this->server->feature_data['apt_repositories'];
+    expect($stored['health_checked'])->toBeFalse()
+        ->and($stored['error'])->toBe(AptRepositories::UNREADABLE_MESSAGE)
+        ->and($stored['repositories'])->toHaveCount(5)
+        ->and($this->server->feature_data['package_updates']['packages'])->toBe($packages['packages'])
+        ->and($this->server->feature_data['package_updates']['approved'])->toBe(['libfoo']);
+});
+
+test('the update check job refreshes open pages when the sources are unreadable', function () {
+    Event::fake([SocketEvent::class]);
+    SSH::fake(VITO_APT_UNREADABLE_OUTPUT);
+
+    $job = (new CheckForUpdatesJob($this->server))->withFakeQueueInteractions();
+    $job->handle();
+
+    $job->assertFailedWith(AptSourcesUnreadable::class);
+    Event::assertDispatched(SocketEvent::class, fn (SocketEvent $event): bool => $event->data->type === 'server.updated');
+    expect($this->server->refresh()->feature_data['apt_repositories']['health_checked'])->toBeFalse();
+});
+
+test('checking for updates reports unreadable sources instead of stale counts', function () {
+    vitoPestFeatureSecurityTestSeedPackages($this->server);
+    SSH::fake(VITO_APT_UNREADABLE_OUTPUT);
+    $this->actingAs($this->user);
+
+    $this->post(route('servers.check-for-updates', $this->server))
+        ->assertStatus(500)
+        ->assertJson(['error' => 'apt could not read the repository configuration. Fix it on the Repositories page.']);
+
+    expect($this->server->refresh()->feature_data['apt_repositories']['error'])->toBe(AptRepositories::UNREADABLE_MESSAGE);
+});
+
+test('an update run with unreadable sources afterwards still restarts and forgets installed packages', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    vitoPestFeatureSecurityTestSeedPackages($this->server, ['libfoo'], kernelApproved: true);
+    SSH::fake(VITO_APT_UNREADABLE_OUTPUT);
+
+    app(Update::class)->update($this->server);
+
+    SSH::assertExecutedContains('sudo reboot');
+    $this->server->refresh();
+    expect($this->server->status)->toBe(ServerStatus::DISCONNECTED)
+        ->and($this->server->packageUpdates())->toBe([])
+        ->and($this->server->feature_data['apt_repositories']['health_checked'])->toBeFalse();
+    $this->assertDatabaseHas('server_logs', ['server_id' => $this->server->id, 'type' => 'check-for-updates-failed']);
+    Queue::assertPushed(CheckForUpdatesJob::class);
+});
+
+test('the update check dumps the sources before any step that can stop it, except a busy apt lock', function () {
+    $script = view('ssh.os.available-updates')->render();
+
+    expect(strpos($script, 'VITO_APT_FILE'))->toBeGreaterThan(strpos($script, 'VITO_SSH_ERROR: apt is busy'))
+        ->and(strpos($script, 'VITO_APT_FILE'))->toBeLessThan(strpos($script, 'apt list --upgradable'))
+        ->and(strpos($script, 'echo VITO_APT_UPDATE'))->toBeLessThan(strpos($script, 'apt list --upgradable'))
+        ->and($script)->toContain('echo "VITO_PACKAGES_UNAVAILABLE"');
+});
+
+test('package counts ignore matching text inside dumped sources', function () {
+    SSH::fake('VITO_APT_FILE|/etc/apt/sources.list|'.VITO_APT_SOURCES_LIST_HASH."\n|# Available updates:9\n|# Packages classified:0\n|deb http://archive.ubuntu.com/ubuntu noble main\n\nVITO_APT_UPDATE\n\n".VITO_UPDATES_OUTPUT);
+
+    $result = $this->server->os()->availableUpdates();
+
+    expect($result['updates'])->toBe(2)
+        ->and($result['classified'])->toBeTrue()
+        ->and($result['available'])->toBeTrue()
+        ->and($result['packages'])->toHaveCount(3);
+});
+
+test('the updates banner shows repository failures but not informational warnings', function (string $line, bool $banner) {
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, str_replace(
+        "|Err:2 https://apt.acme.test stable InRelease\n|  Could not resolve 'apt.acme.test'\n|W: Failed to fetch https://apt.acme.test/dists/stable/InRelease  Could not resolve 'apt.acme.test'\n|E: Something unrelated\n",
+        "|{$line}\n",
+        VITO_APT_REPOSITORIES_OUTPUT
+    ));
+    $this->actingAs($this->user);
+
+    $this->get(route('security.updates', $this->server))
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('aptErrors', $banner ? [$line] : []));
+    $this->get(route('security.repositories', $this->server))
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('repositories.2.errors', [])->where('general_errors', [$line]));
+})->with([
+    'expired key' => ['W: An error occurred during the signature verification. The repository is not updated and the previous index files will be used. GPG error: https://repo.mysql.com/apt/ubuntu noble InRelease: The following signatures were invalid: EXPKEYSIG B7B3B788A8D3785C MySQL Release Engineering', true],
+    'apt 3 openpgp' => ['Warning: OpenPGP signature verification failed: https://repo.mysql.com/apt/debian trixie InRelease: Sub-process /usr/bin/sqv returned an error code (1)', true],
+    'unsigned' => ["E: The repository 'https://unsigned.test/apt stable InRelease' is not signed.", true],
+    'failed to fetch' => ["W: Failed to fetch https://other.test/apt/dists/stable/InRelease  Could not resolve 'other.test'", true],
+    'weak algorithm' => ['W: https://repo.example/dists/stable/InRelease: Signature by key 0123456789ABCDEF uses weak algorithm (rsa1024)', false],
+    'policy will reject' => ['Warning: https://repo.example/dists/stable/InRelease: Policy will reject signature within a year, see --audit for details', false],
+    'legacy keyring' => ['W: https://packages.sury.org/php/dists/noble/InRelease: Key is stored in legacy trusted.gpg keyring (/etc/apt/trusted.gpg), see the DEPRECATION section in apt-key(8) for details.', false],
+    'configured multiple times' => ['W: Target Packages (main/binary-amd64/Packages) is configured multiple times in /etc/apt/sources.list:1 and /etc/apt/sources.list.d/dup.list:1', false],
+]);
+
+/**
+ * @param  array<string, string>  $files
+ */
+function vitoPestFeatureSecurityTestManagedOutput(array $files = [], string $keys = '', string $update = ''): string
+{
+    $files = [
+        '/etc/apt/sources.list' => 'deb http://archive.ubuntu.com/ubuntu noble main',
+        '/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list' => "deb https://ppa.launchpadcontent.net/ondrej/php/ubuntu/ noble main\n# deb-src https://ppa.launchpadcontent.net/ondrej/php/ubuntu/ noble main",
+        '/etc/apt/sources.list.d/mysql.list' => 'deb [signed-by=/usr/share/keyrings/mysql-archive-keyring.gpg] http://repo.mysql.com/apt/ubuntu noble mysql-8.4-lts',
+        '/etc/apt/sources.list.d/vito-acme.sources' => "Types: deb\nURIs: https://apt.acme.test/\nSuites: stable\nComponents: main\nSigned-By: /etc/apt/keyrings/vito-acme.gpg",
+        ...$files,
+    ];
+
+    $output = '';
+    foreach ($files as $path => $content) {
+        $output .= "VITO_APT_FILE|{$path}|".hash('sha256', $content)."\n".implode("\n", array_map(fn (string $line): string => "|{$line}", explode("\n", $content)))."\n\n";
+    }
+
+    return $output.$keys."VITO_APT_UPDATE\n".($update !== '' ? "|{$update}\n" : '')."\n";
+}
+
+function vitoPestFeatureSecurityTestKey(string $path, ?int $expiresInHours, string $fingerprint = 'BCA43417C3B485DD128EC6D4B7B3B788A8D3785C'): string
+{
+    $expires = $expiresInHours !== null ? (string) now()->addHours($expiresInHours)->getTimestamp() : '';
+
+    return "VITO_APT_KEY|{$path}|ok\n|pub:-:4096:1:B7B3B788A8D3785C:1698082010:{$expires}::-:::scESC::::::23::0:\n|fpr:::::::::{$fingerprint}:\n";
+}
+
+/**
+ * @return array<string, mixed>
+ */
+function vitoPestFeatureSecurityTestManagedIdentity(string $file, int $line, string $uri, string $content): array
+{
+    return vitoPestFeatureSecurityTestRepositoryIdentity($file, $line, $uri, hash('sha256', $content));
+}
+
+const VITO_APT_ONDREJ_LIST = "deb https://ppa.launchpadcontent.net/ondrej/php/ubuntu/ noble main\n# deb-src https://ppa.launchpadcontent.net/ondrej/php/ubuntu/ noble main";
+
+const VITO_APT_MYSQL_LIST = 'deb [signed-by=/usr/share/keyrings/mysql-archive-keyring.gpg] http://repo.mysql.com/apt/ubuntu noble mysql-8.4-lts';
+
+const VITO_APT_SURY_LIST = 'deb [signed-by=/usr/share/keyrings/sury-php-archive-keyring.gpg] https://packages.sury.org/php/ noble main';
+
+const VITO_APT_DRY_READY = "VITO_DRY_UPDATE\n|Hit:1 https://packages.sury.org/php noble InRelease\n\nVITO_DRY|php8.3-cli|8.3.1-1|8.3.2-1|newer\nVITO_DRY_SIM|ok\n";
+
+/**
+ * @param  array<string, mixed>  $overrides
+ */
+function vitoPestFeatureSecurityTestSeedMigration(Server $server, array $identity, array $overrides = []): void
+{
+    $server->refresh()->jsonUpdate('feature_data', 'apt_repositories', [
+        ...$server->feature_data['apt_repositories'],
+        'migration' => [...$identity, 'line' => (int) $identity['line'], 'from' => $identity['uri'], 'to' => 'https://packages.sury.org/php/', 'label' => 'PHP', 'packages' => [], 'simulation' => ['ok' => true, 'errors' => []], 'target_errors' => [], 'nolist' => false, 'warnings' => [], 'result' => 'ready', 'checked_at' => now()->toIso8601String(), ...$overrides],
+    ]);
+}
+
+test('repositories page exposes key status and outdated sources', function () {
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput(keys: vitoPestFeatureSecurityTestKey('/usr/share/keyrings/mysql-archive-keyring.gpg', 10 * 24 + 1)));
+    $this->actingAs($this->user);
+
+    $this->get(route('security.repositories', $this->server))
+        ->assertInertia(fn (AssertableInertia $page) => $page->component('security/repositories')
+            ->where('repositories.1.managed', 'php-ondrej')
+            ->where('repositories.1.outdated', ['Vito now installs PHP from packages.sury.org.'])
+            ->where('repositories.1.refreshable', false)
+            ->where('repositories.2.outdated', [])
+            ->where('repositories.3.managed', 'mysql')
+            ->where('repositories.3.refreshable', true)
+            ->where('repositories.3.key.status', 'expiring')
+            ->where('repositories.3.key.days', 10)
+            ->where('repositories.4.managed', null)
+            ->where('migration', null));
+});
+
+test('updates page warns about expiring managed keys only', function () {
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput(keys: vitoPestFeatureSecurityTestKey('/usr/share/keyrings/mysql-archive-keyring.gpg', 10 * 24 + 1).vitoPestFeatureSecurityTestKey('/etc/apt/keyrings/vito-acme.gpg', -48)));
+    $this->actingAs($this->user);
+
+    $this->get(route('security.updates', $this->server))
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('aptKeyWarnings', [
+            ['label' => 'MySQL', 'uri' => 'http://repo.mysql.com/apt/ubuntu', 'status' => 'expiring', 'days' => 10],
+        ]));
+});
+
+test('the update check stores keyring expiry in one call', function () {
+    Notification::fake();
+    SSH::fake(VITO_UPDATES_OUTPUT."\n".vitoPestFeatureSecurityTestManagedOutput(keys: vitoPestFeatureSecurityTestKey('/usr/share/keyrings/mysql-archive-keyring.gpg', null)));
+
+    $this->server->checkForUpdates();
+
+    expect(SSH::getExecutedCommands())->toHaveCount(1)
+        ->and($this->server->refresh()->feature_data['apt_repositories']['keys'])->toBe([
+            '/usr/share/keyrings/mysql-archive-keyring.gpg' => ['status' => 'ok', 'fingerprints' => ['BCA43417C3B485DD128EC6D4B7B3B788A8D3785C'], 'expires_at' => null],
+        ]);
+    SSH::assertExecutedContains('VITO_APT_KEY|$k|ok');
+});
+
+test('the update check stores the live os codename', function () {
+    Notification::fake();
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    SSH::fake(VITO_UPDATES_OUTPUT."\nVITO_OS_CODENAME|resolute\n".vitoPestFeatureSecurityTestManagedOutput(['/etc/apt/sources.list.d/php.list' => 'deb [signed-by=/usr/share/keyrings/sury-php-archive-keyring.gpg] https://packages.sury.org/php/ resolute main']));
+    $this->actingAs($this->user);
+
+    $this->server->checkForUpdates();
+
+    expect(SSH::getExecutedCommands())->toHaveCount(1)
+        ->and($this->server->refresh()->feature_data['apt_repositories']['codename'])->toBe('resolute');
+    SSH::assertExecutedContains('echo "VITO_OS_CODENAME|');
+    $this->get(route('security.repositories', $this->server))
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('repositories.5.uris.0', 'https://packages.sury.org/php/')->where('repositories.5.managed', 'php-sury')->where('repositories.5.outdated', []));
+});
+
+test('the keyring partial sets no trap', function () {
+    expect(view('ssh.os.apt-sources')->render())->not->toContain('trap')
+        ->and(view('ssh.os.apt-sources')->render())->toContain('--import-options show-only');
+});
+
+test('the updates banner shows signature errors of a known repository', function () {
+    $line = 'W: An error occurred during the signature verification. The repository is not updated and the previous index files will be used. GPG error: http://repo.mysql.com/apt/ubuntu noble InRelease: The following signatures were invalid: EXPKEYSIG B7B3B788A8D3785C MySQL Release Engineering';
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput(update: $line));
+    $this->actingAs($this->user);
+
+    $this->get(route('security.updates', $this->server))
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('aptErrors', ["http://repo.mysql.com/apt/ubuntu: {$line}"]));
+    $this->get(route('security.repositories', $this->server))
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('general_errors', [])->where('repositories.3.key_error', 'expired')->where('repositories.3.key.status', 'expired'));
+});
+
+test('refresh a managed key', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    SSH::fake(vitoPestFeatureSecurityTestManagedOutput());
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput());
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.refresh-key', $this->server), vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/mysql.list', 1, 'http://repo.mysql.com/apt/ubuntu', VITO_APT_MYSQL_LIST))
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains("-v accepted='BCA43417C3B485DD128EC6D4B7B3B788A8D3785C'");
+    SSH::assertExecutedContains("'/usr/share/keyrings/mysql-archive-keyring.gpg'.vito-new");
+    SSH::assertExecutedContains("--proto '=https'");
+    $stored = $this->server->refresh()->feature_data['apt_repositories'];
+    expect($stored['status'])->toBe(SecurityControlStatus::READY->value)
+        ->and($stored['repositories'])->toHaveCount(5);
+    Queue::assertPushed(CheckForUpdatesJob::class);
+});
+
+test('refresh key is refused for custom and other repositories', function (string $file, int $line, string $uri, string $content) {
+    Queue::fake();
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput());
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.refresh-key', $this->server), vitoPestFeatureSecurityTestManagedIdentity($file, $line, $uri, $content))
+        ->assertSessionHasErrors(['repository' => 'Only keys of sources Vito manages can be refreshed.']);
+    Queue::assertNothingPushed();
+})->with([
+    'custom' => ['/etc/apt/sources.list.d/vito-acme.sources', 1, 'https://apt.acme.test/', "Types: deb\nURIs: https://apt.acme.test/\nSuites: stable\nComponents: main\nSigned-By: /etc/apt/keyrings/vito-acme.gpg"],
+    'system' => ['/etc/apt/sources.list', 1, 'http://archive.ubuntu.com/ubuntu', 'deb http://archive.ubuntu.com/ubuntu noble main'],
+    'ppa' => ['/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list', 1, 'https://ppa.launchpadcontent.net/ondrej/php/ubuntu/', VITO_APT_ONDREJ_LIST],
+]);
+
+test('migration and refresh routes require manage permission', function (string $method, string $route) {
+    Queue::fake();
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput());
+    $this->actingAs(vitoPestFeatureSecurityTestProjectMember($this->server, UserRole::USER));
+
+    $this->{$method}(route($route, $this->server), vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/mysql.list', 1, 'http://repo.mysql.com/apt/ubuntu', VITO_APT_MYSQL_LIST))
+        ->assertForbidden();
+    Queue::assertNothingPushed();
+})->with([
+    'refresh key' => ['post', 'security.repositories.refresh-key'],
+    'check' => ['post', 'security.repositories.migrate.check'],
+    'migrate' => ['post', 'security.repositories.migrate'],
+    'dismiss' => ['delete', 'security.repositories.migration.destroy'],
+]);
+
+test('a rejected key stores the script message', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    $log = ServerLog::log($this->server, 'apt-key-refresh', "VITO_APT_MSG|No valid signing key matching the fingerprints Vito trusts was found for MySQL. Vito needs an update for this source.\nVITO_SSH_ERROR\n");
+
+    (new ManageAptRepositoriesJob($this->server, 'refreshKey'))->failed(new SSHCommandError('SSH command failed with an error', log: $log));
+
+    expect($this->server->refresh()->feature_data['apt_repositories']['error'])->toBe('No valid signing key matching the fingerprints Vito trusts was found for MySQL. Vito needs an update for this source.');
+});
+
+test('check an outdated source', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    SSH::fake(VITO_APT_DRY_READY);
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput());
+    $this->actingAs($this->user);
+    $identity = vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list', 1, 'https://ppa.launchpadcontent.net/ondrej/php/ubuntu/', VITO_APT_ONDREJ_LIST);
+
+    $this->post(route('security.repositories.migrate.check', $this->server), $identity)->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains('Dir::State::Lists="$T/lists"');
+    SSH::assertExecutedContains('APT::Sandbox::User=root');
+    SSH::assertExecutedContains('#clear APT::Update::Post-Invoke-Success;');
+    SSH::assertNotExecutedContains('APT::Update::Post-Invoke-Success::=');
+    SSH::assertExecutedContains('15058500A0235D97F5D10063B188E2B695BD4743');
+    $stored = $this->server->refresh()->feature_data['apt_repositories'];
+    expect($stored['status'])->toBe(SecurityControlStatus::READY->value)
+        ->and($stored['migration'])->toMatchArray([...$identity, 'from' => 'https://ppa.launchpadcontent.net/ondrej/php/ubuntu/', 'to' => 'https://packages.sury.org/php/', 'result' => 'ready'])
+        ->and($stored['migration']['packages'])->toBe([['name' => 'php8.3-cli', 'installed' => '8.3.1-1', 'available' => '8.3.2-1', 'status' => 'newer']]);
+
+    $this->get(route('security.repositories', $this->server))
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('migration.result', 'ready'));
+});
+
+test('a current source cannot be checked', function () {
+    Queue::fake();
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput(['/etc/apt/sources.list.d/php.list' => VITO_APT_SURY_LIST]));
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.migrate.check', $this->server), vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/php.list', 1, 'https://packages.sury.org/php/', VITO_APT_SURY_LIST))
+        ->assertSessionHasErrors(['repository' => 'This source is already up to date.']);
+    Queue::assertNothingPushed();
+});
+
+test('a ppa row next to a current sury row is refused', function () {
+    Bus::fake();
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput());
+    $identity = vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list', 1, 'https://ppa.launchpadcontent.net/ondrej/php/ubuntu/', VITO_APT_ONDREJ_LIST);
+    vitoPestFeatureSecurityTestSeedMigration($this->server, $identity);
+    $this->server->refresh();
+    $migration = $this->server->feature_data['apt_repositories']['migration'];
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput(['/etc/apt/sources.list.d/php.list' => VITO_APT_SURY_LIST]));
+    $this->server->refresh()->jsonUpdate('feature_data', 'apt_repositories', [...$this->server->feature_data['apt_repositories'], 'migration' => $migration]);
+    $this->actingAs($this->user);
+    $message = 'This server already uses https://packages.sury.org/php/; remove the https://ppa.launchpadcontent.net/ondrej/php/ubuntu/ entry instead.';
+
+    $this->post(route('security.repositories.migrate.check', $this->server), $identity)->assertSessionHasErrors(['repository' => $message]);
+    $this->post(route('security.repositories.migrate', $this->server), $identity)->assertSessionHasErrors(['repository' => $message]);
+
+    Bus::assertNotDispatched(ManageAptRepositoriesJob::class);
+});
+
+test('a version-bearing source with an unrecognised version cannot be checked', function () {
+    Queue::fake();
+    $content = 'deb [signed-by=/usr/share/keyrings/nodesource.gpg] https://deb.nodesource.com/node_lts.x nodistro main';
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput(['/etc/apt/sources.list.d/nodesource.list' => $content]));
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.migrate.check', $this->server), vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/nodesource.list', 1, 'https://deb.nodesource.com/node_lts.x', $content))
+        ->assertSessionHasErrors(['repository' => "Vito can't tell which version this source is for."]);
+    Queue::assertNothingPushed();
+});
+
+test('a stale check relists and stops', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    SSH::fake("VITO_STALE\n".vitoPestFeatureSecurityTestManagedOutput());
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput());
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.migrate.check', $this->server), vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list', 1, 'https://ppa.launchpadcontent.net/ondrej/php/ubuntu/', VITO_APT_ONDREJ_LIST))
+        ->assertSessionDoesntHaveErrors();
+
+    $stored = $this->server->refresh()->feature_data['apt_repositories'];
+    expect($stored['error'])->toBe(AptRepositories::STALE_MESSAGE)
+        ->and($stored['keep_error'])->toBeTrue()
+        ->and($stored)->not->toHaveKey('migration');
+    Queue::assertPushed(CheckForUpdatesJob::class);
+});
+
+test('apply requires a ready check for the same listing', function (?array $overrides) {
+    Queue::fake();
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput());
+    $identity = vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list', 1, 'https://ppa.launchpadcontent.net/ondrej/php/ubuntu/', VITO_APT_ONDREJ_LIST);
+    if ($overrides !== null) {
+        vitoPestFeatureSecurityTestSeedMigration($this->server, $identity, $overrides);
+    }
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.migrate', $this->server), $identity)->assertSessionHasErrors(['repository' => 'Run the check again.']);
+    Queue::assertNothingPushed();
+})->with([
+    'no check' => [null],
+    'blocked' => [['result' => 'blocked']],
+    'listing changed' => [['hash' => str_repeat('f', 64)]],
+]);
+
+test('apply a source update', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    SSH::fake(vitoPestFeatureSecurityTestManagedOutput(['/etc/apt/sources.list.d/php.list' => VITO_APT_SURY_LIST]));
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput());
+    $identity = vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list', 1, 'https://ppa.launchpadcontent.net/ondrej/php/ubuntu/', VITO_APT_ONDREJ_LIST);
+    vitoPestFeatureSecurityTestSeedMigration($this->server, $identity);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.migrate', $this->server), $identity)->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains("sudo sed -i '1,1d' '/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list'");
+    SSH::assertExecutedContains("sudo tee -a '/etc/apt/sources.list.d/php.list'");
+    SSH::assertExecutedContains("|| sudo test -e '/etc/apt/sources.list.d/php.list'; then");
+    $stored = $this->server->refresh()->feature_data['apt_repositories'];
+    expect($stored)->not->toHaveKey('migration')
+        ->and($stored['status'])->toBe(SecurityControlStatus::READY->value)
+        ->and($stored['error'])->toBeNull()
+        ->and($stored['repositories'])->toHaveCount(6);
+    Queue::assertPushed(CheckForUpdatesJob::class);
+});
+
+test('migration deletes only the selected entry', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    SSH::fake(vitoPestFeatureSecurityTestManagedOutput());
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput());
+    $identity = vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list', 1, 'https://ppa.launchpadcontent.net/ondrej/php/ubuntu/', VITO_APT_ONDREJ_LIST);
+    vitoPestFeatureSecurityTestSeedMigration($this->server, $identity);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.migrate', $this->server), $identity)->assertSessionDoesntHaveErrors();
+
+    $script = (string) SSH::getExecutedCommands()[0];
+    expect(substr_count($script, "sudo sed -i '"))->toBe(1)
+        ->and($script)->toContain("sudo sed -i '1,1d' '/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list'")
+        ->and($script)->toContain("if ! sudo grep -qE '^[[:space:]]*#?[[:space:]]*deb(-src)?[[:space:]]' '/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list'; then sudo rm -f");
+});
+
+test('a same-file source update appends instead of overwriting', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    $content = "# Managed by hand\ndeb [signed-by=/usr/share/keyrings/sury-php-archive-keyring.gpg] https://packages.sury.org/php/ jammy main";
+    SSH::fake(VITO_APT_DRY_READY);
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput(['/etc/apt/sources.list.d/php.list' => $content]));
+    $identity = vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/php.list', 2, 'https://packages.sury.org/php/', $content);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.migrate.check', $this->server), $identity)->assertSessionDoesntHaveErrors();
+    $this->post(route('security.repositories.migrate', $this->server), $identity)->assertSessionDoesntHaveErrors();
+
+    $script = (string) SSH::getExecutedCommands()[1];
+    expect($script)->toContain("sudo sed -i '2,2d' '/etc/apt/sources.list.d/php.list'")
+        ->and($script)->toContain("'https://packages.sury.org/php/' 'noble' 'main' | sudo tee -a '/etc/apt/sources.list.d/php.list'")
+        ->and($script)->toContain('[ "$(sudo sha256sum \'/etc/apt/sources.list.d/php.list\' 2>/dev/null | cut -d\' \' -f1)" != \''.hash('sha256', $content).'\' ]')
+        ->and($script)->not->toContain("| sudo tee '/etc/apt/sources.list.d/php.list'");
+});
+
+test('a failed source update is rolled back and reported', function () {
+    Notification::fake();
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    SSH::fake(VITO_UPDATES_OUTPUT."\nVITO_APT_MSG|Err:5 https://packages.sury.org/php noble InRelease\nVITO_APT_ROLLED_BACK\n".vitoPestFeatureSecurityTestManagedOutput());
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput());
+    $identity = vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list', 1, 'https://ppa.launchpadcontent.net/ondrej/php/ubuntu/', VITO_APT_ONDREJ_LIST);
+    vitoPestFeatureSecurityTestSeedMigration($this->server, $identity);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.migrate', $this->server), $identity)->assertSessionDoesntHaveErrors();
+
+    $message = 'The source update failed, so the previous source was restored: Err:5 https://packages.sury.org/php noble InRelease';
+    expect(SSH::getExecutedCommands())->toHaveCount(2);
+    $this->get(route('security.repositories', $this->server))
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('migration.outcome', 'rolled_back')
+            ->where('migration.message', $message)
+            ->where('migration.result', 'blocked'));
+    $this->post(route('security.repositories.migrate', $this->server), $identity)->assertSessionHasErrors(['repository' => 'Run the check again.']);
+});
+
+test('a source update keeps the backups when the restore fails', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    SSH::fake("VITO_APT_MSG|Err:5 https://packages.sury.org/php noble InRelease\nVITO_APT_RESTORE_FAILED\nVITO_APT_MSG|Vito could not restore the original apt files. Backups are kept in /var/backups/vito-apt-abc123.\n".vitoPestFeatureSecurityTestManagedOutput());
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput());
+    $identity = vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list', 1, 'https://ppa.launchpadcontent.net/ondrej/php/ubuntu/', VITO_APT_ONDREJ_LIST);
+    vitoPestFeatureSecurityTestSeedMigration($this->server, $identity);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.migrate', $this->server), $identity)->assertSessionDoesntHaveErrors();
+
+    $script = (string) SSH::getExecutedCommands()[0];
+    expect($script)->toContain('sudo cp -a "$B/source" \'/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list\' || RESTORED=0')
+        ->and($script)->toContain('[ "$RESTORED" != 1 ] || sudo rm -rf "$B"')
+        ->and($script)->toContain('! sudo test -s \'/etc/apt/sources.list.d/php.list\' || [ -z "$(sudo tail -c1 \'/etc/apt/sources.list.d/php.list\')" ] || echo | sudo tee -a \'/etc/apt/sources.list.d/php.list\' > /dev/null')
+        ->and($script)->toContain("grep -E '^(E:|Error:)' | grep -F '/etc/apt/sources.list.d/php.list'")
+        ->and($script)->toContain('Malformed entry|The list of sources could not be read|Conflicting values set for option|Type .* is not known')
+        ->and($script)->not->toContain("grep -vF 'packages.sury.org/php'")
+        ->and($script)->toContain("grep -E '^(Hit|Get):' | grep -qF 'packages.sury.org/php'");
+    $stored = $this->server->refresh()->feature_data['apt_repositories'];
+    expect($stored['status'])->toBe(SecurityControlStatus::FAILED->value)
+        ->and($stored['error'])->toBe('The source update failed and the previous source could not be restored: Vito could not restore the original apt files. Backups are kept in /var/backups/vito-apt-abc123.')
+        ->and($stored['migration'])->toMatchArray(['outcome' => 'restore_failed', 'result' => 'blocked', 'message' => $stored['error']]);
+});
+
+test('a failed restore stays visible through later update checks until dismissed', function () {
+    Notification::fake();
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    SSH::fake(VITO_UPDATES_OUTPUT."\nVITO_APT_RESTORE_FAILED\nVITO_APT_MSG|Vito could not restore the original apt files. Backups are kept in /var/backups/vito-apt-abc123.\n".vitoPestFeatureSecurityTestManagedOutput());
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput());
+    $identity = vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list', 1, 'https://ppa.launchpadcontent.net/ondrej/php/ubuntu/', VITO_APT_ONDREJ_LIST);
+    vitoPestFeatureSecurityTestSeedMigration($this->server, $identity);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.migrate', $this->server), $identity)->assertSessionDoesntHaveErrors();
+
+    $this->server->refresh()->checkForUpdates();
+
+    expect(SSH::getExecutedCommands())->toHaveCount(3);
+    $this->get(route('security.repositories', $this->server))
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('migration.outcome', 'restore_failed')
+            ->where('migration.message', 'The source update failed and the previous source could not be restored: Vito could not restore the original apt files. Backups are kept in /var/backups/vito-apt-abc123.'));
+
+    $this->delete(route('security.repositories.migration.destroy', $this->server))->assertSessionDoesntHaveErrors();
+
+    $this->get(route('security.repositories', $this->server))
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('migration', null));
+});
+
+test('a migration that fails over ssh keeps its message on the check', function () {
+    Notification::fake();
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    SSH::fake(VITO_UPDATES_OUTPUT."\n".vitoPestFeatureSecurityTestManagedOutput());
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput());
+    $identity = vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list', 1, 'https://ppa.launchpadcontent.net/ondrej/php/ubuntu/', VITO_APT_ONDREJ_LIST);
+    vitoPestFeatureSecurityTestSeedMigration($this->server, $identity);
+    $this->actingAs($this->user);
+
+    (new ManageAptRepositoriesJob($this->server, 'migrate'))->failed(new SSHCommandError('apt is busy'));
+    $this->server->refresh()->checkForUpdates();
+
+    $this->get(route('security.repositories', $this->server))
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('migration.outcome', 'failed')
+            ->where('migration.result', 'blocked')
+            ->has('migration.message'));
+});
+
+test('a migration that exits early records what the trap did', function (string $marker, string $outcome, string $error) {
+    Queue::fake([CheckForUpdatesJob::class]);
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput());
+    $identity = vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list', 1, 'https://ppa.launchpadcontent.net/ondrej/php/ubuntu/', VITO_APT_ONDREJ_LIST);
+    vitoPestFeatureSecurityTestSeedMigration($this->server, $identity);
+    $log = ServerLog::log($this->server, "apt-source-migrate-{$outcome}", "VITO_SSH_ERROR: apt is busy\n{$marker}");
+
+    (new ManageAptRepositoriesJob($this->server, 'migrate'))->failed(new SSHCommandError('SSH command failed with an error', log: $log));
+
+    expect($this->server->refresh()->feature_data['apt_repositories']['migration'])->toMatchArray(['outcome' => $outcome, 'message' => $error, 'result' => 'blocked']);
+})->with([
+    'rolled back' => ["VITO_APT_ROLLED_BACK\n", 'rolled_back', 'The source update failed, so the previous source was restored: Repository operation failed. See the server logs for details.'],
+    'restore failed' => ["VITO_APT_RESTORE_FAILED\nVITO_APT_MSG|Vito could not restore the original apt files. Backups are kept in /var/backups/vito-apt-abc123.\n", 'restore_failed', 'The source update failed and the previous source could not be restored: Vito could not restore the original apt files. Backups are kept in /var/backups/vito-apt-abc123.'],
+    'no trap output' => ['', 'failed', 'Repository operation failed. See the server logs for details.'],
+]);
+
+test('a migration whose result could not be saved records no outcome', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput());
+    $identity = vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list', 1, 'https://ppa.launchpadcontent.net/ondrej/php/ubuntu/', VITO_APT_ONDREJ_LIST);
+    vitoPestFeatureSecurityTestSeedMigration($this->server, $identity);
+
+    (new ManageAptRepositoriesJob($this->server, 'migrate'))->failed(new RuntimeException('Could not save the repository list. Run a check to refresh it.', previous: new LockTimeoutException));
+
+    expect($this->server->refresh()->feature_data['apt_repositories']['migration'])->not->toHaveKey('outcome')
+        ->and($this->server->feature_data['apt_repositories']['migration']['result'])->toBe('ready');
+});
+
+test('an update check drops a migration whose source is gone but keeps a failed restore', function (?string $outcome, bool $kept) {
+    Notification::fake();
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput());
+    $identity = vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list', 1, 'https://ppa.launchpadcontent.net/ondrej/php/ubuntu/', VITO_APT_ONDREJ_LIST);
+    vitoPestFeatureSecurityTestSeedMigration($this->server, $identity, $outcome !== null ? ['outcome' => $outcome, 'message' => 'm', 'result' => 'blocked'] : []);
+    SSH::fake(VITO_UPDATES_OUTPUT."\n".vitoPestFeatureSecurityTestManagedOutput(['/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list' => '# removed']));
+
+    $this->server->refresh()->checkForUpdates();
+
+    expect(array_key_exists('migration', $this->server->refresh()->feature_data['apt_repositories']))->toBe($kept);
+})->with([
+    'check' => [null, false],
+    'rolled back' => ['rolled_back', false],
+    'restore failed' => ['restore_failed', true],
+]);
+
+test('a failed restore without a stored check keeps its failure through later update checks', function () {
+    Notification::fake();
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput());
+    $stored = $this->server->refresh()->feature_data['apt_repositories'];
+    $repository = collect($stored['repositories'])->firstWhere('file', '/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list');
+    SSH::fake(VITO_UPDATES_OUTPUT."\nVITO_APT_RESTORE_FAILED\nVITO_APT_MSG|Vito could not restore the original apt files. Backups are kept in /var/backups/vito-apt-abc123.\n".vitoPestFeatureSecurityTestManagedOutput());
+    $this->actingAs($this->user);
+
+    (new ManageAptRepositoriesJob($this->server, 'migrate', [
+        'repository' => $repository,
+        'hash' => $stored['files'][$repository['file']],
+        'target' => AptSources::render('php-sury', OperatingSystem::UBUNTU24),
+        'target_hash' => null,
+    ]))->handle();
+    $this->server->refresh()->checkForUpdates();
+
+    $error = 'The source update failed and the previous source could not be restored: Vito could not restore the original apt files. Backups are kept in /var/backups/vito-apt-abc123.';
+    expect(SSH::getExecutedCommands())->toHaveCount(3);
+    $this->get(route('security.repositories', $this->server))
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('status', SecurityControlStatus::FAILED->getText())
+            ->where('error', $error)
+            ->where('migration.outcome', 'restore_failed')
+            ->where('migration.message', $error)
+            ->where('migration.to', 'https://packages.sury.org/php/'));
+});
+
+function vitoPestFeatureSecurityTestSeedRestoreNeeded(Server $server): string
+{
+    $message = 'The source update failed and the previous source could not be restored: Vito could not restore the original apt files. Backups are kept in /var/backups/vito-apt-abc123.';
+    vitoPestFeatureSecurityTestSeedRepositories($server, vitoPestFeatureSecurityTestManagedOutput());
+    $identity = vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list', 1, 'https://ppa.launchpadcontent.net/ondrej/php/ubuntu/', VITO_APT_ONDREJ_LIST);
+    vitoPestFeatureSecurityTestSeedMigration($server, $identity, ['outcome' => 'restore_failed', 'message' => $message, 'result' => 'blocked']);
+
+    return $message;
+}
+
+test('an update check keeps the restore-needed failure', function () {
+    Notification::fake();
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    $message = vitoPestFeatureSecurityTestSeedRestoreNeeded($this->server);
+    SSH::fake(VITO_UPDATES_OUTPUT."\n".vitoPestFeatureSecurityTestManagedOutput());
+
+    $this->server->refresh()->checkForUpdates();
+
+    $stored = $this->server->refresh()->feature_data['apt_repositories'];
+    expect($stored['status'])->toBe(SecurityControlStatus::FAILED->value)
+        ->and($stored['error'])->toBe($message)
+        ->and($stored['migration']['outcome'])->toBe('restore_failed');
+});
+
+test('operations are refused while a restore is needed', function (string $route, array $input) {
+    Queue::fake();
+    SSH::fake();
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    vitoPestFeatureSecurityTestSeedRestoreNeeded($this->server);
+    $this->actingAs($this->user);
+    $identity = vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list', 1, 'https://ppa.launchpadcontent.net/ondrej/php/ubuntu/', VITO_APT_ONDREJ_LIST);
+
+    $this->post(route($route, $this->server), [...$identity, ...$input])
+        ->assertSessionHasErrors(['repository' => 'Restore the files from the backup, then dismiss the failed update before changing repositories.']);
+
+    Queue::assertNothingPushed();
+    expect(SSH::getExecutedCommands())->toBe([])
+        ->and($this->server->refresh()->feature_data['apt_repositories']['migration']['outcome'])->toBe('restore_failed');
+})->with([
+    'toggle' => ['security.repositories.toggle', ['enabled' => false]],
+    'add' => ['security.repositories.store', ['type' => 'repository', 'name' => 'other', 'uri' => 'https://apt.other.test/debian', 'suites' => ['stable'], 'components' => ['main']]],
+    'add ppa' => ['security.repositories.store', ['type' => 'ppa', 'ppa' => 'ppa:ondrej/nginx']],
+    'remove' => ['security.repositories.remove', []],
+    'refresh key' => ['security.repositories.refresh-key', []],
+    'check' => ['security.repositories.migrate.check', []],
+    'apply' => ['security.repositories.migrate', []],
+]);
+
+test('dismissing a failed restore clears the failure and checks again', function () {
+    Notification::fake();
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    vitoPestFeatureSecurityTestSeedRestoreNeeded($this->server);
+    SSH::fake(VITO_UPDATES_OUTPUT."\n".vitoPestFeatureSecurityTestManagedOutput());
+    $this->actingAs($this->user);
+
+    $this->delete(route('security.repositories.migration.destroy', $this->server))->assertSessionDoesntHaveErrors();
+
+    expect(SSH::getExecutedCommands())->toHaveCount(1);
+    $stored = $this->server->refresh()->feature_data['apt_repositories'];
+    expect($stored)->not->toHaveKey('migration')
+        ->and($stored['status'])->toBe(SecurityControlStatus::READY->value)
+        ->and($stored['error'])->toBeNull();
+});
+
+test('a failed restore is recorded even when saving the result times out', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    Event::fake([SocketEvent::class]);
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput());
+    $stored = $this->server->refresh()->feature_data['apt_repositories'];
+    $repository = collect($stored['repositories'])->firstWhere('file', '/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list');
+    SSH::fake("VITO_APT_RESTORE_FAILED\nVITO_APT_MSG|Vito could not restore the original apt files. Backups are kept in /var/backups/vito-apt-abc123.\n".vitoPestFeatureSecurityTestManagedOutput());
+    $uniqueLock = Mockery::mock(Lock::class);
+    $uniqueLock->shouldReceive('get')->andReturn(true);
+    $uniqueLock->shouldReceive('release')->andReturn(true);
+    $stateLock = Mockery::mock(Lock::class);
+    $stateLock->shouldReceive('block')->andThrow(new LockTimeoutException);
+    Cache::shouldReceive('lock')->andReturnUsing(fn (string $key) => str_starts_with($key, 'unique-queue:') ? $uniqueLock : $stateLock);
+
+    $job = (new ManageAptRepositoriesJob($this->server, 'migrate', [
+        'repository' => $repository,
+        'hash' => $stored['files'][$repository['file']],
+        'target' => AptSources::render('php-sury', OperatingSystem::UBUNTU24),
+        'target_hash' => null,
+    ]))->withFakeQueueInteractions();
+    $job->handle();
+    $job->assertFailedWith(RuntimeException::class);
+    $job->failed(new RuntimeException('Could not save the repository list. Run a check to refresh it.', previous: new LockTimeoutException));
+
+    $error = 'The source update failed and the previous source could not be restored: Vito could not restore the original apt files. Backups are kept in /var/backups/vito-apt-abc123.';
+    $stored = $this->server->refresh()->feature_data['apt_repositories'];
+    expect($stored['migration'])->toMatchArray(['outcome' => 'restore_failed', 'message' => $error, 'to' => 'https://packages.sury.org/php/'])
+        ->and($stored['status'])->toBe(SecurityControlStatus::FAILED->value)
+        ->and($stored['error'])->toBe($error);
+});
+
+test('the live codename picks the migration suite', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    $content = 'deb https://ppa.launchpadcontent.net/ondrej/php/ubuntu/ resolute main';
+    SSH::fake(VITO_APT_DRY_READY);
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, "VITO_OS_CODENAME|resolute\n".vitoPestFeatureSecurityTestManagedOutput(['/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list' => $content]));
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.migrate.check', $this->server), vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list', 1, 'https://ppa.launchpadcontent.net/ondrej/php/ubuntu/', $content))
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains("'https://packages.sury.org/php/' 'resolute' 'main'");
+    SSH::assertNotExecutedContains("'https://packages.sury.org/php/' 'noble' 'main'");
+});
+
+test('a legacy http nodesource source can be checked', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    $content = 'deb [signed-by=/usr/share/keyrings/nodesource.gpg] http://deb.nodesource.com/node_22.x nodistro main';
+    SSH::fake(VITO_APT_DRY_READY);
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput(['/etc/apt/sources.list.d/nodesource.list' => $content]));
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.migrate.check', $this->server), vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/nodesource.list', 1, 'http://deb.nodesource.com/node_22.x', $content))
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains("'https://deb.nodesource.com/node_22.x' 'nodistro' 'main'");
+    expect($this->server->refresh()->feature_data['apt_repositories']['migration'])->toMatchArray(['to' => 'https://deb.nodesource.com/node_22.x']);
+});
+
+test('a stale source update reports the stale message', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    SSH::fake("VITO_STALE\n".vitoPestFeatureSecurityTestManagedOutput());
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput());
+    $identity = vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list', 1, 'https://ppa.launchpadcontent.net/ondrej/php/ubuntu/', VITO_APT_ONDREJ_LIST);
+    vitoPestFeatureSecurityTestSeedMigration($this->server, $identity);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.migrate', $this->server), $identity)->assertSessionDoesntHaveErrors();
+
+    expect($this->server->refresh()->feature_data['apt_repositories']['error'])->toBe(AptRepositories::STALE_MESSAGE);
+});
+
+test('the source scripts render safely', function () {
+    SSH::fake();
+    $server = $this->server;
+    $server->update(['os' => OperatingSystem::UBUNTU24]);
+    $target = AptSources::render('php-sury', OperatingSystem::UBUNTU24);
+    $list = AptRepositories::parse(vitoPestFeatureSecurityTestManagedOutput())['repositories'][1];
+    $main = AptRepositories::parse(vitoPestFeatureSecurityTestManagedOutput(['/etc/apt/sources.list' => 'deb https://ppa.launchpadcontent.net/ondrej/php/ubuntu noble main']))['repositories'][0];
+
+    $server->aptRepositories()->checkMigration($list, str_repeat('a', 64), $target);
+    $server->aptRepositories()->checkMigration($main, str_repeat('a', 64), $target);
+    $server->aptRepositories()->migrate($list, str_repeat('a', 64), $target, null);
+    [$checkList, $checkMain, $migrate] = array_map(fn ($command): string => (string) $command, SSH::getExecutedCommands());
+
+    expect($checkList)->toContain('trap \'sudo rm -rf "$T"\' EXIT')
+        ->and($checkList)->toContain('sudo cp -a /etc/apt/sources.list.d/. "$T/etc/sources.list.d/"')
+        ->and($checkList)->toContain('[ ! -f /etc/apt/sources.list ] || sudo cp /etc/apt/sources.list "$T/etc/"')
+        ->and($checkList)->toContain('sudo sed -i \'1,1d\' "$T/etc/sources.list.d/ondrej-ubuntu-php-noble.list"')
+        ->and($checkList)->toContain('sudo tee -a "$T/etc/sources.list.d/php.list"')
+        ->and($checkMain)->toContain('sudo sed -i \'1,1d\' "$T/etc/sources.list"')
+        ->and($checkMain)->not->toContain('sudo rm -f "$T/etc/sources.list"')
+        ->and($migrate)->toContain('B=$(sudo mktemp -d /var/backups/vito-apt-XXXXXX)')
+        ->and($migrate)->toContain('sudo rm -rf "$B"')
+        ->and($migrate)->toContain('sudo tee -a \'/etc/apt/sources.list.d/php.list\'')
+        ->and($migrate)->toContain('trap vito_finish EXIT')
+        ->and($migrate)->toContain("  set +e\n")
+        ->and($migrate)->toMatch('/sudo rm -rf "\$B"\n  set -e\n}/');
+});
+
+test('dismiss a source check', function () {
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput());
+    vitoPestFeatureSecurityTestSeedMigration($this->server, vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list', 1, 'https://ppa.launchpadcontent.net/ondrej/php/ubuntu/', VITO_APT_ONDREJ_LIST));
+    $this->actingAs($this->user);
+
+    $this->delete(route('security.repositories.migration.destroy', $this->server))->assertSessionDoesntHaveErrors();
+
+    expect($this->server->refresh()->feature_data['apt_repositories'])->not->toHaveKey('migration');
 });

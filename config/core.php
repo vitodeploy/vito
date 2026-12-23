@@ -38,7 +38,6 @@ return [
     'ws_allowed_origins' => array_filter(array_map('trim', explode(',', env('WS_ALLOWED_ORIGINS', '')))),
 
     'operating_systems' => [
-        OperatingSystem::UBUNTU20->value,
         OperatingSystem::UBUNTU22->value,
         OperatingSystem::UBUNTU24->value,
         OperatingSystem::UBUNTU26->value,

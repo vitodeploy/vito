@@ -55,7 +55,7 @@ test('install gives php fpm a graceful reload timeout unless one is set', functi
     SSH::assertExecutedContains("sudo sed -i '/^\\[global\\]/a process_control_timeout = 10s' '/etc/php/8.3/fpm/php-fpm.conf'");
 });
 
-test('install uses the php repository for the server os', function (OperatingSystem $os, string $repository, string $otherRepository) {
+test('install uses the php repository for the server os', function (OperatingSystem $os) {
     SSH::fake();
     Event::fake();
 
@@ -74,14 +74,41 @@ test('install uses the php repository for the server os', function (OperatingSys
 
     $php->handler()->install();
 
-    SSH::assertExecutedContains($repository);
-    SSH::assertNotExecutedContains($otherRepository);
+    SSH::assertExecutedContains('\'https://packages.sury.org/php/\' "$VITO_CODENAME" \'main\'');
+    SSH::assertExecutedContains('. /etc/os-release && printf \'%s\' "${VERSION_CODENAME:-}"');
+    SSH::assertNotExecutedContains('ppa:ondrej/php');
+    SSH::assertNotExecutedContains('add-apt-repository');
 })->with([
-    'ubuntu 24' => [OperatingSystem::UBUNTU24, 'ppa:ondrej/php', 'packages.sury.org'],
-    'ubuntu 26' => [OperatingSystem::UBUNTU26, 'https://packages.sury.org/php/', 'ppa:ondrej/php'],
-    'debian 12' => [OperatingSystem::DEBIAN12, 'https://packages.sury.org/php/', 'ppa:ondrej/php'],
-    'debian 13' => [OperatingSystem::DEBIAN13, 'https://packages.sury.org/php/', 'ppa:ondrej/php'],
+    'ubuntu 22' => [OperatingSystem::UBUNTU22],
+    'ubuntu 24' => [OperatingSystem::UBUNTU24],
+    'ubuntu 26' => [OperatingSystem::UBUNTU26],
+    'debian 12' => [OperatingSystem::DEBIAN12],
+    'debian 13' => [OperatingSystem::DEBIAN13],
 ]);
+
+test('php install keeps an existing ondrej PPA', function () {
+    SSH::fake("VITO_APT_SOURCE_PRESENT|/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.sources\n");
+    Event::fake();
+
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+
+    $php = Service::factory()->create([
+        'server_id' => $this->server->id,
+        'type' => 'php',
+        'type_data' => [
+            'extensions' => [],
+        ],
+        'name' => 'php',
+        'version' => '8.4',
+        'status' => ServiceStatus::READY,
+    ]);
+
+    $php->handler()->install();
+
+    SSH::assertExecutedContains("-v m='packages.sury.org/php ppa.launchpadcontent.net/ondrej/php ppa.launchpad.net/ondrej/php'");
+    SSH::assertExecutedContains('tolower(enabled) != "no"');
+    SSH::assertExecutedContains('echo "VITO_APT_SOURCE_PRESENT|$PRESENT"');
+});
 
 test('change default php cli', function () {
     SSH::fake();

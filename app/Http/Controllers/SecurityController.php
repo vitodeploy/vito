@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Actions\Server\Security\CheckSecurityState;
 use App\Actions\Server\Security\ConfigureFail2ban;
+use App\Actions\Server\Security\ManageAptRepositories;
 use App\Actions\Server\Security\ManageAutoUpdate;
 use App\Actions\Server\Security\ManagePasswordAuth;
 use App\Actions\Server\Security\ManageRootLogin;
@@ -80,6 +81,8 @@ class SecurityController extends Controller
 
         return Inertia::render('security/updates', [
             'packages' => $server->packageUpdates(),
+            'aptErrors' => app(ManageAptRepositories::class)->errors($server),
+            'aptKeyWarnings' => app(ManageAptRepositories::class)->keyWarnings($server),
             'autoUpdate' => [
                 'enabled' => (bool) $server->auto_update,
                 'schedule' => $server->auto_update_schedule,
@@ -110,6 +113,89 @@ class SecurityController extends Controller
         app(ManageUpdateApproval::class)->approvePending($server, $request->all());
 
         return back()->with('success', 'All pending held-back upgrades approved.');
+    }
+
+    #[Get('/repositories', name: 'security.repositories')]
+    public function repositories(Server $server): Response
+    {
+        $this->authorize('view', $server);
+
+        return Inertia::render('security/repositories', [
+            ...app(ManageAptRepositories::class)->state($server),
+            'can' => [
+                'manage' => user()->can('manage', $server),
+            ],
+        ]);
+    }
+
+    #[Post('/repositories', name: 'security.repositories.store')]
+    public function storeRepository(Request $request, Server $server): RedirectResponse
+    {
+        $this->authorize('manage', $server);
+
+        app(ManageAptRepositories::class)->add($server, $request->all());
+
+        return back()->with('info', 'Adding the repository.');
+    }
+
+    #[Post('/repositories/toggle', name: 'security.repositories.toggle')]
+    public function toggleRepository(Request $request, Server $server): RedirectResponse
+    {
+        $this->authorize('manage', $server);
+
+        app(ManageAptRepositories::class)->toggle($server, $request->all());
+
+        return back()->with('info', 'Updating the repository.');
+    }
+
+    #[Post('/repositories/remove', name: 'security.repositories.remove')]
+    public function removeRepository(Request $request, Server $server): RedirectResponse
+    {
+        $this->authorize('manage', $server);
+
+        app(ManageAptRepositories::class)->remove($server, $request->all());
+
+        return back()->with('info', 'Removing the repository.');
+    }
+
+    #[Post('/repositories/refresh-key', name: 'security.repositories.refresh-key')]
+    public function refreshRepositoryKey(Request $request, Server $server): RedirectResponse
+    {
+        $this->authorize('manage', $server);
+
+        app(ManageAptRepositories::class)->refreshKey($server, $request->all());
+
+        return back()->with('info', 'Refreshing the signing key.');
+    }
+
+    #[Post('/repositories/migrate/check', name: 'security.repositories.migrate.check')]
+    public function checkRepositoryMigration(Request $request, Server $server): RedirectResponse
+    {
+        $this->authorize('manage', $server);
+
+        app(ManageAptRepositories::class)->checkMigration($server, $request->all());
+
+        return back()->with('info', 'Checking the source update.');
+    }
+
+    #[Post('/repositories/migrate', name: 'security.repositories.migrate')]
+    public function migrateRepository(Request $request, Server $server): RedirectResponse
+    {
+        $this->authorize('manage', $server);
+
+        app(ManageAptRepositories::class)->migrate($server, $request->all());
+
+        return back()->with('info', 'Updating the source.');
+    }
+
+    #[Delete('/repositories/migration', name: 'security.repositories.migration.destroy')]
+    public function dismissRepositoryMigration(Server $server): RedirectResponse
+    {
+        $this->authorize('manage', $server);
+
+        app(ManageAptRepositories::class)->dismissMigration($server);
+
+        return back()->with('success', 'Source check dismissed.');
     }
 
     #[Post('/password-auth', name: 'security.password-auth')]

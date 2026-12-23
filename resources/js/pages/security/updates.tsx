@@ -2,7 +2,7 @@ import { Head, Link, router, usePage } from '@inertiajs/react';
 import { MouseEvent, ReactNode, useCallback, useState } from 'react';
 import moment from 'moment';
 import { Server } from '@/types/server';
-import { AutoUpdateState, UpdatePackage } from '@/types/security';
+import { AptKeyWarning, AutoUpdateState, UpdatePackage } from '@/types/security';
 import ServerLayout from '@/layouts/server/layout';
 import HeaderContainer from '@/components/header-container';
 import Heading from '@/components/heading';
@@ -184,8 +184,54 @@ function AutoUpdateBanner({ serverId, autoUpdate, editable }: { serverId: number
   );
 }
 
+function RepositoryErrorsBanner({ serverId, errors }: { serverId: number; errors: string[] }) {
+  return (
+    <div className="border-warning/40 bg-warning/5 flex items-center gap-4 rounded-lg border px-4 py-3">
+      <TriangleAlertIcon className="text-warning h-4 w-4 shrink-0" />
+      <div className="min-w-0 flex-1 text-sm">
+        <p className="font-medium">Some repositories failed during the last check or update</p>
+        {errors.slice(0, 3).map((line) => (
+          <p key={line} className="text-muted-foreground mt-0.5 font-mono text-xs break-all">
+            {line}
+          </p>
+        ))}
+      </div>
+      <Button variant="outline" size="sm" asChild>
+        <Link href={`/servers/${serverId}/security/repositories`}>Manage repositories</Link>
+      </Button>
+    </div>
+  );
+}
+
+function KeyExpiryBanner({ serverId, warnings }: { serverId: number; warnings: AptKeyWarning[] }) {
+  return (
+    <div className="border-warning/40 bg-warning/5 flex items-center gap-4 rounded-lg border px-4 py-3">
+      <TriangleAlertIcon className="text-warning h-4 w-4 shrink-0" />
+      <div className="min-w-0 flex-1 text-sm">
+        {warnings.map((warning) => (
+          <p key={`${warning.label}:${warning.uri}`} className="font-medium">
+            Signing key for {warning.label}{' '}
+            {warning.status === 'expired' ? 'expired' : `expires in ${warning.days} ${warning.days === 1 ? 'day' : 'days'}`}
+            <span className="text-muted-foreground ml-1 font-mono text-xs font-normal break-all">{warning.uri}</span>
+          </p>
+        ))}
+      </div>
+      <Button variant="outline" size="sm" asChild>
+        <Link href={`/servers/${serverId}/security/repositories`}>Manage repositories</Link>
+      </Button>
+    </div>
+  );
+}
+
 export default function Updates() {
-  const page = usePage<{ server: Server; packages: UpdatePackage[]; autoUpdate: AutoUpdateState; can: { update: boolean } }>();
+  const page = usePage<{
+    server: Server;
+    packages: UpdatePackage[];
+    autoUpdate: AutoUpdateState;
+    aptErrors: string[];
+    aptKeyWarnings: AptKeyWarning[];
+    can: { update: boolean };
+  }>();
   const dialog = useDialog();
   const server = page.props.server;
   const serverId = server.id;
@@ -197,7 +243,7 @@ export default function Updates() {
       (event) => {
         const data = event.data;
         if (event.type === 'server.updated' && !!data && typeof data === 'object' && 'id' in data && data.id === serverId) {
-          router.reload({ only: ['packages', 'server', 'autoUpdate'] });
+          router.reload({ only: ['packages', 'server', 'autoUpdate', 'aptErrors', 'aptKeyWarnings'] });
         }
       },
       [serverId],
@@ -250,6 +296,8 @@ export default function Updates() {
         </HeaderContainer>
 
         <div className="flex flex-col gap-4">
+          {page.props.aptErrors.length > 0 && <RepositoryErrorsBanner serverId={serverId} errors={page.props.aptErrors} />}
+          {page.props.aptKeyWarnings.length > 0 && <KeyExpiryBanner serverId={serverId} warnings={page.props.aptKeyWarnings} />}
           <AutoUpdateBanner serverId={serverId} autoUpdate={page.props.autoUpdate} editable={can.update} />
           <PackagesCard
             title="Regular updates"

@@ -26,8 +26,9 @@ server creation in the `PHP` menu in the server page or in the [Services](./serv
 - PHP 8.5
 
 :::info
-Vito installs PHP from the `ondrej/php` Launchpad PPA on Ubuntu 20.04 to 24.04, and from
-[packages.sury.org](https://packages.sury.org/php/) on Ubuntu 26.04 and Debian, where the PPA has no packages.
+Vito installs PHP from [packages.sury.org](https://packages.sury.org/php/) on every supported Ubuntu and Debian release.
+Servers that still use the older `ondrej/php` Launchpad PPA show it as **Outdated** under **Security > Repositories**,
+where **Update source** checks the installed packages and switches the server to packages.sury.org.
 :::
 
 ## Install and Uninstall
@@ -101,17 +102,16 @@ error like this:
 E: Repository 'https://ppa.launchpadcontent.net/ondrej/php/ubuntu noble InRelease' changed its 'Label' value from 'PPA for PHP' to 'Use packages.sury.org/php instead'
 ```
 
-On Ubuntu 20.04 to 24.04, Vito installs PHP from the `ondrej/php` Launchpad PPA. That PPA is being merged into
+Older Ubuntu servers may still install PHP from the `ondrej/php` Launchpad PPA. That PPA is being merged into
 [packages.sury.org](https://packages.sury.org/php/), and as part of the move it changed the `Label`
 field in its release metadata to announce this. APT treats a changed `Label` (along with `Origin`,
 `Suite`, or `Version`) as a potential security concern and refuses to refresh that repository's
 package list unless you explicitly allow it — which aborts the whole `apt-get update`, and with it
 the PHP install or server update that triggered it.
 
-On those releases, Vito keeps installing PHP from the `ondrej/php` PPA (the `packages.sury.org` mirror doesn't yet
-carry every extension package Vito needs, such as `php-redis`, for all PHP versions), and now passes
-`-o Acquire::AllowReleaseInfoChange::Label=true` to `apt-get update` so this specific, expected label
-change no longer blocks installs or updates.
+Vito passes `-o Acquire::AllowReleaseInfoChange::Label=true` to `apt-get update` so this specific, expected
+label change no longer blocks installs or updates. To move such a server to packages.sury.org, use **Update source**
+on the PPA under **Security > Repositories**.
 
 If a server is still stuck on the old error, run this once on the server as the `vito` user instead
 of waiting for a PHP install/reinstall or server update to pick up the fix:

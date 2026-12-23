@@ -2,7 +2,7 @@
 
 ## Introduction
 
-Each server has a **Security** section that acts as a hardening dashboard. From here you can review your server's security posture, harden SSH, manage the firewall and Fail2ban, and enable automatic package updates.
+Each server has a **Security** section that acts as a hardening dashboard. From here you can review your server's security posture, harden SSH, manage the firewall and Fail2ban, enable automatic package updates, and manage the server's apt repositories.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-security.dark.webp" />
@@ -119,3 +119,41 @@ When a new held-back or kernel update appears, Vito emails the owners and admins
 ### Configuration Files
 
 Updates always run non-interactively. When a package ships a new version of a configuration file you have changed, such as `sshd_config`, Vito keeps your existing file instead of stopping at a prompt, so update runs can no longer hang waiting for input.
+
+## Repositories
+
+The **Repositories** page, under **Security**, lists every apt source on the server, from `/etc/apt/sources.list` and the `.list` and `.sources` files in `/etc/apt/sources.list.d`. Vito refreshes the list, and the health of each repository, every time it checks for updates, so it is never more than one check old.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-security-repositories.dark.webp" />
+  <img src="../images/servers/server-security-repositories.light.webp" alt="Apt repositories with their owner, status and installed package counts" width="1024" height="895" loading="lazy" />
+</picture>
+
+Each row shows the repository's address, suites and components, the file it lives in, and:
+
+- **Owner**: **System** for the distribution's own repositories, **Vito service** for repositories Vito installs for a service (PHP, MySQL, PostgreSQL, Node.js, Caddy and so on), **Added in Vito** for repositories you added on this page, and **Other** for anything else.
+- **Status**: **OK**, **Failing** with apt's error, **Disabled**, or a signing key problem: **Key expires in N days** (within 30 days), **Key expired**, **Key missing** or **Key invalid**.
+- **Packages**: how many installed packages come from, or are updated by, the repository.
+
+Problems are also collected in a **Needs attention** panel at the top of the page, each with the action that fixes it. The Updates page shows a banner when a repository failed during the last check or when a signing key is expiring.
+
+Use the **⋮** menu at the end of a row to **Disable**, **Enable** or **Remove** a repository. Removing a repository you added in Vito also removes its signing key. Vito warns you before you change a system repository or one a Vito service depends on, as that can stop security updates or break installs. If the file has changed on the server since the list was loaded, Vito refuses the change and refreshes the list.
+
+### Adding a Repository
+
+Click **Add repository** to add a PPA (Ubuntu only) or any other apt repository, with its URI, suites, components, optional architectures and an optional signing key URL. Vito writes the repository to `/etc/apt/sources.list.d/vito-<name>.sources` and checks it with `apt-get update`.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-security-repositories-add.dark.webp" />
+  <img src="../images/servers/server-security-repositories-add.light.webp" alt="Add repository form" width="512" height="802" loading="lazy" />
+</picture>
+
+### Signing Keys
+
+For repositories Vito installs, **Refresh key** downloads the signing key again and only installs it if its fingerprint is one Vito trusts. Use it when a key is about to expire or has expired, which otherwise stops apt from updating that repository.
+
+### Updating a Source
+
+Vito marks a repository **Outdated** when a Vito service uses an older source than the one Vito now installs, for example PHP from the `ondrej/php` Launchpad PPA, which Vito replaces with [packages.sury.org](https://packages.sury.org/php/). **Update source** first runs a check: on a temporary copy of the apt configuration, it swaps the old source for the new one and confirms that every installed package from the old source is available from the new one. The server's own apt files are not touched and nothing is installed. When the check passes, **Apply** switches the server to the new source. No packages are installed or upgraded, and if the switch fails, Vito restores the previous apt files. If even that restore fails, the page shows where the backup is and blocks repository changes until you restore the files and dismiss the message.
+
+Repository changes run one at a time, and not while an update run is in progress.

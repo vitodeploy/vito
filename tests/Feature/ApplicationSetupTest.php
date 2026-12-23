@@ -28,6 +28,7 @@ use App\Models\Project;
 use App\Models\SourceControl;
 use App\RuntimePresets\Laravel;
 use App\SourceControlProviders\SupportsApplications;
+use App\SSH\OS\AptSources;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
@@ -421,7 +422,7 @@ describe('with the real queue', function () {
 });
 
 test('php installs restart fpm so the pool runs as the server user', function () {
-    expect(view('ssh.services.php.install-php', ['version' => '8.4', 'user' => 'vito', 'useSury' => false])->render())
+    expect(view('ssh.services.php.install-php', ['version' => '8.4', 'user' => 'vito', 'aptSource' => AptSources::view($this->server, 'php-sury')])->render())
         ->toContain('s/www-data/vito/g')
         ->toContain('systemctl restart php8.4-fpm')
         ->not->toContain('systemctl start php8.4-fpm');

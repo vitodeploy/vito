@@ -10,6 +10,7 @@ use App\Models\Component;
 use App\Models\ComponentCapability;
 use App\Models\Server;
 use App\Models\Service;
+use App\SSH\OS\AptSources;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
@@ -409,7 +410,7 @@ test('debian service installs use debian packaging', function (string $service, 
         SSH::assertNotExecutedContains($unexpected);
     }
 })->with([
-    'mysql' => ['mysql', 'database', '8.4', 'http://repo.mysql.com/apt/debian ${CODENAME}', 'repo.mysql.com/apt/ubuntu'],
+    'mysql' => ['mysql', 'database', '8.4', "'http://repo.mysql.com/apt/debian' \"\$VITO_CODENAME\" 'mysql-8.4-lts'", 'repo.mysql.com/apt/ubuntu'],
     'postgresql' => ['postgresql', 'database', '17', "sudo sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen", null],
     'fail2ban' => ['fail2ban', 'firewall', 'latest', 'apt-get install -y fail2ban python3-systemd nftables', 'add-apt-repository'],
 ]);
@@ -433,7 +434,7 @@ test('ubuntu service installs keep ubuntu packaging', function (string $service,
     SSH::assertExecutedContains($expected);
     SSH::assertNotExecutedContains($unexpected);
 })->with([
-    'mysql' => ['mysql', 'database', '8.4', 'http://repo.mysql.com/apt/ubuntu ${CODENAME}', 'repo.mysql.com/apt/debian'],
+    'mysql' => ['mysql', 'database', '8.4', "'http://repo.mysql.com/apt/ubuntu' \"\$VITO_CODENAME\" 'mysql-8.4-lts'", 'repo.mysql.com/apt/debian'],
     'postgresql' => ['postgresql', 'database', '17', 'sudo locale-gen en_US.UTF-8', '/etc/locale.gen'],
     'fail2ban' => ['fail2ban', 'firewall', 'latest', 'add-apt-repository -y universe', 'python3-systemd'],
 ]);
@@ -471,6 +472,32 @@ test('install mariadb on ubuntu 26 skips the maxscale repository', function () {
 
     SSH::assertExecutedContains('--skip-maxscale');
 });
+
+test('installers ensure their catalogue source', function (string $service, string $type, string $version, string $source) {
+    SSH::fake('Active: active');
+    Event::fake();
+
+    $handler = Service::factory()->create([
+        'server_id' => $this->server->id,
+        'type' => $type,
+        'name' => $service,
+        'version' => $version,
+        'status' => ServiceStatus::READY,
+    ]);
+
+    $handler->handler()->install();
+
+    SSH::assertExecutedContains(AptSources::SOURCES[$source]['fingerprints'][0]);
+    SSH::assertExecutedContains("'".AptSources::SOURCES[$source]['keyring']."'");
+    SSH::assertExecutedContains("'".AptSources::SOURCES[$source]['file']."'");
+})->with([
+    'php' => ['php', 'php', '8.4', 'php-sury'],
+    'mysql' => ['mysql', 'database', '8.4', 'mysql'],
+    'postgresql' => ['postgresql', 'database', '17', 'postgresql'],
+    'nodejs' => ['nodejs', 'nodejs', '22', 'nodejs'],
+    'caddy' => ['caddy', 'webserver', 'latest', 'caddy'],
+    'goaccess' => ['goaccess', 'log_analysis', 'latest', 'goaccess'],
+]);
 
 test('parse php installed version', function (string $sshOutput, string $expectedVersion) {
     /** @var Service $service */

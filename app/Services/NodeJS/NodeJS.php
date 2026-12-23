@@ -4,6 +4,7 @@ namespace App\Services\NodeJS;
 
 use App\Exceptions\SSHError;
 use App\Services\AbstractService;
+use App\SSH\OS\AptSources;
 use Closure;
 use Illuminate\Validation\Rule;
 
@@ -72,7 +73,7 @@ class NodeJS extends AbstractService
         $server = $this->service->server;
         $server->ssh()->exec(
             view('ssh.services.nodejs.install-nodejs', [
-                'version' => $this->service->version,
+                'aptSource' => AptSources::view($server, 'nodejs', $this->service->version),
             ]),
             'install-nodejs-'.$this->service->version
         );

@@ -9,6 +9,7 @@ use App\Exceptions\SSHCommandError;
 use App\Exceptions\SSHError;
 use App\Services\AbstractService;
 use App\Services\HasLogs;
+use App\SSH\OS\AptSources;
 use Closure;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -74,7 +75,7 @@ class PHP extends AbstractService implements HasLogs
                 view('ssh.services.php.install-php', [
                     'version' => $this->service->version,
                     'user' => $server->getSshUser(),
-                    'useSury' => $this->usesSuryRepository(),
+                    'aptSource' => AptSources::view($server, AptSources::target('php')),
                 ]),
                 'install-php-'.$this->service->version
             );
@@ -253,12 +254,5 @@ class PHP extends AbstractService implements HasLogs
         }
 
         return $logs;
-    }
-
-    private function usesSuryRepository(): bool
-    {
-        $os = $this->service->server->os;
-
-        return $os->isDebian() || version_compare($os->getVersion(), '26.04', '>=');
     }
 }
