@@ -15,6 +15,7 @@ use App\StorageProviders\Local;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Inertia\Testing\AssertableInertia;
 
 uses(RefreshDatabase::class);
 
@@ -292,16 +293,24 @@ test('download enforces project membership', function () {
     expect(SSH::getExecutedCommands())->toBeEmpty();
 });
 
-test('read only project members can download backups', function () {
+test('downloading a backup needs write access', function (UserRole $role, bool $canDownload) {
     SSH::fake('archive');
     $member = User::factory()->create(['current_project_id' => $this->server->project_id]);
-    $this->server->project->users()->create(['user_id' => $member->id, 'role' => UserRole::USER]);
+    $this->server->project->users()->create(['user_id' => $member->id, 'role' => $role]);
 
     $this->actingAs($member)
-        ->get(backupDownloadUrl($this->server, $this->backup, $this->file))
-        ->assertOk()
-        ->assertStreamedContent('archive');
-});
+        ->get(route('backup-files', [$this->server, $this->backup]))
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('can_download', $canDownload));
+
+    $response = $this->get(backupDownloadUrl($this->server, $this->backup, $this->file));
+
+    if ($canDownload) {
+        $response->assertOk()->assertStreamedContent('archive');
+    } else {
+        $response->assertForbidden();
+        expect(SSH::getExecutedCommands())->toBeEmpty();
+    }
+})->with([[UserRole::ADMIN, true], [UserRole::USER, false]]);
 
 test('guest cannot download a backup file', function () {
     SSH::fake();

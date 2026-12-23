@@ -33,6 +33,7 @@ class BackupFileController extends Controller
 
         return Inertia::render('backups/files', [
             'backup' => BackupResource::make($backup),
+            'can_download' => user()->can('create', [BackupFile::class, $backup]),
             'files' => BackupFileResource::collection(
                 $backup->files()->with('backup')->latest()->simplePaginate(config('web.pagination_size'))
             ),
@@ -44,7 +45,7 @@ class BackupFileController extends Controller
     {
         abort_unless($backup->server_id === $server->id && $backupFile->backup_id === $backup->id, 404);
 
-        $this->authorize('view', $backupFile);
+        $this->authorize('download', $backupFile);
 
         return app(DownloadBackupFile::class)->run($backupFile);
     }

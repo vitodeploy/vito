@@ -88,7 +88,7 @@ Database backups created in **v3.x are stored as `.zip` and cannot be restored i
 
 ## Download Backup Files
 
-To keep an offline copy of a backup, open the backup's **Files** page and select **Download** from the actions menu of a completed backup file.
+To keep an offline copy of a backup, open the backup's **Files** page and select **Download** from the actions menu of a completed backup file. You need write access to the project.
 
 Downloading is supported for all built-in storage providers: **Local**, **FTP**, **SFTP**, **Amazon S3 / S3-compatible**, and **Dropbox**. Database backups are downloaded as `.sql.gz` files, and file/directory backups as `.tar.gz` archives. Downloads are available for files with status `created`, `restored`, or `restore_failed`.
 

@@ -1,3 +1,4 @@
+import { usePage } from '@inertiajs/react';
 import { Button } from '@/components/ui/button';
 import { LoaderCircleIcon, MoreVerticalIcon } from 'lucide-react';
 import { BackupFile } from '@/types/backup-file';
@@ -18,6 +19,8 @@ function Restore({ backup, file }: { backup: Backup; file: BackupFile }) {
 }
 
 function Download({ file }: { file: BackupFile }) {
+  if (!usePage<{ can_download: boolean }>().props.can_download) return null;
+
   return (
     <DropdownMenuItem
       onSelect={() => window.open(`/servers/${file.server_id}/backups/${file.backup_id}/files/${file.id}/download`, '_blank', 'noopener,noreferrer')}
