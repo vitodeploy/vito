@@ -115,6 +115,7 @@ test('changing the port restarts only a running worker with a generated start co
     'stopped by the user' => [LaravelRust::id(), WorkerStatus::STOPPED, false],
     'being stopped by the user' => [LaravelRust::id(), WorkerStatus::STOPPING, false],
     'same port' => [LaravelRust::id(), WorkerStatus::RUNNING, false, 3000],
+    'same port after a failed restart' => [LaravelRust::id(), WorkerStatus::FAILED, true, 3000],
     'no port in the command' => [NodeSite::id(), WorkerStatus::RUNNING, false],
 ]);
 

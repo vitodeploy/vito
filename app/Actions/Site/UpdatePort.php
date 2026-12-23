@@ -49,7 +49,7 @@ class UpdatePort
             $site->save();
         });
 
-        if ($isGenerated && $command !== $type->suggestedStartCommand()) {
+        if ($isGenerated && ($command !== $type->suggestedStartCommand() || $worker?->status === WorkerStatus::FAILED)) {
             try {
                 app(UpdateStartCommand::class)->update($site, [
                     'start_command' => $type->suggestedStartCommand(),
