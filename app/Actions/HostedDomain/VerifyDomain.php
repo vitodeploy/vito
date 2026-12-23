@@ -4,6 +4,8 @@ namespace App\Actions\HostedDomain;
 
 use App\DTOs\VerificationResult;
 use App\Models\Server;
+use App\Support\OutboundAddress;
+use App\ValidationRules\RestrictedIPAddressesRule;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -60,7 +62,7 @@ class VerifyDomain
             $matched = false;
             $perIpStatus = [];
 
-            foreach ($ips as $ip) {
+            foreach (array_filter($ips, fn (string $ip): bool => ! OutboundAddress::isNeverAllowed($ip) && ! RestrictedIPAddressesRule::isRestricted($ip)) as $ip) {
                 $status = $this->fetchAndCompare($domain, $ip, $key, $challengeId, $expected);
                 $perIpStatus[$ip] = $status['code'];
 

@@ -73,6 +73,19 @@ volumes:
 However, if you would like to use the latest code on the `4.x` branch, you may change the image to `vitodeploy/vito:4.x`.
 :::
 
+### Services on private networks
+
+To let users who are not instance admins connect services on your private network, or to use a service on the Vito host,
+set these variables on the container and recreate it:
+
+```sh
+    -e ALLOW_PRIVATE_NETWORKS=true \
+    -e ALLOWED_LOCAL_ADDRESSES=172.17.0.1:3000 \
+```
+
+Inside the container, `127.0.0.1` is the container itself. A service in another container has a private address. See
+[the rules](./configuration#services-on-private-networks).
+
 ### ARM based images
 
 Releases published after `4.4.0-beta-1` are multi-architecture: their version tag and `vitodeploy/vito:4.x` work on both amd64 and arm64 hosts. `vitodeploy/vito:latest` follows stable releases only, so it becomes multi-architecture with the first stable release after `4.4.0-beta-1`. Releases also publish architecture-specific `-amd64` and `-arm64` variants of each tag, for example `vitodeploy/vito:4.x-arm64`.

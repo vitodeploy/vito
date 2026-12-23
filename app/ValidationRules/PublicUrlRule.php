@@ -3,6 +3,7 @@
 namespace App\ValidationRules;
 
 use App\Support\Cidr;
+use App\Support\HostResolver;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 
@@ -15,6 +16,7 @@ class PublicUrlRule implements ValidationRule
 {
     private const NON_PUBLIC_BLOCKS = [
         '100.64.0.0/10',
+        '168.63.129.16/32',
         '192.0.0.0/24',
         '192.0.2.0/24',
         '198.18.0.0/15',
@@ -95,9 +97,6 @@ class PublicUrlRule implements ValidationRule
             return [$host];
         }
 
-        $v4 = gethostbynamel($host) ?: [];
-        $v6 = array_column(@dns_get_record($host, DNS_AAAA) ?: [], 'ipv6');
-
-        return array_values(array_unique([...$v4, ...$v6]));
+        return app(HostResolver::class)->addresses($host);
     }
 }
