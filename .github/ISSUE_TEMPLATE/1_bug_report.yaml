@@ -1,7 +1,7 @@
 name: 🐞 Bug Report
 description: Something in Vito is broken or behaves incorrectly
 title: "[Bug]: "
-labels: ["bug", "needs triage"]
+labels: ["bug"]
 
 body:
   - type: markdown

@@ -1,13 +1,13 @@
 name: ✨ Feature Request
 description: Suggest something new that Vito doesn't do yet
 title: "[Feature]: "
-labels: ["feature", "needs triage"]
+labels: ["feature"]
 
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the idea. Please search [existing issues](https://github.com/vitodeploy/vito/issues) and the [roadmap](https://github.com/orgs/vitodeploy/projects/5) first. If it already exists, add your use case there instead.
+        Thanks for the idea. Please search [existing issues](https://github.com/vitodeploy/vito/issues) and the [roadmap](https://github.com/orgs/vitodeploy/projects/8) first. If it already exists, add your use case there instead.
 
   - type: dropdown
     id: area
