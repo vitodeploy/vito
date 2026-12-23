@@ -259,6 +259,10 @@ class ManageAptRepositories
             throw ValidationException::withMessages(['repository' => 'This source is already up to date.']);
         }
 
+        if (count($repository['uris'] ?? []) > 1) {
+            throw ValidationException::withMessages(['repository' => 'This entry lists more than one address. Split it into one entry per address, then update the source.']);
+        }
+
         $entry = AptSources::SOURCES[$description['managed']];
         $id = AptSources::target($entry['service']);
         $target = $id === $description['managed']

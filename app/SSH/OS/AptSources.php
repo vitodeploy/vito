@@ -198,6 +198,10 @@ class AptSources
      */
     public static function view(Server $server, string $id, ?string $version = null): array
     {
+        if (($server->feature_data['apt_repositories']['migration']['outcome'] ?? null) === 'restore_failed') {
+            throw new SSHCommandError('A source update failed and the apt files were not restored. Restore them from the backup and dismiss the failed update on the Repositories page before installing.');
+        }
+
         $view = self::escape(self::render($id, $server->os, $version, self::LIVE_CODENAME));
 
         return [

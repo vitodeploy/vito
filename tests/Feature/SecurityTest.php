@@ -2537,6 +2537,44 @@ test('a current source cannot be checked', function () {
     Queue::assertNothingPushed();
 });
 
+test('a source entry with more than one address cannot be updated', function () {
+    Queue::fake();
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    $content = "Types: deb\nURIs: https://ppa.launchpadcontent.net/ondrej/php/ubuntu/ https://mirror.example.com/php/\nSuites: noble\nComponents: main";
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput(['/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.sources' => $content]));
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.migrate.check', $this->server), vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.sources', 1, 'https://ppa.launchpadcontent.net/ondrej/php/ubuntu/', $content))
+        ->assertSessionHasErrors(['repository' => 'This entry lists more than one address. Split it into one entry per address, then update the source.']);
+    Queue::assertNothingPushed();
+});
+
+test('service installers refuse to change apt sources while a failed restore is unresolved', function () {
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    vitoPestFeatureSecurityTestSeedRestoreNeeded($this->server);
+
+    expect(fn () => AptSources::view($this->server->refresh(), 'php-sury'))
+        ->toThrow(SSHCommandError::class, 'A source update failed and the apt files were not restored.');
+});
+
+test('a failed restore reported by the script is recorded even when the lock stays busy', function () {
+    Event::fake([SocketEvent::class]);
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput());
+    $identity = vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list', 1, 'https://ppa.launchpadcontent.net/ondrej/php/ubuntu/', VITO_APT_ONDREJ_LIST);
+    vitoPestFeatureSecurityTestSeedMigration($this->server, $identity);
+    $log = ServerLog::log($this->server, 'apt-source-migrate', "VITO_APT_RESTORE_FAILED\nVITO_APT_MSG|Backups are kept in /var/backups/vito-apt-abc123.\n");
+    $lock = Mockery::mock(Lock::class);
+    $lock->shouldReceive('block')->andThrow(new LockTimeoutException);
+    Cache::shouldReceive('lock')->andReturn($lock);
+
+    (new ManageAptRepositoriesJob($this->server, 'migrate'))->failed(new SSHCommandError('SSH command failed with an error', log: $log));
+
+    $stored = $this->server->refresh()->feature_data['apt_repositories'];
+    expect($stored['migration']['outcome'])->toBe('restore_failed')
+        ->and($stored['status'])->toBe(SecurityControlStatus::FAILED->value);
+});
+
 test('a ppa row next to a current sury row is refused', function () {
     Bus::fake();
     $this->server->update(['os' => OperatingSystem::UBUNTU24]);

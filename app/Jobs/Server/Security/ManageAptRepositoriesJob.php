@@ -62,7 +62,7 @@ class ManageAptRepositoriesJob implements ShouldQueue
                 });
             } catch (RuntimeException $e) {
                 if ($this->operation === 'migrate' && $result['restore_failed']) {
-                    $this->storeRestoreFailure($result);
+                    $this->storeRestoreFailure(fn (array $stored): array => [...$this->values($stored, $result), 'revision' => (int) ($stored['revision'] ?? 0) + 1]);
                 }
                 throw $e;
             }
@@ -174,11 +174,17 @@ class ManageAptRepositoriesJob implements ShouldQueue
         };
         $message = isset(self::OUTCOMES[$outcome]) ? self::OUTCOMES[$outcome].$message : $message;
 
-        $this->store(function (array $stored) use ($message, $outcome): array {
+        $values = function (array $stored) use ($message, $outcome): array {
             $values = [...$stored, 'status' => SecurityControlStatus::FAILED->value, 'error' => $message];
 
             return $outcome !== null ? $this->outcome($stored, $values, $outcome, $message) : $values;
-        }, false, self::CRITICAL_ATTEMPTS);
+        };
+
+        if ($outcome === 'restore_failed') {
+            $this->storeRestoreFailure($values);
+        } else {
+            $this->store($values, false, self::CRITICAL_ATTEMPTS);
+        }
 
         ServerLog::log($this->server, "apt-repositories-{$this->operation}-failed", $e->getMessage());
 
@@ -212,12 +218,10 @@ class ManageAptRepositoriesJob implements ShouldQueue
     }
 
     /**
-     * @param  array<string, mixed>  $result
+     * @param  Closure(array<string, mixed>): array<string, mixed>  $values
      */
-    private function storeRestoreFailure(array $result): void
+    private function storeRestoreFailure(Closure $values): void
     {
-        $values = fn (array $stored): array => [...$this->values($stored, $result), 'revision' => (int) ($stored['revision'] ?? 0) + 1];
-
         try {
             $this->store($values, true, self::CRITICAL_ATTEMPTS);
         } catch (RuntimeException $e) {
