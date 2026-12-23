@@ -190,6 +190,14 @@ server {
     add_header X-Frame-Options DENY;
     add_header X-Content-Type-Options nosniff;
 
+    set_real_ip_from 10.0.0.0/8;
+    set_real_ip_from 172.16.0.0/12;
+    set_real_ip_from 192.168.0.0/16;
+    set_real_ip_from 127.0.0.0/8;
+    set_real_ip_from fd00::/8;
+    set_real_ip_from ::1;
+    real_ip_header X-Forwarded-For;
+
     location / {
         proxy_pass http://localhost:{{port}};
         proxy_http_version 1.1;

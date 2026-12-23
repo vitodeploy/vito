@@ -490,6 +490,8 @@ test('reverse proxy sites pass the incoming forwarded scheme through like nginx 
         ->toContain(
             'RequestHeader set X-Forwarded-Proto "expr=%{REQUEST_SCHEME}" "expr=%{HTTP:X-Forwarded-Proto} !~ /^https?$/"',
             'RequestHeader unset X-Forwarded-Host',
+            'RequestHeader set X-Real-IP "expr=%{REMOTE_ADDR}"',
+            'RequestHeader set X-Real-IP "%{VITO_VISITOR_IP}e" env=VITO_VISITOR_IP',
         )
         ->not->toContain('RequestHeader set X-Forwarded-Proto "http');
 });

@@ -155,15 +155,15 @@ paths:
                   example: 'www-data'
                 repository:
                   type: string
-                  description: 'Git repository as `organization/repository`'
+                  description: 'Git repository as `organization/repository`. Required for `node`, `bun` and `laravel-rust`.'
                   example: 'user/repo'
                 branch:
                   type: string
-                  description: Git branch
+                  description: 'Git branch. Required for `node`, `bun` and `laravel-rust`.'
                   example: 'main'
                 source_control:
                   type: integer
-                  description: Source control provider ID
+                  description: 'Source control provider ID. Required for `node`, `bun` and `laravel-rust`.'
                   example: 1
                 port:
                   type: integer

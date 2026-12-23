@@ -27,7 +27,7 @@ trait HasLaravelAppKey
         return ['app_key' => ['nullable', 'string', function (string $attribute, mixed $value, Closure $fail): void {
             $key = is_string($value) && str_starts_with($value, 'base64:') ? base64_decode(substr($value, 7), true) : $value;
             if (! is_string($key) || ! in_array(strlen($key), $this->appKeyLengths(), true) || (is_string($value) && preg_match('/[^\x21-\x7e]/', $value))) {
-                $fail('Enter a valid Laravel key, such as the output of php artisan key:generate --show.');
+                $fail('Enter a valid key of '.implode(' or ', $this->appKeyLengths()).' bytes, as plain text or as base64: followed by its base64 form.');
             }
         }]];
     }

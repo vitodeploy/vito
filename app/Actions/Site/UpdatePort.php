@@ -26,6 +26,7 @@ class UpdatePort
             'port' => ['required', 'integer', 'between:1024,65535'],
         ])->validate();
 
+        $previousPort = $site->port;
         $type = $site->type();
         $command = $site->type_data['start_command'] ?? null;
         $worker = $type instanceof AbstractProxiedSiteType ? $type->bootstrapWorker() : null;
@@ -48,11 +49,17 @@ class UpdatePort
             $site->save();
         });
 
-        if ($isGenerated && str_contains($type->suggestedStartCommand(), (string) $site->port)) {
-            app(UpdateStartCommand::class)->update($site, [
-                'start_command' => $type->suggestedStartCommand(),
-                'restart' => $worker?->status !== WorkerStatus::STOPPED,
-            ]);
+        if ($isGenerated && $command !== $type->suggestedStartCommand()) {
+            try {
+                app(UpdateStartCommand::class)->update($site, [
+                    'start_command' => $type->suggestedStartCommand(),
+                    'restart' => ! in_array($worker?->refresh()->status, [WorkerStatus::STOPPED, WorkerStatus::STOPPING, WorkerStatus::DELETING], true),
+                ]);
+            } catch (SSHError $e) {
+                $site->update(['port' => $previousPort]);
+
+                throw $e;
+            }
         }
 
         $site->webserver()->updateVHost($site);

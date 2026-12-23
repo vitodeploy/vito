@@ -204,6 +204,7 @@ abstract class AbstractProxiedSiteType extends AbstractSiteType
             'pnpm start',
             'yarn start',
             'bun run start',
+            $this->defaultStartCommand(),
         ];
     }
 }

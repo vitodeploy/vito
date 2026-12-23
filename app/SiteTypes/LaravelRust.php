@@ -9,6 +9,7 @@ use App\Models\Site;
 use App\RuntimePresets\LaravelRust as LaravelRustPreset;
 use App\Tooling\NodeTooling;
 use App\Tooling\RustTooling;
+use Closure;
 use Illuminate\Validation\Rule;
 
 class LaravelRust extends AbstractProxiedSiteType
@@ -60,7 +61,11 @@ class LaravelRust extends AbstractProxiedSiteType
     public function createRules(array $input): array
     {
         return array_merge(parent::createRules($input), [
-            'rust_version' => ['required', Rule::in((new LaravelRustPreset)->versions())],
+            'rust_version' => ['required', function (string $attribute, mixed $value, Closure $fail): void {
+                if (! in_array($value, (new LaravelRustPreset)->versions(), true)) {
+                    $fail("Laravel Rust needs Rust 1.99 or later. If this user already has an older version, change it under Tooling on one of the user's sites, or choose another user.");
+                }
+            }],
             'node_version' => ['required', Rule::in(NodeTooling::supportedVersions())],
         ]);
     }

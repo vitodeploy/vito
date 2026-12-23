@@ -1,9 +1,12 @@
 <?php
 
+use App\Actions\Site\UpdatePort;
+use App\Actions\Webserver\GenerateCaddyConfig;
 use App\Actions\Webserver\GenerateNginxConfig;
 use App\Enums\DeploymentStatus;
 use App\Enums\WorkerStatus;
 use App\Events\SocketEvent;
+use App\Exceptions\SSHError;
 use App\Facades\SSH;
 use App\Models\Component;
 use App\Models\ComponentCapability;
@@ -88,7 +91,7 @@ test('update port moves a generated start command to the new port and keeps cust
     }
 })->with(['generated' => null, 'custom' => 'env SERVER_PORT=3000 ./target/release/app --custom']);
 
-test('changing the port restarts only a running worker with a generated start command', function (string $type, WorkerStatus $status, bool $restarts) {
+test('changing the port restarts only a running worker with a generated start command', function (string $type, WorkerStatus $status, bool $restarts, int $port = 4000) {
     SSH::fake();
     $this->proxiedSite->update(['type' => $type]);
     $command = $this->proxiedSite->type()->suggestedStartCommand();
@@ -102,15 +105,31 @@ test('changing the port restarts only a running worker with a generated start co
     ]);
     $this->proxiedSite->update(['type_data' => ['start_command' => $command, 'bootstrap_worker_id' => $worker->id]]);
 
-    $this->patch(route('site-settings.update-port', ['server' => $this->server, 'site' => $this->proxiedSite]), ['port' => 3000])
+    $this->patch(route('site-settings.update-port', ['server' => $this->server, 'site' => $this->proxiedSite]), ['port' => $port])
         ->assertSessionHasNoErrors();
 
     expect(collect(SSH::getExecutedCommands())->contains(fn (string $command): bool => str_contains($command, 'supervisorctl restart')))->toBe($restarts);
 })->with([
     'generated' => [LaravelRust::id(), WorkerStatus::RUNNING, true],
+    'failed on the old port' => [LaravelRust::id(), WorkerStatus::FAILED, true],
     'stopped by the user' => [LaravelRust::id(), WorkerStatus::STOPPED, false],
+    'being stopped by the user' => [LaravelRust::id(), WorkerStatus::STOPPING, false],
+    'same port' => [LaravelRust::id(), WorkerStatus::RUNNING, false, 3000],
     'no port in the command' => [NodeSite::id(), WorkerStatus::RUNNING, false],
 ]);
+
+test('a port change that cannot reach the worker keeps the old port, so it can be retried', function () {
+    $this->proxiedSite->update(['type' => LaravelRust::id()]);
+    $command = $this->proxiedSite->type()->suggestedStartCommand();
+    $worker = Worker::factory()->create(['server_id' => $this->server->id, 'site_id' => $this->proxiedSite->id, 'name' => 'app', 'command' => $command]);
+    $this->proxiedSite->update(['type_data' => ['start_command' => $command, 'bootstrap_worker_id' => $worker->id]]);
+    SSH::fake()->execWillFail();
+
+    expect(fn () => app(UpdatePort::class)->update($this->proxiedSite, ['port' => 4000]))->toThrow(SSHError::class)
+        ->and($this->proxiedSite->refresh()->port)->toBe(3000)
+        ->and($this->proxiedSite->type_data['start_command'])->toBe($command)
+        ->and($worker->refresh()->command)->toBe($command);
+});
 
 test('update port keeps a worker command edited by hand', function () {
     SSH::fake();
@@ -125,16 +144,29 @@ test('update port keeps a worker command edited by hand', function () {
     expect($worker->refresh()->command)->toBe($command.' --verbose');
 });
 
-test('nginx tells proxied sites the visitor address and scheme', function () {
+test('nginx tells proxied sites the visitor address and scheme, also behind a load balancer', function () {
     HostedDomain::factory()->primary()->create(['site_id' => $this->proxiedSite->id, 'domain' => 'app.test']);
 
     $vhost = app(GenerateNginxConfig::class)->generate($this->proxiedSite->refresh());
 
     expect($vhost)->toContain(
+        'set_real_ip_from 10.0.0.0/8;',
+        'real_ip_header X-Forwarded-For;',
+        'proxy_set_header X-Real-IP $remote_addr;',
         'proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;',
         'if ($http_x_forwarded_proto ~ ^https?$) {',
         'proxy_set_header X-Forwarded-Host $host;',
         'proxy_set_header X-Forwarded-Proto $vito_forwarded_proto;',
+    );
+});
+
+test('caddy tells proxied sites the visitor address and scheme, also behind a load balancer', function () {
+    HostedDomain::factory()->primary()->create(['site_id' => $this->proxiedSite->id, 'domain' => 'app.test']);
+
+    expect(app(GenerateCaddyConfig::class)->generate($this->proxiedSite->refresh()))->toContain(
+        'request_header X-Real-IP {remote_host}',
+        'request_header @load_balancer X-Real-IP {re.visitor.1}',
+        'trusted_proxies private_ranges',
     );
 });
 

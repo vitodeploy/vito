@@ -414,8 +414,13 @@ test('laravel seeds environment variables and validates a pasted key', function 
 });
 
 test('a pasted laravel key must be one laravel can use', function (mixed $key, bool $valid, ?bool $validForRust = null) {
+    $forRust = Validator::make(['app_key' => $key], (new LaravelRust)->creationRules());
+
     expect(Validator::make(['app_key' => $key], (new Laravel)->creationRules())->passes())->toBe($valid)
-        ->and(Validator::make(['app_key' => $key], (new LaravelRust)->creationRules())->passes())->toBe($validForRust ?? $valid);
+        ->and($forRust->passes())->toBe($validForRust ?? $valid);
+    if ($validForRust === false) {
+        expect($forRust->errors()->first('app_key'))->toContain('32 bytes');
+    }
 })->with([
     'aes-256 base64' => ['base64:'.base64_encode(str_repeat('a', 32)), true],
     'aes-128 base64' => ['base64:'.base64_encode(str_repeat('a', 16)), true, false],

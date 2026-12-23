@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Site;
+use App\Models\Worker;
 use App\SiteTypes\LaravelRust;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
@@ -50,6 +51,13 @@ test('start command binds the release binary to localhost and the site port', fu
     expect($reflection->invoke(new LaravelRust($this->rustSite->refresh())))->toBe('./target/release/app --custom');
 });
 
+test('a recreated app worker with the default command is adopted', function () {
+    $worker = Worker::factory()->create(['server_id' => $this->server->id, 'site_id' => $this->rustSite->id, 'name' => 'app', 'command' => $this->siteType->suggestedStartCommand()]);
+    $this->rustSite->update(['type_data' => ['bootstrap_worker_id' => $worker->id + 1]]);
+
+    expect($this->siteType->bootstrapWorker()?->id)->toBe($worker->id);
+});
+
 test('data defaults to the newest toolchains and the site port', function () {
     expect($this->siteType->data([]))->toBe([
         'rust_version' => '1.99',
@@ -65,7 +73,11 @@ test('data defaults to the newest toolchains and the site port', function () {
 test('create rules require supported toolchain versions', function (array $input, bool $passes) {
     $rules = array_intersect_key($this->siteType->createRules($input), array_flip(['rust_version', 'node_version', 'port']));
 
-    expect(validator($input, $rules)->passes())->toBe($passes);
+    $validator = validator($input, $rules);
+    expect($validator->passes())->toBe($passes);
+    if (isset($input['rust_version']) && $validator->errors()->has('rust_version')) {
+        expect($validator->errors()->first('rust_version'))->toContain('Rust 1.99 or later', 'choose another user');
+    }
 })->with([
     'supported' => [['rust_version' => '1.99', 'node_version' => '24', 'port' => 3000], true],
     'unsupported rust' => [['rust_version' => '1.50', 'node_version' => '24', 'port' => 3000], false],

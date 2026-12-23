@@ -70,6 +70,11 @@ details of that process:
   [environment variables](/docs/4.x/servers/workers#worker-environment-variables) that are passed to
   the worker process.
 
+Vito sends the visitor's details to your app in `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host`, and the
+visitor's IP address alone in `X-Real-IP`. When the request comes through a load balancer or proxy on a private network,
+`X-Real-IP` is the address that proxy reported. A proxy on a public address isn't trusted for `X-Real-IP`; read
+`X-Forwarded-For` instead. Existing sites get these headers when their VHost is next regenerated.
+
 The worker status updates in real time. It begins as `pending_deploy` until the worker has been
 created during the first deployment.
 

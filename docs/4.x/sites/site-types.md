@@ -67,7 +67,8 @@ runs `./target/release/app migrate --force`. The start command is
   `APP_URL` host and its subdomains. To serve aliases, list them **and** the `APP_URL` host in `trust_hosts` in
   `src/app.rs`, because that list replaces the default.
 - The starter supports only PostgreSQL. For MySQL or MariaDB, enable the `database-mysql` Cargo feature.
-- Add `trust_proxies(["127.0.0.1"])` in `src/app.rs`, so the app sees the visitor's IP address and `https`.
+- Add `trust_proxies(["127.0.0.1"])` in `src/app.rs`, so the app sees the visitor's IP address and `https`. Behind a
+  [load balancer](./load-balancer.md), add its local IP address too.
 - If `Cargo.toml` defines the binary under `[[bin]]` with its own name, or the app is a workspace member, change `app`
   in the deployment script and start command to that name.
 - Changing the site's port updates the default start command and restarts the app. If you wrote your own start command,

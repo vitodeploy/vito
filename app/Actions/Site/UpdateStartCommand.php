@@ -23,21 +23,23 @@ class UpdateStartCommand
             'restart' => ['sometimes', 'boolean'],
         ])->validate();
 
-        $site->jsonUpdate('type_data', 'start_command', $validated['start_command']);
-
         $type = $site->type();
         $worker = $type instanceof AbstractProxiedSiteType ? $type->bootstrapWorker() : null;
 
         if ($worker === null) {
+            $site->jsonUpdate('type_data', 'start_command', $validated['start_command']);
+
             return WorkerStartCommandUpdateResult::PreFirstDeploy;
         }
 
         $worker->command = $validated['start_command'];
-        $worker->save();
 
         /** @var ProcessManager $processManager */
         $processManager = $site->server->processManager()->handler();
         $processManager->writeConfig($worker);
+
+        $worker->save();
+        $site->jsonUpdate('type_data', 'start_command', $validated['start_command']);
 
         if ($validated['restart'] ?? false) {
             app(ManageWorker::class)->restart($worker);
