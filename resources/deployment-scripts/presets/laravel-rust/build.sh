@@ -6,7 +6,10 @@ else
 fi
 # Cargo names the binary after the package or its [[bin]]. Link the one built from src/main.rs as "app", so every command below and in Vito works for any name.
 BIN=$(cargo build --release --message-format=json 2> /dev/null | sed -n 's|.*"src_path":"[^"]*/src/main\.rs".*"executable":"\([^"]*\)".*|\1|p')
-if [ -f "$BIN" ] && ! [ "$BIN" -ef target/release/app ]; then
+if [ ! -f "$BIN" ]; then
+  # Without this, a site would keep starting the app of an earlier build.
+  if [ -L target/release/app ]; then rm target/release/app; fi
+elif ! [ "$BIN" -ef target/release/app ]; then
   ln -sfn "$BIN" target/release/app
 fi
 # Application releases are fresh clones that never reuse Cargo's intermediate files, which take over 1 GB each.

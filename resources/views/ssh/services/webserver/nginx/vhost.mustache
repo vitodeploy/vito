@@ -190,14 +190,6 @@ server {
     add_header X-Frame-Options DENY;
     add_header X-Content-Type-Options nosniff;
 
-    set_real_ip_from 10.0.0.0/8;
-    set_real_ip_from 172.16.0.0/12;
-    set_real_ip_from 192.168.0.0/16;
-    set_real_ip_from 127.0.0.0/8;
-    set_real_ip_from fd00::/8;
-    set_real_ip_from ::1;
-    real_ip_header X-Forwarded-For;
-
     location / {
         proxy_pass http://localhost:{{port}};
         proxy_http_version 1.1;
@@ -208,7 +200,11 @@ server {
         if ($http_x_forwarded_proto ~ ^https?$) {
             set $vito_forwarded_proto $http_x_forwarded_proto;
         }
-        proxy_set_header X-Real-IP $remote_addr;
+        set $vito_visitor_ip $remote_addr;
+        if ("$remote_addr $http_x_forwarded_for" ~ "^(?:10\.|127\.|192\.168\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|fd|::1 ).*[ ,]([0-9A-Fa-f.:]+)\s*$") {
+            set $vito_visitor_ip $1;
+        }
+        proxy_set_header X-Real-IP $vito_visitor_ip;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $vito_forwarded_proto;
         proxy_set_header X-Forwarded-Host $host;

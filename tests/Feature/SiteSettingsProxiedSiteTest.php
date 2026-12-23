@@ -151,9 +151,10 @@ test('nginx tells proxied sites the visitor address and scheme, also behind a lo
     $vhost = app(GenerateNginxConfig::class)->generate($this->proxiedSite->refresh());
 
     expect($vhost)->toContain(
-        'set_real_ip_from 10.0.0.0/8;',
-        'real_ip_header X-Forwarded-For;',
-        'proxy_set_header X-Real-IP $remote_addr;',
+        'set $vito_visitor_ip $remote_addr;',
+        'if ("$remote_addr $http_x_forwarded_for" ~ "^(?:10\.|',
+        'set $vito_visitor_ip $1;',
+        'proxy_set_header X-Real-IP $vito_visitor_ip;',
         'proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;',
         'if ($http_x_forwarded_proto ~ ^https?$) {',
         'proxy_set_header X-Forwarded-Host $host;',

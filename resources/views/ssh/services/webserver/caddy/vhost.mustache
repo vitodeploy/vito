@@ -96,7 +96,7 @@
     route {
         @load_balancer {
             remote_ip private_ranges
-            header_regexp visitor X-Forwarded-For ([0-9A-Fa-f.:]+)\s*$
+            vars_regexp visitor {header.X-Forwarded-For} ([0-9A-Fa-f.:]+)\s*$
         }
         request_header X-Real-IP {remote_host}
         request_header @load_balancer X-Real-IP {re.visitor.1}
