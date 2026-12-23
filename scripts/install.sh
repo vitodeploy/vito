@@ -209,7 +209,7 @@ find /home/vito/vito -type f -exec chmod 644 {} \;
 cd /home/vito/vito && git config core.fileMode false
 cd /home/vito/vito
 if [[ "${VITO_CHANNEL}" == "release" ]]; then
-  VITO_TAG=$(git tag -l --merged ${VITO_VERSION} --sort=-v:refname | head -n 1)
+  VITO_TAG=$(git -c versionsort.suffix=- tag -l --merged ${VITO_VERSION} --sort=-v:refname | head -n 1)
 
   if [[ -n "${VITO_TAG}" ]]; then
     git checkout ${VITO_TAG}
