@@ -142,9 +142,10 @@ test('php from sury stops before writing a source on releases sury does not publ
 test('the toggle script stages the rewrite and stops when it fails', function () {
     $script = view('ssh.os.apt-repository-toggle', ['file' => "'/etc/apt/sources.list.d/a.sources'", 'hash' => "'h'", 'format' => 'sources', 'line' => 1, 'endLine' => 4, 'enabledLine' => 3, 'enabled' => false])->render();
 
-    expect($script)->toContain("VITO_TMP=$(sudo mktemp '/etc/apt/sources.list.d/a.sources'.vito-XXXXXX)")
+    expect($script)->toContain("VITO_TARGET=$(sudo readlink -f '/etc/apt/sources.list.d/a.sources')")
+        ->and($script)->toContain('VITO_TMP=$(sudo mktemp "$VITO_TARGET.vito-XXXXXX")')
         ->and($script)->toContain('Vito could not rewrite the repository file.')
-        ->and($script)->toContain("sudo mv -f \"\$VITO_TMP\" '/etc/apt/sources.list.d/a.sources'");
+        ->and($script)->toContain('sudo mv -f "$VITO_TMP" "$VITO_TARGET"');
 });
 
 test('the ppa script stops when add-apt-repository fails', function () {
