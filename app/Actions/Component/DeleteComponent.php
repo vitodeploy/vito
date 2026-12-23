@@ -8,6 +8,7 @@ use App\Actions\EnvironmentDeployment\AssertEnvironmentIdle;
 use App\Actions\Worker\DeleteWorker;
 use App\Enums\ComponentStatus;
 use App\Enums\ComponentType;
+use App\Exceptions\AddressNotAllowed;
 use App\Jobs\Component\DeleteComponentJob;
 use App\Models\Application;
 use App\Models\Component;
@@ -16,6 +17,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class DeleteComponent
 {
@@ -101,7 +103,7 @@ class DeleteComponent
         app(BroadcastComponentUpdate::class)->deleted($component);
     }
 
-    public function failed(int $componentId): void
+    public function failed(int $componentId, ?Throwable $e = null): void
     {
         $component = Component::query()->find($componentId);
         if (! $component) {
@@ -109,7 +111,7 @@ class DeleteComponent
         }
 
         $component->status = ComponentStatus::DELETION_FAILED;
-        $component->last_error = 'Component deletion failed. Check server connectivity and source-control access, then retry deletion.';
+        $component->last_error = $e instanceof AddressNotAllowed ? $e->getMessage() : 'Component deletion failed. Check server connectivity and source-control access, then retry deletion.';
         $component->save();
         app(BroadcastComponentUpdate::class)->broadcast($component);
     }

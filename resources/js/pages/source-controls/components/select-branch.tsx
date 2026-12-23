@@ -3,6 +3,7 @@ import { Input } from '@/components/ui/input';
 import { Combobox } from '@/components/ui/combobox';
 import { Button } from '@/components/ui/button';
 import { RefreshCw } from 'lucide-react';
+import { toast } from 'sonner';
 
 interface SelectBranchProps {
   sourceControlId: string;
@@ -32,8 +33,16 @@ export default function SelectBranch({ sourceControlId, repository, value, onVal
     try {
       const response = await fetch(
         `/settings/source-controls/${encodeURIComponent(sourceControlId)}/branches${useCache ? '' : '/nocache'}/${encodeURIComponent(repository)}`,
+        { headers: { Accept: 'application/json' } },
       );
       const data = await response.json();
+
+      if (!response.ok) {
+        toast.error(data.message || 'Failed to fetch branches', { id: 'source-control-fetch' });
+
+        return;
+      }
+
       setBranches(data);
 
       if (data.length === 1) {

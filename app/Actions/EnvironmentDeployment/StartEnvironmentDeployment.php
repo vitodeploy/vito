@@ -9,6 +9,7 @@ use App\Enums\ComponentType;
 use App\Enums\DeploymentStage;
 use App\Enums\DeploymentStatus;
 use App\Enums\EnvironmentDeploymentStatus;
+use App\Exceptions\AddressNotAllowed;
 use App\Models\Application;
 use App\Models\Deployment;
 use App\Models\Environment;
@@ -17,6 +18,7 @@ use App\Models\EnvironmentVariable;
 use App\Models\ServerLog;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
+use Throwable;
 
 class StartEnvironmentDeployment
 {
@@ -97,18 +99,18 @@ class StartEnvironmentDeployment
         });
     }
 
-    public function failed(int $runId): void
+    public function failed(int $runId, ?Throwable $e = null): void
     {
         $run = EnvironmentDeployment::query()->find($runId);
         if (! $run) {
             return;
         }
-        DB::transaction(function () use ($run): void {
+        DB::transaction(function () use ($run, $e): void {
             Application::query()->lockForUpdate()->findOrFail($run->environment->application_id);
             Environment::query()->lockForUpdate()->findOrFail($run->environment_id);
             $run = EnvironmentDeployment::query()->lockForUpdate()->findOrFail($run->id);
             if ($run->status === EnvironmentDeploymentStatus::RUNNING && $run->current_stage === null) {
-                $run->last_error = 'Deployment could not start. Check repository access, component readiness and release availability.';
+                $run->last_error = $e instanceof AddressNotAllowed ? $e->getMessage() : 'Deployment could not start. Check repository access, component readiness and release availability.';
                 app(AdvanceEnvironmentDeployment::class)->finish($run, EnvironmentDeploymentStatus::FAILED);
             }
         });

@@ -6,6 +6,7 @@ use App\DTOs\SocketEventDTO;
 use App\Enums\SiteStatus;
 use App\Events\SiteCreatedEvent;
 use App\Events\SocketEvent;
+use App\Exceptions\AddressNotAllowed;
 use App\Exceptions\FailedToDeployGitKey;
 use App\Exceptions\RepositoryNotFound;
 use App\Exceptions\RepositoryPermissionDenied;
@@ -91,6 +92,10 @@ class CreateJob implements ShouldQueue
             if ($e instanceof $class) {
                 return $message;
             }
+        }
+
+        if ($e instanceof AddressNotAllowed) {
+            return $e->getMessage();
         }
 
         if ($e instanceof FailedToDeployGitKey) {

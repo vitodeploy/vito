@@ -5,6 +5,7 @@ namespace App\Actions\Site;
 use App\DTOs\SocketEventDTO;
 use App\Enums\DeploymentStatus;
 use App\Events\SocketEvent;
+use App\Exceptions\AddressNotAllowed;
 use App\Exceptions\DeploymentScriptIsEmptyException;
 use App\Exceptions\RepositoryNotFound;
 use App\Exceptions\ReverseProxyNotConfiguredException;
@@ -51,7 +52,7 @@ class Deploy
         if ($site->sourceControl) {
             try {
                 $site->sourceControl->getRepo($site->repository);
-            } catch (HttpClientException $e) {
+            } catch (HttpClientException|AddressNotAllowed $e) {
                 Log::warning('Source control API unavailable; deploying without the repository check.', [
                     'site_id' => $site->id,
                     'exception' => $e::class,
