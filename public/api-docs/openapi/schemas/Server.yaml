@@ -102,17 +102,17 @@ properties:
     example: ['ssl', 'backups', 'monitoring']
   warnings:
     type: array
-    description: 'Active warnings for the server (installable updates, held-back upgrades awaiting approval, kernel updates, reboot required).'
+    description: 'Active warnings for the server (installable updates, held-back upgrades awaiting approval, kernel updates, APT repository problems, reboot required).'
     items:
       type: object
       properties:
         key:
           type: string
-          enum: ['updates_available', 'held_back_awaiting_approval', 'kernel_update_available', 'reboot_required']
+          enum: ['updates_available', 'held_back_awaiting_approval', 'kernel_update_available', 'repository_problems', 'reboot_required']
           example: 'updates_available'
         count:
           type: integer
-          description: 'Present for update-related warnings; absent for reboot_required.'
+          description: 'Present for update-related warnings and repository_problems (failing repositories, signing key problems, outdated sources and a source update whose restore failed); absent for reboot_required.'
           example: 5
         approved:
           type: boolean

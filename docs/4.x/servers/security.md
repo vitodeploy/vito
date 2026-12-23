@@ -135,7 +135,7 @@ Each row shows the repository's address, suites and components, the file it live
 - **Status**: **OK**, **Failing** (apt's error shows under the row), **Disabled**, or a signing key problem: **Key expires in N days** (within 30 days), **Key expired**, **Key missing** or **Key invalid**.
 - **Packages**: how many installed packages come from, or are updated by, the repository.
 
-Problems are also collected in a warning at the top of the page, each with the action that fixes it. When there is more than one, the warning shows a count and expands to list them. The Updates page shows a banner when a repository failed during the last check or when a signing key is expiring.
+Problems are also collected in a warning at the top of the page, each with the action that fixes it. When there is more than one, the warning shows a count and expands to list them. The Updates page shows a banner when a repository failed during the last check or when a signing key is expiring. The server's pages also show a warning with the number of repository problems, with a **Review** button that opens this page.
 
 Use the **⋮** menu at the end of a row to **Disable**, **Enable** or **Remove** a repository. Removing a repository you added in Vito also removes its signing key. Vito warns you before you change a system repository or one a Vito service depends on, as that can stop security updates or break installs. If the file has changed on the server since the list was loaded, Vito refuses the change and refreshes the list.
 

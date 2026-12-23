@@ -6,6 +6,7 @@ use App\DTOs\SocketEventDTO;
 use App\Enums\SecurityControlStatus;
 use App\Events\SocketEvent;
 use App\Exceptions\SSHError;
+use App\Http\Resources\ServerResource;
 use App\Jobs\Server\CheckForUpdatesJob;
 use App\Models\Server;
 use App\Models\ServerLog;
@@ -230,6 +231,12 @@ class ManageAptRepositoriesJob implements ShouldQueue
             projectId: $this->server->project_id,
             type: 'security.updated',
             data: ['server_id' => $this->server->id],
+        ));
+
+        SocketEvent::dispatch(new SocketEventDTO(
+            projectId: $this->server->project_id,
+            type: 'server.updated',
+            data: new ServerResource($this->server->refresh()),
         ));
     }
 }

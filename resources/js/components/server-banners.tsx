@@ -14,6 +14,7 @@ export default function ServerBanners({ server }: { server: Server }) {
   const updatesWarning = warnings.find((w) => w.key === 'updates_available');
   const heldBackWarning = warnings.find((w) => w.key === 'held_back_awaiting_approval');
   const kernelUpdateWarning = warnings.find((w) => w.key === 'kernel_update_available');
+  const repositoryWarning = warnings.find((w) => w.key === 'repository_problems');
   const updatesUrl = `/servers/${server.id}/security/updates`;
 
   if (rebootRequiredWarning) {
@@ -94,6 +95,20 @@ export default function ServerBanners({ server }: { server: Server }) {
             ),
           },
     );
+  }
+
+  if (repositoryWarning) {
+    const repositoryCount = repositoryWarning.count;
+    items.push({
+      key: 'repository-problems',
+      title: `${repositoryCount} repository ${repositoryCount === 1 ? 'problem needs' : 'problems need'} attention`,
+      description: <>A failing repository, signing key problem, outdated source or failed source update can stop this server from getting updates.</>,
+      action: (
+        <Button variant="outline" size="sm" onClick={() => router.visit(`/servers/${server.id}/security/repositories`)}>
+          Review
+        </Button>
+      ),
+    });
   }
 
   if (items.length === 0) return null;

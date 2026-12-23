@@ -287,6 +287,26 @@ class AptSources
     }
 
     /**
+     * @param  array<string, mixed>  $stored
+     */
+    public static function problemCount(array $stored, OperatingSystem $os): int
+    {
+        $checked = ! empty($stored['checked_at']) && (bool) ($stored['health_checked'] ?? false);
+
+        $restoreFailed = (int) (($stored['migration']['outcome'] ?? null) === 'restore_failed');
+
+        return $restoreFailed + (int) collect($stored['repositories'] ?? [])->sum(function (array $repository) use ($stored, $os, $checked): int {
+            $description = self::describe($repository, $stored['keys'] ?? [], $os, $stored['codename'] ?? null);
+            $enabled = (bool) ($repository['enabled'] ?? false);
+            $keyError = $repository['key_error'] ?? null;
+
+            return (int) ($enabled && $checked && ($repository['errors'] ?? []) !== [] && ! in_array($keyError, ['expired', 'missing'], true))
+                + (int) ($enabled && in_array($description['key']['status'], ['expired', 'missing', 'expiring'], true))
+                + (int) ($description['outdated'] !== []);
+        });
+    }
+
+    /**
      * @param  array<string, mixed>  $repository
      * @param  array<string, array{status: string, fingerprints: list<string>, expires_at: ?string}>  $keys
      * @return AptSourceDescription

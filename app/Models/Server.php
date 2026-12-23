@@ -18,6 +18,7 @@ use App\Facades\SSH;
 use App\ServerFeatures\ActionInterface;
 use App\Services\Webserver\Webserver;
 use App\SSH\OS\AptRepositories;
+use App\SSH\OS\AptSources;
 use App\SSH\OS\Cron;
 use App\SSH\OS\OS;
 use App\SSH\OS\Security;
@@ -1109,6 +1110,15 @@ class Server extends AbstractModel
                 'key' => 'kernel_update_available',
                 'count' => $this->kernel_updates,
                 'approved' => $this->kernelUpdatesApproved(),
+            ];
+        }
+
+        $repositoryProblems = AptSources::problemCount($this->feature_data['apt_repositories'] ?? [], $this->os);
+
+        if ($repositoryProblems > 0) {
+            $warnings[] = [
+                'key' => 'repository_problems',
+                'count' => $repositoryProblems,
             ];
         }
 

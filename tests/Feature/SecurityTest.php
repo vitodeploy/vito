@@ -2338,6 +2338,35 @@ test('repositories page exposes key status and outdated sources', function () {
             ->where('migration', null));
 });
 
+test('server warnings count repository problems from the repositories page', function () {
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    expect(collect($this->server->getWarnings())->pluck('key'))->not->toContain('repository_problems');
+
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput(keys: vitoPestFeatureSecurityTestKey('/usr/share/keyrings/mysql-archive-keyring.gpg', 10 * 24 + 1).vitoPestFeatureSecurityTestKey('/etc/apt/keyrings/vito-acme.gpg', -48)));
+
+    expect(collect($this->server->refresh()->getWarnings())->firstWhere('key', 'repository_problems'))->toBe(['key' => 'repository_problems', 'count' => 3]);
+
+    vitoPestFeatureSecurityTestSeedRepositories($this->server);
+
+    expect(collect($this->server->refresh()->getWarnings())->firstWhere('key', 'repository_problems'))->toBe(['key' => 'repository_problems', 'count' => 1]);
+
+    $this->server->jsonUpdate('feature_data', 'apt_repositories', [...$this->server->feature_data['apt_repositories'], 'health_checked' => false]);
+
+    expect(collect($this->server->refresh()->getWarnings())->pluck('key'))->not->toContain('repository_problems');
+});
+
+test('a failed restore counts as a repository problem and failed changes refresh the server warnings', function () {
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    vitoPestFeatureSecurityTestSeedRestoreNeeded($this->server);
+    Event::fake([SocketEvent::class]);
+
+    expect(collect($this->server->refresh()->getWarnings())->firstWhere('key', 'repository_problems'))->toBe(['key' => 'repository_problems', 'count' => 2]);
+
+    (new ManageAptRepositoriesJob($this->server, 'toggle'))->failed(new RuntimeException('failed'));
+
+    Event::assertDispatched(SocketEvent::class, fn (SocketEvent $event): bool => $event->data->type === 'server.updated');
+});
+
 test('updates page warns about expiring managed keys only', function () {
     $this->server->update(['os' => OperatingSystem::UBUNTU24]);
     vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput(keys: vitoPestFeatureSecurityTestKey('/usr/share/keyrings/mysql-archive-keyring.gpg', 10 * 24 + 1).vitoPestFeatureSecurityTestKey('/etc/apt/keyrings/vito-acme.gpg', -48)));
