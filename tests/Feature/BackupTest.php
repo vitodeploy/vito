@@ -1323,6 +1323,7 @@ test('retention neither re-dispatches nor counts files being deleted or whose de
 });
 
 test('a failed entry stays failed until storage deletes its file', function () {
+    Http::fake();
     Notification::fake();
     vitoPestFeatureBackupTestKeep(1);
     [$expired] = vitoPestFeatureBackupTestFiles(BackupFileStatus::FAILED);
@@ -1343,6 +1344,7 @@ test('a failed entry stays failed until storage deletes its file', function () {
 });
 
 test('retention tries a few failed entries at a time, in turns', function () {
+    Http::fake();
     Bus::fake([DeleteFileJob::class]);
     vitoPestFeatureBackupTestKeep(1);
     $files = vitoPestFeatureBackupTestFiles(...array_fill(0, 15, BackupFileStatus::FAILED));
@@ -1360,6 +1362,7 @@ test('retention tries a few failed entries at a time, in turns', function () {
 });
 
 test('a deletion of a failed run that is cut off never makes it restorable', function () {
+    Http::fake();
     Bus::fake();
     Notification::fake();
     vitoPestFeatureBackupTestKeep(1);
@@ -1379,6 +1382,7 @@ test('a deletion of a failed run that is cut off never makes it restorable', fun
 });
 
 test('a missing file counts as deleted for a failed run only', function (string $provider, BackupFileStatus $status, ?BackupFileStatus $expected) {
+    Http::fake();
     $this->storageProvider->update(['provider' => $provider, 'credentials' => ['host' => 'h', 'port' => 21, 'username' => 'u', 'password' => 'p', 'path' => '/b', 'ssl' => false, 'passive' => true]]);
     $this->backupFile->update(['status' => $status]);
     SSH::fake('vito-storage-file-not-found')->execWillFail(' -Q ');
@@ -1403,6 +1407,7 @@ test('a failed run leaves nothing in storage', function (string $failingCommand)
 })->with(['upload' => 'mkdir -p', 'archive' => 'tar ']);
 
 test('an uploaded backup stays usable when its temporary file cannot be deleted', function (BackupType $type) {
+    Http::fake();
     vitoPestFeatureBackupTestKeep(1);
     $old = $this->backupFile;
     if ($type === BackupType::DATABASE) {
@@ -1422,6 +1427,7 @@ test('an uploaded backup stays usable when its temporary file cannot be deleted'
 })->with([BackupType::DATABASE, BackupType::FILE]);
 
 test('a run that waited while its backup was being deleted is running again when it uploads', function () {
+    Http::fake();
     vitoPestFeatureBackupTestKeep(5);
     [$file] = vitoPestFeatureBackupTestFiles(BackupFileStatus::FAILED);
     $statuses = [];
@@ -1436,6 +1442,7 @@ test('a run that waited while its backup was being deleted is running again when
 });
 
 test('a worker that dies after storing a backup does not keep older backups', function () {
+    Http::fake();
     Bus::fake([DeleteFileJob::class]);
     Event::fake([SocketEvent::class]);
     SSH::fake();
@@ -1543,6 +1550,7 @@ test('deleting a backup keeps what storage cannot delete, and an unfinished run 
 ]);
 
 test('a failed deletion of a backup leaves a file alone that is being deleted by hand', function () {
+    Http::fake();
     vitoPestFeatureBackupTestKeep(5);
     $this->backupFile->update(['status' => BackupFileStatus::DELETING]);
     $this->travel(11)->minutes();
@@ -1574,6 +1582,7 @@ test('a lost deletion stops blocking the backup without the reconcile command', 
 });
 
 test('an ftp folder that cannot be opened never makes a file count as missing', function () {
+    Http::fake();
     $this->storageProvider->update(['provider' => 'ftp', 'credentials' => ['host' => 'h', 'port' => 21, 'username' => 'u', 'password' => 'p', 'path' => '/b', 'ssl' => false, 'passive' => true]]);
     $this->backupFile->update(['status' => BackupFileStatus::FAILED]);
     SSH::fake()->execWillFail(' -Q ');
@@ -1586,6 +1595,7 @@ test('an ftp folder that cannot be opened never makes a file count as missing', 
 });
 
 test('two restores of one file that were queued before an upgrade both run', function () {
+    Http::fake();
     SSH::fake();
     vitoPestFeatureBackupTestKeep(5);
     $this->backupFile->update(['status' => BackupFileStatus::RESTORING]);
@@ -1603,6 +1613,7 @@ test('two restores of one file that were queued before an upgrade both run', fun
 });
 
 test('a restore never shares its temporary file with the run that stored the backup', function () {
+    Http::fake();
     SSH::fake();
     vitoPestFeatureBackupTestKeep(5);
 
@@ -1614,6 +1625,7 @@ test('a restore never shares its temporary file with the run that stored the bac
 });
 
 test('a restore that breaks right after its claim does not keep the file', function () {
+    Http::fake();
     Bus::fake();
     vitoPestFeatureBackupTestKeep(5);
     $reads = 0;
@@ -1630,6 +1642,7 @@ test('a restore that breaks right after its claim does not keep the file', funct
 });
 
 test('an old restore job neither fails nor runs a newer restore', function () {
+    Http::fake();
     SSH::fake();
     vitoPestFeatureBackupTestKeep(5);
     Notification::fake();
@@ -1942,6 +1955,7 @@ test('a dropbox upload counts as stored only when dropbox returns the file', fun
 ]);
 
 test('deleting a failed entry by hand keeps it when storage refuses', function (string $route, bool $error) {
+    Http::fake();
     vitoPestFeatureBackupTestKeep(5);
     $this->actingAs($this->user);
     $this->backupFile->update(['status' => BackupFileStatus::FAILED]);
