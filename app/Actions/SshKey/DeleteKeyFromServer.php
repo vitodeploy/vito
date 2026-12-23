@@ -14,8 +14,8 @@ class DeleteKeyFromServer
      */
     public function delete(Server $server, SshKey $sshKey): void
     {
-        $pivot = $server->sshKeys()->where('ssh_keys.id', $sshKey->id)->first();
-        $user = $pivot?->pivot->user ?? $server->getSshUser();
+        $pivot = $server->sshKeys()->where('ssh_keys.id', $sshKey->id)->firstOrFail();
+        $user = $pivot->pivot->user ?? $server->getSshUser();
 
         $sshKey->servers()->updateExistingPivot($server->id, [
             'status' => SshKeyStatus::DELETING,

@@ -793,3 +793,11 @@ test('deploy key lookup rejects missing public keys before any request', functio
         ->toThrow(FailedToDeployGitKey::class);
     Http::assertNothingSent();
 });
+
+test('git hooks only accept a secret that is text', function (mixed $secret) {
+    Queue::fake();
+    GitHook::factory()->create(['site_id' => $this->site->id, 'source_control_id' => $this->site->source_control_id, 'secret' => '12345']);
+
+    $this->postJson('/api/git-hooks', ['secret' => $secret])->assertNotFound();
+    $this->postJson('/api/git-hooks', ['secret' => '12345'])->assertOk();
+})->with([12345, true, [['12345']], '']);
