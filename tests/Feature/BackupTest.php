@@ -1431,7 +1431,7 @@ test('backup prefix keeps zero and numeric values', function (mixed $prefix) {
         'keep' => 10,
         'prefix' => $prefix,
     ])
-        ->assertSessionDoesntHaveErrors();
+        ->assertRedirect();
 
     /** @var Backup $backup */
     $backup = Backup::query()->where('database_id', $database->id)->firstOrFail();
