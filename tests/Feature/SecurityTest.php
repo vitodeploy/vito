@@ -2634,7 +2634,7 @@ test('service installers and uninstallers leave apt sources alone while a failed
     $nodejs = $this->server->services()->where('type', 'nodejs')->first() ?? Service::factory()->create(['server_id' => $this->server->id, 'type' => 'nodejs', 'name' => 'nodejs', 'version' => '22']);
     SSH::fake();
 
-    expect(fn () => $nodejs->handler()->uninstall())->toThrow(SSHCommandError::class, AptSources::RESTORE_HELD);
+    expect(fn () => $nodejs->handler()->uninstall())->toThrow(ValidationException::class, AptSources::RESTORE_HELD);
     expect(SSH::getExecutedCommands())->toBe([]);
 });
 
@@ -3114,7 +3114,10 @@ test('the source scripts render safely', function () {
         ->and($checkList)->toContain('[ -z "$PKG_FAIL" ] || echo "VITO_APT_MSG|$PKG_FAIL"')
         ->and($checkList)->toContain('|| PKG_FAIL="Vito could not read the package list $f."')
         ->and($checkList)->toContain('|| PKG_FAIL="Vito could not list the installed packages (dpkg-query failed)."')
+        ->and($checkList)->toContain('substr($1, 2, 1) == "i" && ($2 in names) {print $2 " " $3}')
         ->and($migrate)->toContain("if [ \"\$PKG_NOW\" != 'php8.3-cli 8.3.1-1\nphp8.3-fpm 8.3.2-1' ]; then")
+        ->and($migrate)->toContain('[ -z "$PKG_NOLIST" ] || PKG_FAIL="The package lists for this source are missing. Run the check again."')
+        ->and(strpos($migrate, '[ -z "$PKG_NOLIST" ]'))->toBeLessThan(strpos($migrate, 'if [ "$PKG_NOW" != '))
         ->and(strpos($migrate, 'PKG_NOW=$(sort -u "$PKG_LIST")'))->toBeLessThan(strpos($migrate, 'B=$(sudo mktemp -d /var/backups/vito-apt-XXXXXX)'))
         ->and($migrate)->toContain('B=$(sudo mktemp -d /var/backups/vito-apt-XXXXXX)')
         ->and($migrate)->toContain('sudo rm -rf "$B"')

@@ -26,7 +26,7 @@ for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.l
       if ((req == "" || index(text, req)) && archok(archs)) { found = 1; return }
       if (has(suites, su)) { k = split(uris, w, /[ \t]+/); for (i = 1; i <= k; i++) if (w[i] != "" && norm(w[i]) == u) conflict = (trusted != "" ? "UNSUPPORTED" : (key == "" ? "NOKEY" : (key ~ /^\/[^ \t,]+$/ ? "KEY " key : "UNSUPPORTED"))) }
     }
-    function stanza() { if (types ~ /(^|[ \t])deb([ \t]|$)/ && !off(enabled)) consider(uris, suites, uris " " comps, archs, key, trusted); types = ""; enabled = ""; uris = ""; suites = ""; comps = ""; archs = ""; key = ""; trusted = ""; inkey = 0 }
+    function stanza() { if (types ~ /(^|[ \t])deb([ \t]|$)/ && !off(enabled)) consider(uris, suites, uris " " comps, archs, key, trusted); types = ""; enabled = ""; uris = ""; suites = ""; comps = ""; archs = ""; key = ""; trusted = ""; inkey = 0; field = "" }
     deb822 == 0 {
       if ($0 !~ /^[ \t]*deb[ \t]/) next
       line = $0; opts = ""; a = ""; k = ""; t = ""
@@ -38,8 +38,18 @@ for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.l
     }
     /^[ \t]*#/ { next }
     /^[ \t]*$/ { stanza(); next }
-    /^[ \t]/ { if (inkey) key = "inline"; next }
-    { inkey = 0 }
+    /^[ \t]/ {
+      if (inkey) key = "inline"
+      else if (field == "types:") types = types " " $0
+      else if (field == "uris:") uris = uris " " $0
+      else if (field == "suites:") suites = suites " " $0
+      else if (field == "components:") comps = comps " " $0
+      else if (field == "architectures:") archs = archs " " $0
+      else if (field == "enabled:") enabled = enabled $1
+      else if (field == "trusted:") trusted = trusted $1
+      next
+    }
+    { inkey = 0; field = tolower($1) }
     tolower($1) == "types:" { types = $0; sub(/^[^:]*:/, "", types) }
     tolower($1) == "enabled:" { enabled = $2 }
     tolower($1) == "uris:" { uris = $0; sub(/^[^:]*:/, "", uris) }

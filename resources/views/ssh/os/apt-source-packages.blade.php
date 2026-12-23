@@ -13,7 +13,7 @@ else
   done
   awk -v archs="$ARCHS" 'BEGIN { n = split(archs, list, " "); for (i = 1; i <= n; i++) ok[list[i]] = 1 } /^Package: / { p = $2 } /^Architecture: / { a = $2 } /^$/ { if (p != "" && (a in ok)) print p; p = ""; a = "" }' "$T/index" | sort -u > "$T/names" || PKG_FAIL="Vito could not read the package lists."
   dpkg-query -W -f='${db:Status-Abbrev} ${Package} ${Version}\n' > "$T/installed" 2>/dev/null || PKG_FAIL="Vito could not list the installed packages (dpkg-query failed)."
-  awk 'NR == FNR {names[$1] = 1; next} $1 == "ii" && ($2 in names) {print $2 " " $3}' "$T/names" "$T/installed" > "$T/candidates" || PKG_FAIL="Vito could not list the installed packages."
+  awk 'NR == FNR {names[$1] = 1; next} substr($1, 2, 1) == "i" && ($2 in names) {print $2 " " $3}' "$T/names" "$T/installed" > "$T/candidates" || PKG_FAIL="Vito could not list the installed packages."
   while [ -z "$PKG_FAIL" ] && read -r name installed; do
     if ! MADISON=$(apt-cache madison "$name" < /dev/null 2>/dev/null); then
       PKG_FAIL="Vito could not read package versions from apt (apt-cache madison failed)."

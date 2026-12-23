@@ -5,8 +5,8 @@ namespace App\SSH\OS;
 use App\Enums\OperatingSystem;
 use App\Exceptions\SSHCommandError;
 use App\Models\Server;
-use Illuminate\Validation\ValidationException;
 use Closure;
+use Illuminate\Validation\ValidationException;
 
 /**
  * @phpstan-type AptSource array{id: string, label: string, file: string, uri: string, suite: string, components: string, arch: bool, keyring: string, key_urls: list<string>, fingerprints: list<string>, match: list<string>}

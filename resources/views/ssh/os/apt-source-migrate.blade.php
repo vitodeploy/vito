@@ -16,6 +16,7 @@ PKG_LIST="$T/packages"
 @include('ssh.os.apt-source-packages')
 PKG_NOW=$(sort -u "$PKG_LIST")
 rm -rf "$T"
+[ -z "$PKG_NOLIST" ] || PKG_FAIL="The package lists for this source are missing. Run the check again."
 if [ -n "$PKG_FAIL" ]; then
   echo "VITO_APT_MSG|$PKG_FAIL"
   echo VITO_SSH_ERROR
