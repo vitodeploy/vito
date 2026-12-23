@@ -72,6 +72,8 @@ keeps the previous key on the server until you remove it. This command starts th
 php artisan servers:rotate-keys
 ```
 
+Instance admins see a notice in the panel while a server needs their attention.
+
 | State | Meaning |
 |---|---|
 | Waiting, Offline | Vito rotates the key as soon as it can reach the server. |

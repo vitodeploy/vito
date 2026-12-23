@@ -6,12 +6,38 @@ use App\Enums\ServerStatus;
 use App\Exceptions\SSHError;
 use App\Models\Server;
 use App\ServerProviders\Custom;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use RuntimeException;
 
 class RotateServerKey
 {
+    private const ATTENTION_CACHE_KEY = 'servers-needing-key-attention';
+
     public function __construct(private CheckServerAddress $checkAddress) {}
+
+    /**
+     * Counts the custom servers whose key rotation does not finish without an admin.
+     */
+    public function countNeedingAttention(): int
+    {
+        return Cache::remember(self::ATTENTION_CACHE_KEY, 60, fn (): int => Server::query()
+            ->where('provider', Custom::id())
+            ->where('status', '!=', ServerStatus::INSTALLING)
+            ->get()
+            ->filter(fn (Server $server): bool => $this->hasPreviousKey($server) || ($this->isPending($server) && ! $this->isWaiting($server)))
+            ->count());
+    }
+
+    public function isReachable(Server $server): bool
+    {
+        return in_array($server->status, [ServerStatus::READY, ServerStatus::UPDATING], true);
+    }
+
+    private function isWaiting(Server $server): bool
+    {
+        return $this->isReachable($server) && $this->heldReason($server) === null && $this->lastError($server) === null;
+    }
 
     /**
      * Whether the server still logs in with a key that was not created for it.
@@ -118,6 +144,7 @@ class RotateServerKey
         $server->withPackageUpdatesLock(fn () => $result === null
             ? $server->jsonForget('feature_data', 'key_rotation')
             : $server->jsonUpdate('feature_data', 'key_rotation', $result));
+        Cache::forget(self::ATTENTION_CACHE_KEY);
     }
 
     /**

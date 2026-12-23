@@ -40,7 +40,7 @@ class RotateServerKeysCommand extends Command
     private function rotateAll(RotateServerKey $rotate, Collection $servers): int
     {
         $servers
-            ->filter(fn (Server $server): bool => $this->isReachable($server)
+            ->filter(fn (Server $server): bool => $rotate->isReachable($server)
                 && $rotate->isPending($server)
                 && $rotate->heldReason($server) === null)
             ->each(fn (Server $server) => dispatch(new RotateServerKeyJob($server))->onQueue('ssh'));
@@ -67,7 +67,7 @@ class RotateServerKeysCommand extends Command
      */
     private function finish(RotateServerKey $rotate, Collection $servers): int
     {
-        $ready = $servers->filter(fn (Server $server): bool => $this->isReachable($server) && $rotate->hasPreviousKey($server));
+        $ready = $servers->filter(fn (Server $server): bool => $rotate->isReachable($server) && $rotate->hasPreviousKey($server));
         $pending = $servers->filter(fn (Server $server): bool => $rotate->isPending($server));
 
         if ($ready->isEmpty()) {
@@ -103,14 +103,9 @@ class RotateServerKeysCommand extends Command
             ! $rotate->isPending($server) => 'Done',
             $server->status === ServerStatus::INSTALLATION_FAILED => 'Skipped, the installation failed',
             $rotate->heldReason($server) !== null => 'Held: '.$rotate->heldReason($server),
-            ! $this->isReachable($server) => 'Offline',
+            ! $rotate->isReachable($server) => 'Offline',
             $error !== null => "Failed, tries again: {$error}",
             default => 'Waiting',
         };
-    }
-
-    private function isReachable(Server $server): bool
-    {
-        return in_array($server->status, [ServerStatus::READY, ServerStatus::UPDATING], true);
     }
 }

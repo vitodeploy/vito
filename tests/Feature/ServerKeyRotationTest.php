@@ -17,6 +17,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Queue;
+use Inertia\Testing\AssertableInertia;
 use phpseclib3\Crypt\RSA;
 
 uses(RefreshDatabase::class);
@@ -411,6 +412,46 @@ test('finishing asks for a confirmation', function (string $answer, int $jobs) {
     Queue::pushed(RotateServerKeyJob::class)->each->handle();
     expect($this->rotate->hasPreviousKey($this->server))->toBe($jobs === 0);
 })->with([['yes', 1], ['no', 0]]);
+
+test('an instance admin sees how many servers need attention', function (string $state, int $count) {
+    $this->user->update(['is_admin' => true]);
+    useSharedKey($this->server);
+    SSH::fake(machine());
+    match ($state) {
+        'held' => $this->rotate->remember($this->server, ['held' => 'reason']),
+        'failed' => $this->rotate->remember($this->server, ['error' => 'reason']),
+        'previous key' => $this->rotate->rotate($this->server),
+        'finished' => [$this->rotate->rotate($this->server), $this->rotate->finish($this->server)],
+        'offline' => $this->server->update(['status' => ServerStatus::DISCONNECTED]),
+        'installation failed' => $this->server->update(['status' => ServerStatus::INSTALLATION_FAILED]),
+        'installing' => $this->server->update(['status' => ServerStatus::INSTALLING]),
+        'waiting' => null,
+    };
+
+    $this->actingAs($this->user)->get(route('servers'))
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('servers_needing_key_attention', $count));
+})->with([
+    ['held', 1],
+    ['failed', 1],
+    ['previous key', 1],
+    ['offline', 1],
+    ['installation failed', 1],
+    ['finished', 0],
+    ['installing', 0],
+    ['waiting', 0],
+]);
+
+test('other users never get the number of servers that need attention', function (bool $ownsServer) {
+    useSharedKey($this->server);
+    $this->rotate->remember($this->server, ['held' => 'reason']);
+    $user = $ownsServer ? $this->user : outsider();
+    $user->update(['is_admin' => false]);
+
+    $response = $this->actingAs($user)->get(route('servers'))
+        ->assertInertia(fn (AssertableInertia $page) => $page->missing('servers_needing_key_attention'));
+
+    expect($response->getContent())->not->toContain('servers_needing_key_attention');
+})->with(['project owner' => true, 'outsider' => false]);
 
 test('deleting a server deletes all of its key files', function () {
     useSharedKey($this->server);
