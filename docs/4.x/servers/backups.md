@@ -128,7 +128,7 @@ If there was `index.php` inside `your-site.com`, it will be now in `/home/vito/o
 
 ## Backup File Names
 
-Every backup file has a unique name, so backups never overwrite each other, even when several backups of the same database or folder name share a storage provider:
+Every backup file name contains the ID of its backup, the time of the run and random characters. This keeps files apart, even when several backups of the same database or folder name share a storage provider:
 
 ```
 site-a-wordpress-12-20260619100000-k3x9qa.sql.gz
