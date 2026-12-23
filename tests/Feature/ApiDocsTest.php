@@ -40,7 +40,6 @@ test('api docs name every site type that requires a create site field', function
         ->reject(fn (string $type): bool => $type === NodeJS::id())
         ->filter(fn (string $type): bool => in_array('required', (new Site(['server_id' => $this->server->id, 'type' => $type]))->type()->createRules([
             'use_source_control' => true,
-            'package_manager' => 'bun',
         ])[$field] ?? [], true));
 
     expect(collect($documented[1])->intersect(array_keys(config('site.types')))->sort()->values()->all())
