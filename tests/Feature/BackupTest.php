@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Backup\ManageBackup;
 use App\Actions\Backup\ManageBackupFile;
 use App\Actions\Backup\RestoreBackup;
 use App\Actions\Backup\RunBackup;
@@ -19,7 +20,9 @@ use App\Models\Project;
 use App\Models\Server;
 use App\Models\StorageProvider;
 use App\Models\User;
+use App\SSH\Storage\S3 as S3Storage;
 use App\StorageProviders\Local;
+use App\StorageProviders\S3;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
@@ -1244,6 +1247,348 @@ test('delete backup file is claimed once when called with a stale model', functi
     app(ManageBackupFile::class)->delete($staleFile);
 
     expect($staleFile->status)->toBe(BackupFileStatus::CREATED);
+    Bus::assertDispatchedTimes(DeleteFileJob::class, 1);
+});
+
+test('create backup with prefix adds it to the backup file name', function () {
+    Bus::fake();
+
+    $this->actingAs($this->user);
+
+    $database = Database::factory()->create([
+        'server_id' => $this->server,
+        'name' => 'wordpress',
+    ]);
+
+    $storage = StorageProvider::factory()->dropbox()->create([
+        'user_id' => $this->user->id,
+    ]);
+
+    $this->post(route('backups.store', ['server' => $this->server]), [
+        'type' => 'database',
+        'database' => $database->id,
+        'storage' => $storage->id,
+        'interval' => '0 * * * *',
+        'keep' => '10',
+        'prefix' => 'Site_A',
+    ])
+        ->assertSessionDoesntHaveErrors();
+
+    /** @var Backup $backup */
+    $backup = Backup::query()->where('database_id', $database->id)->firstOrFail();
+    expect($backup->prefix)->toBe('site_a');
+
+    /** @var BackupFile $file */
+    $file = $backup->files()->firstOrFail();
+    expect($file->name)->toMatch('/^site_a-wordpress-'.$backup->id.'-\d{14}-[a-z0-9]{6}$/')
+        ->and($file->path())->toBe('/wordpress/'.$file->name.'.sql.gz');
+});
+
+test('create backup without prefix keeps the default file name', function () {
+    Bus::fake();
+
+    $this->actingAs($this->user);
+
+    $database = Database::factory()->create([
+        'server_id' => $this->server,
+        'name' => 'wordpress',
+    ]);
+
+    $storage = StorageProvider::factory()->dropbox()->create([
+        'user_id' => $this->user->id,
+    ]);
+
+    $this->post(route('backups.store', ['server' => $this->server]), [
+        'type' => 'database',
+        'database' => $database->id,
+        'storage' => $storage->id,
+        'interval' => '0 * * * *',
+        'keep' => '10',
+        'prefix' => '  ',
+    ])
+        ->assertSessionDoesntHaveErrors();
+
+    /** @var Backup $backup */
+    $backup = Backup::query()->where('database_id', $database->id)->firstOrFail();
+    expect($backup->prefix)->toBeNull()
+        ->and($backup->files()->firstOrFail()->name)->toMatch('/^wordpress-'.$backup->id.'-\d{14}-[a-z0-9]{6}$/');
+});
+
+test('backup prefix must be a safe file name segment', function (string $prefix) {
+    Bus::fake();
+
+    $this->actingAs($this->user);
+
+    $database = Database::factory()->create([
+        'server_id' => $this->server,
+    ]);
+
+    $storage = StorageProvider::factory()->dropbox()->create([
+        'user_id' => $this->user->id,
+    ]);
+
+    $this->post(route('backups.store', ['server' => $this->server]), [
+        'type' => 'database',
+        'database' => $database->id,
+        'storage' => $storage->id,
+        'interval' => '0 * * * *',
+        'keep' => '10',
+        'prefix' => $prefix,
+    ])
+        ->assertSessionHasErrors('prefix');
+
+    $this->assertDatabaseMissing('backups', ['database_id' => $database->id]);
+})->with([
+    'path traversal' => '../etc',
+    'slash' => 'site/a',
+    'space' => 'site a',
+    'dot' => 'site.a',
+    'non-ascii' => 'Straße',
+    'non-latin' => '日本',
+    'too long' => str_repeat('a', 51),
+]);
+
+test('update backup prefix only affects new backup files', function () {
+    Bus::fake();
+
+    $this->actingAs($this->user);
+
+    $database = Database::factory()->create([
+        'server_id' => $this->server,
+        'name' => 'wordpress',
+    ]);
+
+    $storage = StorageProvider::factory()->dropbox()->create([
+        'user_id' => $this->user->id,
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'database_id' => $database->id,
+        'storage_id' => $storage->id,
+    ]);
+
+    $existing = BackupFile::factory()->create([
+        'backup_id' => $backup->id,
+        'name' => 'wordpress-20260101000000',
+    ]);
+
+    $this->patch(route('backups.update', ['server' => $this->server, 'backup' => $backup]), [
+        'interval' => '0 * * * *',
+        'keep' => 10,
+        'prefix' => 'site-b',
+    ])
+        ->assertSessionDoesntHaveErrors();
+
+    expect($backup->refresh()->prefix)->toBe('site-b')
+        ->and($existing->refresh()->path())->toBe('/wordpress/wordpress-20260101000000.sql.gz');
+
+    $new = app(RunBackup::class)->run($backup);
+    expect($new->name)->toStartWith('site-b-wordpress-');
+
+    $this->patch(route('backups.update', ['server' => $this->server, 'backup' => $backup]), [
+        'interval' => '0 * * * *',
+        'keep' => 10,
+        'prefix' => '',
+    ])
+        ->assertSessionDoesntHaveErrors();
+
+    expect($backup->refresh()->prefix)->toBeNull();
+});
+
+test('update backup rejects an invalid prefix', function () {
+    $this->actingAs($this->user);
+
+    $this->patch(route('backups.update', ['server' => $this->server, 'backup' => $this->backup]), [
+        'interval' => '0 * * * *',
+        'keep' => 10,
+        'prefix' => '../x',
+    ])
+        ->assertSessionHasErrors('prefix');
+
+    expect($this->backup->refresh()->prefix)->toBeNull();
+});
+
+test('backup prefix keeps zero and numeric values', function (mixed $prefix) {
+    Bus::fake();
+
+    $this->actingAs($this->user);
+
+    $database = Database::factory()->create([
+        'server_id' => $this->server,
+        'name' => 'wordpress',
+    ]);
+
+    $storage = StorageProvider::factory()->dropbox()->create([
+        'user_id' => $this->user->id,
+    ]);
+
+    $this->postJson(route('backups.store', ['server' => $this->server]), [
+        'type' => 'database',
+        'database' => $database->id,
+        'storage' => $storage->id,
+        'interval' => '0 * * * *',
+        'keep' => 10,
+        'prefix' => $prefix,
+    ])
+        ->assertRedirect();
+
+    /** @var Backup $backup */
+    $backup = Backup::query()->where('database_id', $database->id)->firstOrFail();
+    expect($backup->prefix)->toBe((string) $prefix)
+        ->and($backup->files()->firstOrFail()->name)->toMatch('/^'.$prefix.'-wordpress-'.$backup->id.'-\d{14}-[a-z0-9]{6}$/');
+})->with([
+    'zero string' => '0',
+    'zero integer' => 0,
+    'integer' => 2026,
+]);
+
+test('backup file name stays within the filesystem name limit', function (?string $prefix, BackupType $type) {
+    Bus::fake();
+
+    $storage = StorageProvider::factory()->dropbox()->create([
+        'user_id' => $this->user->id,
+    ]);
+
+    $database = Database::factory()->create([
+        'server_id' => $this->server,
+        'name' => str_repeat('d', 64),
+    ]);
+
+    $backup = Backup::factory()->create([
+        'type' => $type,
+        'server_id' => $this->server->id,
+        'storage_id' => $storage->id,
+        'database_id' => $type === BackupType::DATABASE ? $database->id : null,
+        'path' => '/home/vito/'.str_repeat('a', 250),
+        'prefix' => $prefix,
+    ]);
+
+    $file = app(RunBackup::class)->run($backup);
+
+    expect(strlen(basename($file->tempPath())))->toBeLessThanOrEqual(255)
+        ->and($file->name)->toMatch('/-'.$backup->id.'-\d{14}-[a-z0-9]{6}$/')
+        ->and($file->name)->not->toContain('--');
+
+    if ($prefix !== null) {
+        expect($file->name)->toStartWith($prefix.'-');
+    }
+})->with([
+    'file backup with prefix' => [str_repeat('p', 50), BackupType::FILE],
+    'file backup without prefix' => [null, BackupType::FILE],
+    'database backup with prefix' => [str_repeat('p', 50), BackupType::DATABASE],
+]);
+
+test('update backup keeps a whole decimal prefix', function () {
+    app(ManageBackup::class)->update($this->backup, [
+        'interval' => '0 * * * *',
+        'keep' => 10,
+        'prefix' => 42.0,
+    ]);
+
+    expect($this->backup->refresh()->prefix)->toBe('42');
+});
+
+test('backups stay apart when long source names are shortened', function () {
+    Bus::fake();
+    $this->travelTo('2026-06-19 10:00:00');
+
+    $names = collect([str_repeat('p', 48), str_repeat('p', 48).'-a'])->map(
+        fn (string $prefix): string => app(RunBackup::class)->run(Backup::factory()->create([
+            'type' => BackupType::FILE,
+            'server_id' => $this->server->id,
+            'storage_id' => $this->backup->storage_id,
+            'path' => '/home/vito/'.str_repeat('a-', 92).'a',
+            'prefix' => $prefix,
+        ]))->name
+    )->map(fn (string $name): string => substr($name, 0, -7));
+
+    expect($names[0])->not->toBe($names[1]);
+});
+
+test('backups stay apart after S3 cleans their paths', function () {
+    Bus::fake();
+    $this->travelTo('2026-06-19 10:00:00');
+
+    $storage = StorageProvider::factory()->create([
+        'user_id' => $this->user->id,
+        'provider' => S3::id(),
+        'credentials' => ['path' => 'backups'],
+    ]);
+
+    $keys = collect(['/srv/a/my site', '/srv/b/my_site'])->map(function (string $path) use ($storage): string {
+        $file = app(RunBackup::class)->run(Backup::factory()->create([
+            'type' => BackupType::FILE,
+            'server_id' => $this->server->id,
+            'storage_id' => $storage->id,
+            'path' => $path,
+        ]));
+        $key = (new S3Storage($this->server, $storage))->prepareS3Path($file->path());
+
+        expect($key)->toBe("backups/my_site/{$file->name}.tar.gz");
+
+        return $key;
+    });
+
+    expect($keys[0])->not->toBe($keys[1]);
+});
+
+test('old and new file names restore, download and delete at their stored path', function (string $name) {
+    SSH::fake('archive');
+
+    $storage = StorageProvider::factory()->create([
+        'user_id' => $this->user->id,
+        'provider' => Local::id(),
+        'credentials' => ['path' => '/home/vito/backups'],
+    ]);
+    $backup = Backup::factory()->create([
+        'type' => BackupType::FILE,
+        'server_id' => $this->server->id,
+        'storage_id' => $storage->id,
+        'path' => '/home/vito/wordpress',
+        'prefix' => 'changed-later',
+    ]);
+    $file = BackupFile::factory()->create([
+        'backup_id' => $backup->id,
+        'name' => $name,
+        'status' => BackupFileStatus::CREATED,
+    ]);
+    $path = "/home/vito/backups/wordpress/{$name}.tar.gz";
+    $parameters = ['server' => $this->server, 'backup' => $backup, 'backupFile' => $file];
+
+    $this->actingAs($this->user)->get(route('backup-files.download', $parameters))
+        ->assertDownload("{$name}.tar.gz")
+        ->assertStreamedContent('archive');
+    SSH::assertExecutedContains("sftp:stream {$path}");
+
+    SSH::fake();
+    $this->post(route('backup-files.restore', $parameters), [
+        'path' => '/home/vito/restored',
+        'owner' => 'vito:vito',
+        'permissions' => '755',
+    ])->assertSessionDoesntHaveErrors();
+    expect($file->refresh()->status)->toBe(BackupFileStatus::RESTORED);
+    SSH::assertExecutedContains($path);
+
+    SSH::fake();
+    $this->delete(route('backup-files.destroy', $parameters))->assertSessionDoesntHaveErrors();
+    $this->assertDatabaseMissing('backup_files', ['id' => $file->id]);
+    SSH::assertExecutedContains($path);
+})->with([
+    'old name' => 'wordpress-20260101000000',
+    'new name' => 'site-a-wordpress-12-20260101000000-k3x9qa',
+]);
+
+test('retention deletes an old named file and keeps the new one', function () {
+    Bus::fake();
+
+    $this->backup->update(['keep_backups' => 1]);
+    $this->backupFile->update(['name' => 'wordpress-20260101000000']);
+
+    $new = app(RunBackup::class)->run($this->backup);
+
+    expect($this->backupFile->refresh()->status)->toBe(BackupFileStatus::DELETING)
+        ->and($new->refresh()->status)->toBe(BackupFileStatus::CREATING);
     Bus::assertDispatchedTimes(DeleteFileJob::class, 1);
 });
 
