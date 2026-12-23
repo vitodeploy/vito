@@ -435,11 +435,11 @@ test('modern deployment carries the assets of the previous releases into the new
     $script = collect(SSH::getExecutedCommands())->first(fn (string $command): bool => str_contains($command, 'NEW_ASSETS='));
     expect($script)->not->toBeNull()
         ->toContain('NEW_ASSETS='.escapeshellarg($base.'/releases/20260103000000/public/build'))
-        ->toContain('find . -type f -print0) > '.escapeshellarg($base.'/releases/20260103000000/.vito-assets'))
+        ->toContain("find . '(' -type f -o -type l ')' ! -path ./manifest.json ! -path ./.vite/manifest.json -print0) > ".escapeshellarg($base.'/releases/20260103000000/.vito-assets'))
         ->toContain('if [ -d '.escapeshellarg($base.'/releases/initial/public/build').' ]; then')
         ->toContain('if [ -d '.escapeshellarg($base.'/releases/20260101000000/public/build').' ]; then')
         ->toContain('--files-from='.escapeshellarg($base.'/releases/20260101000000/.vito-assets'))
-        ->toContain('rsync -a --ignore-existing '.escapeshellarg($base.'/releases/initial/public/build/').' "$NEW_ASSETS"/')
+        ->toContain('rsync -a --ignore-existing --exclude=/manifest.json --exclude=/.vite/manifest.json '.escapeshellarg($base.'/releases/initial/public/build/').' "$NEW_ASSETS"/')
         ->not->toContain('releases/20260102000000')
         ->not->toContain('if [ -d '.escapeshellarg($base.'/releases/20260103000000/public/build').' ]; then')
         ->not->toContain('--delete');
@@ -479,4 +479,31 @@ test('modern deployment carries the assets after the pre flight script and befor
 
     expect($positions->all())->each->toBeInt()
         ->and($positions->all())->toBe($positions->sort()->values()->all());
+});
+
+test('modern deployment carries the newest release first and the initial release last', function () {
+    SSH::fake();
+    Http::fake(['https://api.github.com/repos/*' => Http::response(['sha' => str_repeat('a', 40), 'commit' => ['message' => 'm']])]);
+
+    $this->site->update([
+        'type' => Laravel::id(),
+        'type_data' => [
+            'modern_deployment' => true,
+            'modern_deployment_history' => 10,
+            'modern_deployment_shared_resources' => ['.env'],
+        ],
+    ]);
+    $this->site->ensureDeploymentScriptsExist();
+
+    foreach (['20260101000000', '20260102000000'] as $release) {
+        Deployment::factory()->create(['site_id' => $this->site->id, 'deployment_script_id' => $this->site->preFlightScript->id, 'release' => $release, 'status' => DeploymentStatus::FINISHED]);
+    }
+    $new = Deployment::factory()->create(['site_id' => $this->site->id, 'deployment_script_id' => $this->site->preFlightScript->id, 'release' => '20260103000000', 'status' => DeploymentStatus::DEPLOYING]);
+
+    (new DeployJob($new))->handle();
+
+    $script = collect(SSH::getExecutedCommands())->first(fn (string $command): bool => str_contains($command, 'NEW_ASSETS='));
+    preg_match_all('/Assets of release (\w+) carried over/', $script, $matches);
+
+    expect($matches[1])->toBe(['20260102000000', '20260101000000', 'initial']);
 });
