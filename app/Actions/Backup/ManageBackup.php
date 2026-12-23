@@ -167,9 +167,9 @@ class ManageBackup
      * Prefixes are lowercased so two backups can't map to the same file on
      * case-insensitive storage such as Dropbox.
      */
-    private function normalizePrefix(mixed $prefix): ?string
+    private function normalizePrefix(string|int|float|null $prefix): ?string
     {
-        $prefix = is_string($prefix) || is_int($prefix) ? strtolower(trim((string) $prefix)) : '';
+        $prefix = strtolower(trim((string) $prefix));
 
         return $prefix === '' ? null : $prefix;
     }

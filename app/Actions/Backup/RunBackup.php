@@ -44,14 +44,15 @@ class RunBackup
     }
 
     /**
-     * Builds "[prefix-]source-YmdHis", shortening the source part so the
-     * file name plus its extension stays within the 255-byte limit of
-     * common filesystems.
+     * Builds "[prefix-]source-backupId-YmdHis-random", shortening the source
+     * part so the file name plus its extension stays within the 255-byte limit
+     * of common filesystems. The backup ID keeps backups apart and the random
+     * part keeps runs of one backup in the same second apart.
      */
     private function fileName(Backup $backup, string $backupName): string
     {
         $prefix = $backup->prefix !== null && $backup->prefix !== '' ? $backup->prefix.'-' : '';
-        $suffix = '-'.now()->format('YmdHis');
+        $suffix = '-'.$backup->id.'-'.now()->format('YmdHis').'-'.strtolower(Str::random(6));
         $available = self::MAX_FILE_NAME_BYTES
             - strlen(BackupFile::extensionFor($backup->type))
             - strlen($prefix)
