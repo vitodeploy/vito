@@ -4,6 +4,7 @@ namespace App\Actions\Backup;
 
 use App\DTOs\SocketEventDTO;
 use App\Enums\BackupFileStatus;
+use App\Enums\BackupStatus;
 use App\Enums\BackupType;
 use App\Enums\DatabaseStatus;
 use App\Events\SocketEvent;
@@ -13,6 +14,7 @@ use App\Jobs\Backup\RestoreFileJob;
 use App\Models\BackupFile;
 use App\Models\Database;
 use Closure;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -28,11 +30,9 @@ class RestoreBackup
     public function restore(BackupFile $backupFile, array $input): void
     {
         $this->validate($backupFile, $input, $backupFile->backup->type);
-        $previous = $backupFile->only(['status', 'message', 'restored_to']);
-        $this->claim($backupFile);
+        $previous = $this->claim($backupFile);
 
         $backup = $backupFile->backup;
-        $backupFile->status = BackupFileStatus::RESTORING;
         $backupFile->message = null;
 
         try {
@@ -44,7 +44,10 @@ class RestoreBackup
                 $this->restoreFile($backupFile, $input);
             }
         } catch (Throwable $e) {
-            BackupFile::query()->whereKey($backupFile->id)->update($previous);
+            BackupFile::query()
+                ->whereKey($backupFile->id)
+                ->where('status', BackupFileStatus::RESTORING)
+                ->update($previous);
             $this->broadcastFileUpdate($backupFile->refresh());
 
             throw $e;
@@ -54,22 +57,29 @@ class RestoreBackup
     }
 
     /**
-     * Claims the file in one query, so retention can't delete it during the
-     * restore and a failed run can't become a usable backup.
+     * Claims the file in one query, so neither retention nor a deletion of the
+     * backup can delete it during the restore, and a failed run can't become a
+     * usable backup. The claim leaves the message and target as they were, so
+     * reading them afterwards gives what belongs to the previous status.
+     *
+     * @return array{status: ?BackupFileStatus, message: ?string, restored_to: ?string}
      *
      * @throws ValidationException
      */
-    private function claim(BackupFile $backupFile): void
+    private function claim(BackupFile $backupFile): array
     {
+        $status = $backupFile->fresh()?->status;
+
         $claimed = BackupFile::query()
             ->whereKey($backupFile->id)
-            ->where('status', $backupFile->status)
+            ->where('status', $status)
             ->whereIn('status', [
                 BackupFileStatus::CREATED,
                 BackupFileStatus::RESTORED,
                 BackupFileStatus::RESTORE_FAILED,
                 BackupFileStatus::DELETE_FAILED,
             ])
+            ->whereDoesntHave('backup', fn (Builder $query) => $query->where('status', BackupStatus::DELETING))
             ->update(['status' => BackupFileStatus::RESTORING]);
 
         if ($claimed === 0) {
@@ -79,6 +89,10 @@ class RestoreBackup
                 $field => __('This backup file is not available for restore.'),
             ]);
         }
+
+        $backupFile->refresh();
+
+        return ['status' => $status, 'message' => $backupFile->message, 'restored_to' => $backupFile->restored_to];
     }
 
     private function restoreDatabase(BackupFile $backupFile, array $input): void

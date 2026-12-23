@@ -66,16 +66,12 @@ class BackupFile extends AbstractModel
     /**
      * A backup or restore job waits up to an hour for its turn (see
      * UniqueQueue::retryUntil()), then runs up to its timeout. A file that
-     * hasn't changed since then has no active job.
+     * hasn't changed since then has no active job. A job keeps the timeout it
+     * was queued with, so a setting below the default doesn't shorten this.
      */
     public static function staleBefore(): Carbon
     {
-        return now()->subSeconds(3600 + max(300, (int) config('core.backup_run_timeout')));
-    }
-
-    public function isBeingRestored(): bool
-    {
-        return $this->status === BackupFileStatus::RESTORING && $this->updated_at >= static::staleBefore();
+        return now()->subSeconds(3600 + max(3600, (int) config('core.backup_run_timeout')));
     }
 
     public function isLocal(): bool

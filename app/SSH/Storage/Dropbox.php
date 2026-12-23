@@ -36,7 +36,7 @@ class Dropbox extends AbstractStorage
             'upload-to-dropbox'
         );
 
-        $data = json_decode(Str::match('/\{.*\}/s', $upload), true);
+        $data = $this->decode($upload);
 
         if (! isset($data['id']) || (int) ($data['size'] ?? 0) === 0) {
             Log::error('Failed to upload to Dropbox', ['output' => $upload]);
@@ -68,12 +68,29 @@ class Dropbox extends AbstractStorage
      */
     public function delete(string $src): void
     {
-        $this->server->ssh()->exec(
+        $output = $this->server->ssh()->exec(
             view('ssh.storage.dropbox.delete-file', [
                 'src' => $src,
                 'token' => $this->accessToken(),
             ]),
             'delete-from-dropbox'
         );
+
+        $data = $this->decode($output);
+
+        if (! isset($data['metadata']) && ! str_starts_with($data['error_summary'] ?? '', 'path_lookup/not_found')) {
+            Log::error('Failed to delete from Dropbox', ['output' => $output]);
+            throw new SSHCommandError('Failed to delete from Dropbox');
+        }
+    }
+
+    /**
+     * Finds the reply of Dropbox, also when the shell of the server prints more.
+     *
+     * @return array<string, mixed>
+     */
+    private function decode(string $output): array
+    {
+        return json_decode(Str::match('/\{.*\}/s', $output), true) ?? [];
     }
 }

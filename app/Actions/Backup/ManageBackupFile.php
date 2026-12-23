@@ -17,11 +17,14 @@ class ManageBackupFile
 {
     /**
      * Only a stored backup expires older backups. A failed entry never counts
-     * as a backup and expires once it is no longer among the latest runs.
+     * as a backup and expires once it is no longer among the latest runs. A
+     * file whose restore failed may be missing in storage, so it doesn't count
+     * either, but only newer backups expire it.
      */
     public function deleteExpired(BackupFile $latest): void
     {
         $backup = $latest->backup()->firstOrFail();
+        $keep = max(1, $backup->keep_backups);
 
         $runs = $backup->files()
             ->whereNotIn('status', [
@@ -33,12 +36,17 @@ class ManageBackupFile
             ->orderByDesc('id')
             ->get();
 
-        $expired = $runs->skip($backup->keep_backups)->reject(fn (BackupFile $file): bool => $file->isAvailable());
+        $expired = $runs->skip($keep)->reject(fn (BackupFile $file): bool => $file->isAvailable());
 
         if ($latest->isAvailable()) {
-            $expired = $expired->concat(
-                $runs->filter(fn (BackupFile $file): bool => $file->isAvailable())->skip($backup->keep_backups)
-            );
+            $oldestKept = $runs
+                ->whereIn('status', [BackupFileStatus::CREATED, BackupFileStatus::RESTORED])
+                ->skip($keep - 1)
+                ->first();
+
+            $expired = $expired->concat($runs->filter(
+                fn (BackupFile $file): bool => $oldestKept && $file->isAvailable() && $file->id < $oldestKept->id
+            ));
         }
 
         $expired->each(fn (BackupFile $file) => $this->delete($file));
@@ -49,15 +57,28 @@ class ManageBackupFile
      */
     public function deleteNow(BackupFile $file): void
     {
-        $failedRun = $file->status === BackupFileStatus::FAILED;
+        $status = $this->claim($file);
 
-        if (! $this->claim($file)) {
+        if ($status === null) {
             throw ValidationException::withMessages([
                 'backup' => __('This backup file is in use, so it cannot be deleted now.'),
             ]);
         }
 
-        $file->deleteFile($failedRun);
+        $file->deleteFile($status === BackupFileStatus::FAILED);
+    }
+
+    /**
+     * Also takes unfinished runs and deletions that were cut off, because the
+     * whole backup goes. A file being restored stays.
+     */
+    public function deleteWithBackup(BackupFile $file): void
+    {
+        $status = $this->claim($file, []);
+
+        if ($status !== null) {
+            $file->deleteFile($status === BackupFileStatus::FAILED);
+        }
     }
 
     public function delete(BackupFile $file): void
@@ -74,9 +95,9 @@ class ManageBackupFile
             return;
         }
 
-        $failedRun = $file->status === BackupFileStatus::FAILED;
+        $status = $this->claim($file);
 
-        if (! $this->claim($file)) {
+        if ($status === null) {
             return;
         }
 
@@ -86,18 +107,25 @@ class ManageBackupFile
             data: new BackupFileResource($file),
         ));
 
-        dispatch(new DeleteFileJob($file, $failedRun))->onQueue('ssh');
+        dispatch(new DeleteFileJob($file, $status === BackupFileStatus::FAILED))->onQueue('ssh');
     }
 
     /**
-     * Claims the file in one query, so it is deleted once and never while it
-     * is being created or restored.
+     * Claims the file in one query, so it is never deleted while it is in use,
+     * and returns the status it had, or null when it could not be claimed.
+     *
+     * @param  array<int, BackupFileStatus>  $refused
      */
-    private function claim(BackupFile $file): bool
-    {
+    private function claim(
+        BackupFile $file,
+        array $refused = [BackupFileStatus::CREATING, BackupFileStatus::DELETING],
+    ): ?BackupFileStatus {
+        $status = $file->fresh()?->status;
+
         $claimed = BackupFile::query()
             ->whereKey($file->id)
-            ->whereNotIn('status', [BackupFileStatus::CREATING, BackupFileStatus::DELETING])
+            ->where('status', $status)
+            ->whereNotIn('status', $refused)
             ->whereNot(fn (Builder $query) => $query
                 ->where('status', BackupFileStatus::RESTORING)
                 ->where('updated_at', '>=', BackupFile::staleBefore()))
@@ -107,11 +135,11 @@ class ManageBackupFile
             ]);
 
         if ($claimed === 0) {
-            return false;
+            return null;
         }
 
         $file->refresh();
 
-        return true;
+        return $status;
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Actions\Backup;
 
+use App\Enums\BackupFileStatus;
 use App\Enums\BackupStatus;
 use App\Enums\BackupType;
 use App\Enums\DatabaseStatus;
@@ -13,6 +14,7 @@ use App\Models\StorageProvider;
 use App\Models\User;
 use App\ValidationRules\CronRule;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -59,7 +61,10 @@ class ManageBackup
      */
     public function update(Backup $backup, array $input): void
     {
-        Validator::make($input, ['prefix' => self::prefixRules()])->validate();
+        Validator::make($input, [
+            ...self::scheduleRules($input),
+            'prefix' => self::prefixRules(),
+        ])->validate();
 
         if (array_key_exists('prefix', $input)) {
             $backup->prefix = $this->normalizePrefix($input['prefix']);
@@ -70,18 +75,27 @@ class ManageBackup
     }
 
     /**
+     * Checks for running restores and marks the backup in one query, so that no
+     * restore can start in between.
+     *
      * @throws ValidationException
      */
     public function delete(Backup $backup): void
     {
-        if ($backup->files()->get()->contains(fn (BackupFile $file): bool => $file->isBeingRestored())) {
+        $claimed = Backup::query()
+            ->whereKey($backup->id)
+            ->whereDoesntHave('files', fn (Builder $query) => $query
+                ->where('status', BackupFileStatus::RESTORING)
+                ->where('updated_at', '>=', BackupFile::staleBefore()))
+            ->update(['status' => BackupStatus::DELETING]);
+
+        if ($claimed === 0) {
             throw ValidationException::withMessages([
                 'backup' => __('A file of this backup is being restored, so the backup cannot be deleted yet.'),
             ]);
         }
 
-        $backup->status = BackupStatus::DELETING;
-        $backup->save();
+        $backup->refresh();
 
         app(BroadcastBackupUpdate::class)->broadcast($backup);
 
@@ -124,15 +138,7 @@ class ManageBackup
                 Rule::exists('storage_providers', 'id')
                     ->where(fn ($query) => $query->where('project_id', $server->project_id)->orWhereNull('project_id')),
             ],
-            'keep' => [
-                'required',
-                'numeric',
-                'min:1',
-            ],
-            'interval' => [
-                'required',
-                Rule::in(array_keys(config('core.cronjob_intervals'))),
-            ],
+            ...self::scheduleRules($input),
             'prefix' => self::prefixRules(),
         ];
 
@@ -151,14 +157,35 @@ class ManageBackup
             ];
         }
 
-        if (isset($input['interval']) && $input['interval'] == 'custom') {
+        Validator::make($input, $rules)->validate();
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array<string, array<int, mixed>>
+     */
+    private static function scheduleRules(array $input): array
+    {
+        $rules = [
+            'keep' => [
+                'required',
+                'integer',
+                'min:1',
+            ],
+            'interval' => [
+                'required',
+                Rule::in(array_keys(config('core.cronjob_intervals'))),
+            ],
+        ];
+
+        if (($input['interval'] ?? null) === 'custom') {
             $rules['custom_interval'] = [
                 'required',
                 new CronRule,
             ];
         }
 
-        Validator::make($input, $rules)->validate();
+        return $rules;
     }
 
     /**

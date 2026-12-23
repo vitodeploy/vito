@@ -7,6 +7,7 @@ use App\Actions\Backup\ManageBackupFile;
 use App\Actions\Backup\RunBackup;
 use App\DTOs\SocketEventDTO;
 use App\Enums\BackupFileStatus;
+use App\Enums\BackupStatus;
 use App\Enums\BackupType;
 use App\Events\SocketEvent;
 use App\Facades\Notifier;
@@ -46,6 +47,12 @@ class RunJob implements ShouldQueue
     public function handle(): void
     {
         $this->run("backup-{$this->backup->id}", function () {
+            if ($this->backup->status === BackupStatus::DELETING) {
+                $this->release(30);
+
+                return;
+            }
+
             if (! $this->isStored()) {
                 $this->store();
             }

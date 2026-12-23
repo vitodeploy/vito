@@ -44,6 +44,10 @@ class RestoreFileJob implements ShouldQueue
         $server = $this->backupFile->backup->server;
 
         $this->run("backup-file-{$this->backupFile->id}", function () use ($server) {
+            if ($this->backupFile->status !== BackupFileStatus::RESTORING) {
+                return;
+            }
+
             $tempBackupPath = $this->backupFile->tempPath();
 
             $this->backupFile->backup->storage->provider()->ssh($server)->download(
@@ -66,6 +70,13 @@ class RestoreFileJob implements ShouldQueue
     public function failed(Exception $e): void
     {
         $server = $this->backupFile->backup->server;
+
+        if ($this->backupFile->fresh()?->status !== BackupFileStatus::RESTORING) {
+            ServerLog::log($server, 'restore-file-failed', $e->getMessage());
+
+            return;
+        }
+
         $this->backupFile->status = BackupFileStatus::RESTORE_FAILED;
         $this->backupFile->message = Str::limit($e->getMessage(), 1000);
         $this->backupFile->save();

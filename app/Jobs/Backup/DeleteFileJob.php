@@ -33,6 +33,10 @@ class DeleteFileJob implements ShouldQueue
     public function handle(): void
     {
         $this->run("backup-file-{$this->file->id}", function () {
+            if ($this->file->status !== BackupFileStatus::DELETING) {
+                return;
+            }
+
             $backup = $this->file->backup;
             $projectId = $backup->server->project_id;
             $fileId = $this->file->id;
@@ -64,7 +68,7 @@ class DeleteFileJob implements ShouldQueue
     {
         ServerLog::log($this->file->backup->server, 'delete-backup-file-failed', $e->getMessage());
 
-        if ($this->file->exists) {
+        if ($this->file->fresh()?->status === BackupFileStatus::DELETING) {
             $this->file->status = BackupFileStatus::DELETE_FAILED;
             $this->file->message = Str::limit($e->getMessage(), 1000);
             $this->file->save();

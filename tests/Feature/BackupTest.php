@@ -1361,20 +1361,203 @@ test('a restore that cannot be queued gives the file back', function () {
         ->and(Event::dispatched(SocketEvent::class)->last()[0]->data->data['status'])->toBe('restore_failed');
 });
 
-test('a restore is refused when the file changed since it was loaded', function () {
-    Bus::fake();
-    $this->backupFile->update(['status' => BackupFileStatus::RESTORING]);
+test('a restore that cannot be queued gives back what the database held, not what was loaded', function () {
+    Http::fake();
     $stale = $this->backupFile->fresh();
-    $this->backupFile->update(['status' => BackupFileStatus::RESTORED]);
+    $this->backupFile->forceFill(['status' => BackupFileStatus::RESTORED, 'message' => 'A note', 'restored_to' => '/newer'])->save();
+    $this->mock(Dispatcher::class)->shouldReceive('dispatch')->andThrow(new RuntimeException('The queue is down'));
 
     expect(fn () => app(RestoreBackup::class)->restore($stale, [
         'path' => '/home/vito/restored',
         'owner' => 'vito:vito',
         'permissions' => '755',
-    ]))->toThrow(ValidationException::class)
-        ->and($this->backupFile->refresh()->status)->toBe(BackupFileStatus::RESTORED);
+    ]))->toThrow(RuntimeException::class)
+        ->and($this->backupFile->fresh()->only(['status', 'message', 'restored_to']))
+        ->toBe(['status' => BackupFileStatus::RESTORED, 'message' => 'A note', 'restored_to' => '/newer']);
+});
+
+test('a restore is refused once the deletion of its backup started', function () {
+    Bus::fake();
+    $this->backupFile->load('backup');
+    app(ManageBackup::class)->delete($this->backup->fresh());
+
+    expect(fn () => app(RestoreBackup::class)->restore($this->backupFile, [
+        'path' => '/home/vito/restored',
+        'owner' => 'vito:vito',
+        'permissions' => '755',
+    ]))->toThrow(ValidationException::class, 'This backup file is not available for restore.')
+        ->and($this->backupFile->refresh()->status)->toBe(BackupFileStatus::CREATED);
     Bus::assertNotDispatched(RestoreFileJob::class);
 });
+
+test('deleting a backup keeps a file whose restore started meanwhile', function () {
+    vitoPestFeatureBackupTestKeep(5);
+    [$second, $third] = vitoPestFeatureBackupTestFiles(BackupFileStatus::CREATED, BackupFileStatus::CREATED);
+    $this->backup->update(['status' => BackupStatus::DELETING]);
+    SSH::fake();
+    BackupFile::deleted(fn () => BackupFile::query()->whereKey($second->id)->update(['status' => BackupFileStatus::RESTORING]));
+
+    (new DeleteJob($this->backup))->handle();
+
+    expect($this->backup->files()->pluck('id')->all())->toBe([$second->id])
+        ->and($second->refresh()->status)->toBe(BackupFileStatus::RESTORING)
+        ->and($this->backup->refresh()->status)->toBeNull();
+    SSH::assertExecutedContains('rm -rf '.escapeshellarg($third->path()));
+    SSH::assertNotExecutedContains('rm -rf '.escapeshellarg($second->path()));
+    $this->assertDatabaseHas('server_logs', ['type' => 'delete-backup-incomplete']);
+});
+
+test('deleting a backup also takes unfinished runs and deletions that were cut off', function () {
+    vitoPestFeatureBackupTestKeep(5);
+    SSH::fake();
+    vitoPestFeatureBackupTestFiles(BackupFileStatus::CREATING, BackupFileStatus::DELETING, BackupFileStatus::DELETE_FAILED);
+
+    app(ManageBackup::class)->delete($this->backup);
+
+    $this->assertModelMissing($this->backup);
+    $this->assertDatabaseMissing('backup_files', ['backup_id' => $this->backup->id]);
+});
+
+test('deleting a backup treats a run that failed meanwhile as failed', function () {
+    vitoPestFeatureBackupTestKeep(5);
+    [$running] = vitoPestFeatureBackupTestFiles(BackupFileStatus::CREATING);
+    SSH::fake()->execWillFail($running->path());
+    BackupFile::deleted(fn () => BackupFile::query()->whereKey($running->id)->update(['status' => BackupFileStatus::FAILED]));
+
+    (new DeleteJob($this->backup))->handle();
+
+    $this->assertModelMissing($running);
+    $this->assertModelMissing($this->backup);
+});
+
+test('a backup being deleted starts no new run', function () {
+    Bus::fake();
+    SSH::fake();
+    $this->actingAs($this->user);
+    [$queued] = vitoPestFeatureBackupTestFiles(BackupFileStatus::CREATING);
+    $this->backup->update(['status' => BackupStatus::DELETING]);
+
+    $this->post(route('backups.run', [$this->server, $this->backup]))->assertSessionHasErrors('backup');
+    (new RunJob($queued, $this->backup))->handle();
+
+    expect($this->backup->files()->count())->toBe(2)
+        ->and($queued->refresh()->status)->toBe(BackupFileStatus::CREATING)
+        ->and(SSH::getExecutedCommands())->toBe([]);
+});
+
+test('a late deletion job leaves a file alone that is no longer being deleted', function () {
+    SSH::fake();
+    $this->backupFile->update(['status' => BackupFileStatus::RESTORING]);
+    $job = new DeleteFileJob($this->backupFile);
+
+    $job->handle();
+    $job->failed(new Exception('Too late'));
+
+    expect($this->backupFile->refresh()->status)->toBe(BackupFileStatus::RESTORING)
+        ->and(SSH::getExecutedCommands())->toBe([]);
+});
+
+test('a late restore job leaves a file alone that is no longer being restored', function (BackupFileStatus $status) {
+    SSH::fake();
+    Notification::fake();
+    $this->backupFile->update(['status' => $status]);
+    $job = new RestoreFileJob($this->backupFile, '/home/vito/restored', 'vito:vito', '755');
+
+    $job->handle();
+    $job->failed(new Exception('Too late'));
+
+    expect($this->backupFile->refresh()->status)->toBe($status)
+        ->and(SSH::getExecutedCommands())->toBe([]);
+    Notification::assertNothingSent();
+})->with([BackupFileStatus::DELETING, BackupFileStatus::RESTORED]);
+
+test('reconciling skips a file that changed since it was loaded', function () {
+    Notification::fake();
+    $this->backupFile->update(['status' => BackupFileStatus::DELETING]);
+    [$second] = vitoPestFeatureBackupTestFiles(BackupFileStatus::DELETING);
+    $this->travel(3)->hours();
+    Event::listen(SocketEvent::class, fn () => BackupFile::query()
+        ->whereKey($second->id)
+        ->update(['status' => BackupFileStatus::RESTORING]));
+
+    $this->artisan('backups:reconcile');
+
+    expect($this->backupFile->refresh()->status)->toBe(BackupFileStatus::DELETE_FAILED)
+        ->and($second->refresh()->status)->toBe(BackupFileStatus::RESTORING);
+});
+
+test('a backup whose restore failed does not take the place of a usable one', function () {
+    SSH::fake();
+    vitoPestFeatureBackupTestKeep(2);
+    [$restoreFailed] = vitoPestFeatureBackupTestFiles(BackupFileStatus::RESTORE_FAILED);
+
+    $third = app(RunBackup::class)->run($this->backup);
+
+    expect($this->backup->files()->pluck('id')->all())->toBe([$this->backupFile->id, $restoreFailed->id, $third->id]);
+
+    $fourth = app(RunBackup::class)->run($this->backup);
+
+    expect($this->backup->files()->pluck('id')->all())->toBe([$third->id, $fourth->id]);
+});
+
+test('a number to keep of zero from an older version keeps the new backup', function () {
+    SSH::fake();
+    vitoPestFeatureBackupTestKeep(0);
+
+    $new = app(RunBackup::class)->run($this->backup);
+
+    expect($this->backup->files()->pluck('id')->all())->toBe([$new->id]);
+});
+
+test('update backup rejects an invalid schedule', function (array $input, string $field) {
+    $this->actingAs($this->user);
+
+    $this->patch(route('backups.update', [$this->server, $this->backup]), [
+        'interval' => '0 0 * * *',
+        'keep' => 3,
+        ...$input,
+    ])->assertSessionHasErrors($field);
+
+    expect($this->backup->refresh())->interval->toBe('0 * * * *')->keep_backups->toBe(10);
+})->with([
+    'none to keep' => [['keep' => 0], 'keep'],
+    'negative' => [['keep' => -1], 'keep'],
+    'not a number' => [['keep' => 'all'], 'keep'],
+    'a fraction' => [['keep' => 1.5], 'keep'],
+    'empty' => [['keep' => ''], 'keep'],
+    'unknown interval' => [['interval' => 'often'], 'interval'],
+    'empty interval' => [['interval' => ''], 'interval'],
+    'no custom interval' => [['interval' => 'custom'], 'custom_interval'],
+    'invalid custom interval' => [['interval' => 'custom', 'custom_interval' => 'often'], 'custom_interval'],
+]);
+
+test('update backup accepts a custom interval', function () {
+    $this->actingAs($this->user);
+
+    $this->patch(route('backups.update', [$this->server, $this->backup]), [
+        'interval' => 'custom',
+        'custom_interval' => '*/5 * * * *',
+        'keep' => '1',
+    ])->assertSessionDoesntHaveErrors();
+
+    expect($this->backup->refresh())->interval->toBe('*/5 * * * *')->keep_backups->toBe(1);
+});
+
+test('a dropbox deletion succeeds only when dropbox confirms it', function (string $reply, bool $deleted) {
+    Http::fake(['*oauth2/token' => Http::response(['access_token' => 'fresh-access'])]);
+    $this->backup->update(['storage_id' => StorageProvider::factory()->dropbox()->create(['user_id' => $this->user->id])->id]);
+    SSH::fake($reply);
+
+    app(ManageBackupFile::class)->deleteNow($this->backupFile->fresh());
+
+    expect($this->backupFile->fresh()?->status)->toBe($deleted ? null : BackupFileStatus::DELETE_FAILED);
+})->with([
+    'deleted' => ['{"metadata": {".tag": "file", "name": "x.tar.gz"}}', true],
+    'already gone' => ['{"error_summary": "path_lookup/not_found/..", "error": {".tag": "path_lookup"}}', true],
+    'refused' => ['{"error_summary": "path_write/no_write_permission/.", "error": {".tag": "path_write"}}', false],
+    'empty reply' => ['', false],
+    'html page' => ['<html><body>502 Bad Gateway</body></html>', false],
+]);
 
 test('a stored backup is neither failed nor uploaded again when its job ends badly', function (BackupFileStatus $status) {
     SSH::fake();
@@ -1447,16 +1630,17 @@ test('a restore whose job is gone no longer blocks deletion', function (string $
     $this->assertModelMissing($this->backupFile);
 })->with(['backup-files.destroy', 'backups.destroy']);
 
-test('a restore still waiting for its turn is not reconciled with a short time limit', function () {
+test('lowering the time limit does not end the protection of a restore early', function () {
     config()->set('core.backup_run_timeout', 300);
     $this->backupFile->update(['status' => BackupFileStatus::RESTORING]);
 
-    $this->travel(50)->minutes();
+    $this->travel(115)->minutes();
     $this->artisan('backups:reconcile');
 
+    expect(fn () => app(ManageBackupFile::class)->deleteNow($this->backupFile))->toThrow(ValidationException::class);
     expect($this->backupFile->refresh()->status)->toBe(BackupFileStatus::RESTORING);
 
-    $this->travel(20)->minutes();
+    $this->travel(10)->minutes();
     $this->artisan('backups:reconcile');
 
     expect($this->backupFile->refresh()->status)->toBe(BackupFileStatus::RESTORE_FAILED);

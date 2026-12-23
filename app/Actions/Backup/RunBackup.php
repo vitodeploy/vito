@@ -4,6 +4,7 @@ namespace App\Actions\Backup;
 
 use App\DTOs\SocketEventDTO;
 use App\Enums\BackupFileStatus;
+use App\Enums\BackupStatus;
 use App\Enums\BackupType;
 use App\Events\SocketEvent;
 use App\Http\Resources\BackupFileResource;
@@ -11,13 +12,23 @@ use App\Jobs\Backup\RunJob;
 use App\Models\Backup;
 use App\Models\BackupFile;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class RunBackup
 {
     private const int MAX_FILE_NAME_BYTES = 255;
 
+    /**
+     * @throws ValidationException
+     */
     public function run(Backup $backup): BackupFile
     {
+        if ($backup->fresh()?->status === BackupStatus::DELETING) {
+            throw ValidationException::withMessages([
+                'backup' => __('This backup is being deleted and cannot run.'),
+            ]);
+        }
+
         $backupName = $backup->type === BackupType::FILE
             ? basename($backup->path)
             : $backup->database?->name;

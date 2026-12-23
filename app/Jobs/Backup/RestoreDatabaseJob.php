@@ -42,6 +42,10 @@ class RestoreDatabaseJob implements ShouldQueue
     public function handle(): void
     {
         $this->run("database-{$this->database->id}", function () {
+            if ($this->backupFile->status !== BackupFileStatus::RESTORING) {
+                return;
+            }
+
             /** @var Service $service */
             $service = $this->database->server->database();
             /** @var \App\Services\Database\Database $databaseHandler */
@@ -58,6 +62,13 @@ class RestoreDatabaseJob implements ShouldQueue
     public function failed(Exception $e): void
     {
         $server = $this->database->server;
+
+        if ($this->backupFile->fresh()?->status !== BackupFileStatus::RESTORING) {
+            ServerLog::log($server, 'restore-database-failed', $e->getMessage());
+
+            return;
+        }
+
         $this->backupFile->status = BackupFileStatus::RESTORE_FAILED;
         $this->backupFile->message = Str::limit($e->getMessage(), 1000);
         $this->backupFile->save();

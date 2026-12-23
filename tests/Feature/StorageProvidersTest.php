@@ -1006,7 +1006,7 @@ test('update requires the s3 secret again when the endpoint changes', function (
 ]);
 
 test('ssh storage commands pass special-character credentials and paths unchanged', function (string $provider, array $credentials, Closure $expected) {
-    SSH::fake('{"id": "id:a4ayc", "size": 1024}');
+    SSH::fake('{"id": "id:a4ayc", "size": 1024, "metadata": {}}');
     Http::fake(['*oauth2/token' => Http::response(['access_token' => 'token', 'expires_in' => 14400])]);
 
     $probe = <<<'TXT'

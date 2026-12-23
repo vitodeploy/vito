@@ -52,7 +52,7 @@ export default function Files() {
             <p className="text-muted-foreground text-sm">Here you can manage the backup files</p>
           </div>
           <div className="flex items-center gap-2">
-            <Button onClick={runBackup}>
+            <Button onClick={runBackup} disabled={page.props.backup.status === 'deleting'}>
               {runBackupForm.processing ? <LoaderCircleIcon className="animate-spin" /> : <CloudUploadIcon />}
               <span className="hidden lg:block">Run backup</span>
             </Button>

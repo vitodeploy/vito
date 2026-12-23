@@ -3,6 +3,7 @@
 namespace App\Jobs\Backup;
 
 use App\Actions\Backup\BroadcastBackupUpdate;
+use App\Actions\Backup\ManageBackupFile;
 use App\DTOs\SocketEventDTO;
 use App\Enums\BackupFileStatus;
 use App\Events\SocketEvent;
@@ -28,13 +29,17 @@ class DeleteJob implements ShouldQueue
             $backupId = $this->backup->id;
 
             foreach ($this->backup->files as $file) {
-                $failedRun = $file->status === BackupFileStatus::FAILED;
-                $file->status = BackupFileStatus::DELETING;
-                $file->save();
-                $file->deleteFile($failedRun);
+                app(ManageBackupFile::class)->deleteWithBackup($file);
             }
 
-            if ($this->backup->files()->exists()) {
+            $remaining = $this->backup->files()->count();
+
+            if ($remaining > 0) {
+                ServerLog::log(
+                    $this->backup->server,
+                    'delete-backup-incomplete',
+                    "Backup #{$backupId} stays because {$remaining} of its files are in use or could not be deleted."
+                );
                 $this->backup->status = null;
                 $this->backup->save();
 
