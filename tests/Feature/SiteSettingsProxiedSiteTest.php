@@ -167,6 +167,7 @@ test('caddy tells proxied sites the visitor address and scheme, also behind a lo
         'request_header X-Real-IP {remote_host}',
         'request_header @load_balancer X-Real-IP {re.visitor.1}',
         'trusted_proxies private_ranges',
+        'header_up X-Forwarded-Host {host}',
     );
 });
 
