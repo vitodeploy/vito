@@ -188,7 +188,7 @@ jobs:
     env:
       VERSION: ${{ needs.release.outputs.version }}
     steps:
-      - name: Close this release's milestone and create the next one
+      - name: Close this release's milestone and create the next two
         id: milestones
         env:
           GH_TOKEN: ${{ github.token }}
@@ -198,7 +198,9 @@ jobs:
             exit 1
           fi
           NEXT="${BASH_REMATCH[1]}.$((BASH_REMATCH[2] + 1)).0"
+          AFTER="${BASH_REMATCH[1]}.$((BASH_REMATCH[2] + 2)).0"
           echo "next=$NEXT" >> "$GITHUB_OUTPUT"
+          echo "after=$AFTER" >> "$GITHUB_OUTPUT"
 
           MILESTONES=$(gh api --paginate "repos/$GITHUB_REPOSITORY/milestones?state=all&per_page=100" --jq '.[] | [.number, .open_issues, .title] | @tsv')
           IFS=$'\t' read -r NUMBER OPEN _ <<< "$(awk -F'\t' -v t="$VERSION" '$3 == t' <<< "$MILESTONES")"
@@ -208,33 +210,38 @@ jobs:
               echo "::warning::$OPEN open items are still in milestone $VERSION. Move them to $NEXT or clear their milestone."
             fi
           fi
-          if ! awk -F'\t' -v t="$NEXT" '$3 == t { found = 1 } END { exit !found }' <<< "$MILESTONES"; then
-            gh api "repos/$GITHUB_REPOSITORY/milestones" -f title="$NEXT" --jq .html_url
-          fi
+          for TITLE in "$NEXT" "$AFTER"; do
+            if ! awk -F'\t' -v t="$TITLE" '$3 == t { found = 1 } END { exit !found }' <<< "$MILESTONES"; then
+              gh api "repos/$GITHUB_REPOSITORY/milestones" -f title="$TITLE" --jq .html_url
+            fi
+          done
 
-      - name: Point the roadmap's next release view at it
+      - name: Point the roadmap's two version views at them
         env:
           GH_TOKEN: ${{ secrets.ROADMAP_TOKEN }}
           OWNER: vitodeploy
           PROJECT: "8"
           NEXT: ${{ steps.milestones.outputs.next }}
+          AFTER: ${{ steps.milestones.outputs.after }}
         run: |
           if [[ -z "$GH_TOKEN" ]]; then
-            echo "::warning::ROADMAP_TOKEN is not set, so the roadmap's next release view was not moved to $NEXT."
+            echo "::warning::ROADMAP_TOKEN is not set, so the roadmap's version views were not moved to $NEXT and $AFTER."
             exit 0
           fi
-          VIEW=$(gh api graphql -f owner="$OWNER" -F project="$PROJECT" -f query='
+          VIEWS=$(gh api graphql -f owner="$OWNER" -F project="$PROJECT" -f query='
             query($owner: String!, $project: Int!) {
               organization(login: $owner) { projectV2(number: $project) { views(first: 100) { nodes { id name } } } }
-            }' --jq '[.data.organization.projectV2.views.nodes[] | select(.name | startswith("Next release"))] | first | .id // empty')
-          if [[ -z "$VIEW" ]]; then
-            echo "::error::The roadmap has no view whose name starts with \"Next release\"."
+            }' --jq '.data.organization.projectV2.views.nodes[] | select(.name | test("^v?[0-9]+\\.[0-9]+\\.[0-9]+$")) | [.name, .id] | @tsv' | sort -V | cut -f2)
+          if [[ $(grep -c . <<< "$VIEWS") != 2 ]]; then
+            echo "::error::The roadmap needs exactly two views that are named after a version."
             exit 1
           fi
-          gh api graphql -f view="$VIEW" -f name="Next release: $NEXT" -f filter="milestone:$NEXT" -f query='
-            mutation($view: ID!, $name: String!, $filter: String!) {
-              updateProjectV2View(input: {viewId: $view, name: $name, filter: $filter}) { clientMutationId }
-            }' --silent
+          paste <(printf '%s\n' "$NEXT" "$AFTER") <(echo "$VIEWS") | while read -r VERSION VIEW; do
+            gh api graphql -f view="$VIEW" -f name="$VERSION" -f filter="milestone:$VERSION" -f query='
+              mutation($view: ID!, $name: String!, $filter: String!) {
+                updateProjectV2View(input: {viewId: $view, name: $name, filter: $filter}) { clientMutationId }
+              }' --silent
+          done
 
   docker:
     needs: release
