@@ -2,10 +2,10 @@ name: roadmap-sync
 
 on:
   issues:
-    types: [opened, reopened, labeled, unlabeled]
+    types: [opened, reopened]
   # Runs with a secret, also for pull requests from forks. Never check out or run their code here.
   pull_request_target:
-    types: [opened, reopened, labeled, unlabeled]
+    types: [opened, reopened]
 
 permissions: {}
 
@@ -19,22 +19,10 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.ROADMAP_TOKEN }}
     steps:
-      - name: Add to the roadmap and copy the priority label
+      - name: Add to the roadmap
         if: env.GH_TOKEN != ''
         env:
           OWNER: vitodeploy
           PROJECT: "8"
-          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
           URL: ${{ github.event.issue.html_url || github.event.pull_request.html_url }}
-        run: |
-          priority=$(gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER" --jq '[.labels[].name | select(test("^P[0-3]$"))] | sort | first // empty')
-          project_id=$(gh project view "$PROJECT" --owner "$OWNER" --format json --jq .id)
-          item_id=$(gh project item-add "$PROJECT" --owner "$OWNER" --url "$URL" --format json --jq .id)
-          field=$(gh project field-list "$PROJECT" --owner "$OWNER" --format json --jq '.fields[] | select(.name == "Priority")')
-          field_id=$(jq -r .id <<< "$field")
-          if [[ -z "$priority" ]]; then
-            gh project item-edit --project-id "$project_id" --id "$item_id" --field-id "$field_id" --clear
-          else
-            option_id=$(jq -r --arg p "$priority" '.options[] | select(.name == $p) | .id' <<< "$field")
-            gh project item-edit --project-id "$project_id" --id "$item_id" --field-id "$field_id" --single-select-option-id "$option_id"
-          fi
+        run: gh project item-add "$PROJECT" --owner "$OWNER" --url "$URL"
