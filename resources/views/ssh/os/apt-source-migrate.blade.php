@@ -6,6 +6,10 @@ if [ "$(sudo sha256sum {!! $file !!} | cut -d' ' -f1)" != {!! $hash !!} ] || sud
 @endif
   echo VITO_STALE
 @include('ssh.os.apt-repositories')
+elif sudo test -L {!! $targetFile !!}; then
+  echo "VITO_APT_MSG|$(printf '%s' {!! $targetFile !!}) is a symbolic link. Vito does not change linked apt files; replace it with a regular file and try again."
+  echo VITO_SSH_ERROR
+  exit 1
 else
 B=$(sudo mktemp -d /var/backups/vito-apt-XXXXXX)
 sudo cp -a {!! $file !!} "$B/source"

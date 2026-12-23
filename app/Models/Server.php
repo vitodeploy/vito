@@ -775,16 +775,16 @@ class Server extends AbstractModel
      */
     public function checkForUpdates(): void
     {
-        $token = $this->withPackageUpdatesLock(function (): int {
+        [$token, $revision] = $this->withPackageUpdatesLock(function (): array {
             $stored = $this->feature_data['package_updates'] ?? [];
             $token = (int) ($stored['check_started'] ?? 0) + 1;
             $this->jsonUpdate('feature_data', 'package_updates', [...$stored, 'check_started' => $token]);
 
-            return $token;
+            return [$token, (int) ($this->feature_data['apt_repositories']['revision'] ?? 0)];
         });
         $result = $this->os()->availableUpdates();
 
-        $this->withPackageUpdatesLock(fn () => $this->storeAvailableUpdates($result, $token));
+        $this->withPackageUpdatesLock(fn () => $this->storeAvailableUpdates($result, $token, $revision));
 
         if (! $result['available']) {
             throw new AptSourcesUnreadable('apt could not read the repository configuration. Fix it on the Repositories page.');
@@ -842,7 +842,7 @@ class Server extends AbstractModel
     /**
      * @param  array{updates: int, kernel: int, classified: bool, available: bool, packages: list<array{name: string, current: string, candidate: string, security: bool, kind: 'regular'|'held_back'|'kernel'}>, repositories: AptRepositoriesResult}  $result
      */
-    private function storeAvailableUpdates(array $result, int $token): void
+    private function storeAvailableUpdates(array $result, int $token, int $revision): void
     {
         if ((int) ($this->feature_data['package_updates']['checked'] ?? 0) >= $token) {
             return;
@@ -850,7 +850,7 @@ class Server extends AbstractModel
 
         if (! $result['available']) {
             $this->jsonUpdate('feature_data', 'package_updates', [...$this->feature_data['package_updates'] ?? [], 'checked' => $token], false);
-            $this->storeAptRepositories($result['repositories']);
+            $this->storeAptRepositories($result['repositories'], $revision);
             $this->save();
 
             return;
@@ -900,7 +900,7 @@ class Server extends AbstractModel
             'check_started' => max((int) ($stored['check_started'] ?? 0), $token),
             'checked' => $token,
         ], false);
-        $this->storeAptRepositories($result['repositories']);
+        $this->storeAptRepositories($result['repositories'], $revision);
         $this->save();
 
         if ($new === []) {
@@ -921,9 +921,14 @@ class Server extends AbstractModel
     /**
      * @param  AptRepositoriesResult  $result
      */
-    private function storeAptRepositories(array $result): void
+    private function storeAptRepositories(array $result, int $revision): void
     {
-        $stored = AptRepositories::apply($this->feature_data['apt_repositories'] ?? [], $result);
+        $stored = $this->feature_data['apt_repositories'] ?? [];
+        if ((int) ($stored['revision'] ?? 0) !== $revision) {
+            return;
+        }
+
+        $stored = AptRepositories::apply($stored, $result);
 
         if (($stored['status'] ?? null) !== SecurityControlStatus::UPDATING->value) {
             $stored['status'] = SecurityControlStatus::READY->value;

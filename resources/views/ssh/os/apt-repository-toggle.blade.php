@@ -6,7 +6,7 @@ else
 @elseif ($format === 'list')
   sudo sed -i '{!! $line !!}s/^/# /' {!! $file !!}
 @elseif ($enabledLine !== null)
-  sudo sed -i '{!! $enabledLine !!}s/.*/Enabled: {!! $enabled ? 'yes' : 'no' !!}/' {!! $file !!}
+  VITO_TOGGLED=$(sudo awk -v l={!! $enabledLine !!} 'NR == l { print "Enabled: {!! $enabled ? 'yes' : 'no' !!}"; cont = 1; next } cont && /^[ \t]+[^ \t]/ { next } { cont = 0; print }' {!! $file !!}) && printf '%s\n' "$VITO_TOGGLED" | sudo tee {!! $file !!} > /dev/null
 @else
   sudo sed -i '{!! $endLine !!}a Enabled: no' {!! $file !!}
 @endif

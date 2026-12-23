@@ -8,10 +8,10 @@ T=$(mktemp -d)
 trap 'sudo rm -rf "$T"' EXIT
 PKG_LIST="$T/packages"
 sudo mkdir -p "$T"/etc/sources.list.d "$T"/lists/partial "$T"/cache/archives/partial
-sudo cp -a /etc/apt/sources.list.d/. "$T/etc/sources.list.d/"
+sudo cp -rL /etc/apt/sources.list.d/. "$T/etc/sources.list.d/" 2>/dev/null || true
 [ ! -f /etc/apt/sources.list ] || sudo cp /etc/apt/sources.list "$T/etc/"
 @include('ssh.os.apt-entry-delete', ['file' => $copy])
-@include('ssh.os.apt-key-install', ['keyring' => '"$T/target.gpg"'])
+@include('ssh.os.apt-key-install', ['keyring' => '"$T/target.gpg"', 'installGpg' => false])
 @if ($arch)
 ARCH_OPT=" arch=$(dpkg --print-architecture)"
 @else

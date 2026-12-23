@@ -245,10 +245,10 @@ class AptSources
     public static function identify(array $repository): ?string
     {
         foreach ($repository['uris'] ?? [] as $uri) {
-            $location = rtrim((string) preg_replace('/\A[a-z0-9+.-]+:\/\//i', '', (string) $uri), '/');
+            $location = strtolower(rtrim((string) preg_replace('/\A[a-z0-9+.-]+:\/\//i', '', (string) $uri), '/'));
             foreach (self::SOURCES as $id => $entry) {
                 foreach ($entry['match'] as $prefix) {
-                    if (str_starts_with(strtolower($location), $prefix)) {
+                    if ($location === $prefix || str_starts_with($location, $prefix.'/')) {
                         return $id;
                     }
                 }

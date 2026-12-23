@@ -55,11 +55,12 @@ class ManageAptRepositoriesJob implements ShouldQueue
                 $this->store(function (array $stored) use ($result): array {
                     $values = $this->values($stored, $result);
 
-                    return [...$values, 'keep_error' => ($values['error'] ?? null) !== null];
+                    return [...$values, 'keep_error' => ($values['error'] ?? null) !== null, 'revision' => (int) ($stored['revision'] ?? 0) + 1];
                 });
             } catch (RuntimeException $e) {
                 if ($this->operation === 'migrate' && $result['restore_failed']) {
-                    $this->server->refresh()->jsonUpdate('feature_data', 'apt_repositories', AptRepositories::holdRestore($this->values($this->server->feature_data['apt_repositories'] ?? [], $result)));
+                    $stored = $this->server->refresh()->feature_data['apt_repositories'] ?? [];
+                    $this->server->jsonUpdate('feature_data', 'apt_repositories', AptRepositories::holdRestore([...$this->values($stored, $result), 'revision' => (int) ($stored['revision'] ?? 0) + 1]));
                 }
                 throw $e;
             }

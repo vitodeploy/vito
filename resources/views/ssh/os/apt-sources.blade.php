@@ -3,6 +3,7 @@ for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.l
   echo "VITO_APT_FILE|$f|$(sudo sha256sum "$f" | cut -d' ' -f1)"
   sudo head -c 65536 "$f" | sed -E 's#://[^/[:space:]]*@#://#g; s/^/|/'
   echo
+  [ "$(sudo stat -L -c %s "$f")" -le 65536 ] || echo "VITO_APT_TRUNCATED|$f"
 done
 echo "VITO_OS_CODENAME|$( { . /etc/os-release && printf '%s' "${VERSION_CODENAME:-}"; } 2>/dev/null || true)"
 KEY_HOME=$(mktemp -d)

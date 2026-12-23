@@ -103,6 +103,35 @@ test('the present check needs the selected version for versioned sources', funct
     'unversioned' => ['postgresql', null, "''"],
 ]);
 
+test('lookalike hosts and paths are not identified as a managed source', function (string $uri, ?string $id) {
+    expect(AptSources::identify(['uris' => [$uri]]))->toBe($id);
+})->with([
+    'official' => ['https://deb.nodesource.com/node_22.x', 'nodejs'],
+    'host case' => ['https://Deb.NodeSource.com/node_22.x', 'nodejs'],
+    'lookalike host' => ['https://deb.nodesource.com.evil.test/node_22.x', null],
+    'lookalike path' => ['https://packages.sury.org/php-evil/', null],
+]);
+
+test('the present check honours architecture restrictions and reuses a conflicting signed-by', function () {
+    $script = view('ssh.os.ensure-apt-source', AptSources::escape(AptSources::render('mysql', OperatingSystem::UBUNTU24, '8.4')))->render();
+
+    expect($script)
+        ->toContain('-v native="$NATIVE_ARCH"')
+        ->toContain('tolower($1) == "architectures:"')
+        ->toContain('printf \'deb [signed-by=%s%s] %s %s %s\n\' "${REUSE_KEY#KEY }"')
+        ->toContain('elif [ "$REUSE_KEY" = NOKEY ]; then')
+        ->toContain('elif [ "$REUSE_KEY" = UNSUPPORTED ]; then')
+        ->toContain('if (x == ms[i] || index(x, ms[i] "/") == 1) return 1');
+    expect(view('ssh.os.apt-sources')->render())->toContain('[ "$(sudo stat -L -c %s "$f")" -le 65536 ] || echo "VITO_APT_TRUNCATED|$f"');
+});
+
+test('the source check installs nothing and copies sources instead of linking them', function () {
+    $script = view('ssh.os.apt-key-install', [...AptSources::escape(AptSources::render('postgresql', OperatingSystem::UBUNTU24)), 'installGpg' => false])->render();
+
+    expect($script)->not->toContain('apt-get install')
+        ->and($script)->toContain('VITO_APT_MSG|gpg is not installed');
+});
+
 test('the ppa script stops when add-apt-repository fails', function () {
     $script = view('ssh.os.apt-repository-add-ppa', ['ppa' => "'ppa:someone/typo'"])->render();
 

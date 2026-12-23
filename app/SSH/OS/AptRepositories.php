@@ -13,7 +13,7 @@ use Illuminate\Support\Carbon;
  *
  * @phpstan-type AptRepository array{file: string, format: 'list'|'sources', line: int, end_line: int, field_line: int, enabled_line: ?int, types: list<string>, uris: list<string>, suites: list<string>, components: list<string>, architectures: list<string>, signed_by: ?string, enabled: bool, owner: array{kind: 'system'|'service'|'custom'|'other', label: ?string, distro: bool}, errors: list<string>, key_error: 'expired'|'missing'|'invalid'|null}
  * @phpstan-type AptKeyring array{status: 'ok'|'missing'|'unreadable', fingerprints: list<string>, expires_at: ?string}
- * @phpstan-type AptRepositoriesResult array{files: array<string, string>, repositories: list<AptRepository>, general_errors: list<string>, keys: array<string, AptKeyring>, codename: ?string, stale: bool, incomplete: bool, unreadable: bool, package_counts: ?AptPackageCounts}
+ * @phpstan-type AptRepositoriesResult array{files: array<string, string>, repositories: list<AptRepository>, general_errors: list<string>, keys: array<string, AptKeyring>, codename: ?string, stale: bool, incomplete: bool, unreadable: bool, package_counts: ?AptPackageCounts, truncated: list<string>}
  * @phpstan-type AptPackageCounts array{lists: list<string>, counts: list<array{count: int, keys: list<string>}>}
  * @phpstan-type AptMigrationPackage array{name: string, installed: string, available: ?string, status: 'same'|'newer'|'older'|'missing'}
  * @phpstan-type AptMigrationResult array{stale: bool, packages: list<AptMigrationPackage>, simulation: array{ok: bool, errors: list<string>}, target_errors: list<string>, nolist: bool, result: 'ready'|'blocked', warnings: list<string>}
@@ -190,7 +190,7 @@ class AptRepositories
     /**
      * @param  AptRepository  $repository
      * @param  AptSource  $target
-     * @return array{files: array<string, string>, repositories: list<AptRepository>, general_errors: list<string>, keys: array<string, AptKeyring>, codename: ?string, stale: bool, incomplete: bool, unreadable: bool, package_counts: ?AptPackageCounts, rolled_back: bool, restore_failed: bool, message: ?string}
+     * @return array{files: array<string, string>, repositories: list<AptRepository>, general_errors: list<string>, keys: array<string, AptKeyring>, codename: ?string, stale: bool, incomplete: bool, unreadable: bool, package_counts: ?AptPackageCounts, truncated: list<string>, rolled_back: bool, restore_failed: bool, message: ?string}
      *
      * @throws SSHError
      */
@@ -315,6 +315,7 @@ class AptRepositories
         $codename = null;
         $counts = null;
         $countsDone = false;
+        $truncated = [];
 
         foreach (explode("\n", $output) as $raw) {
             $line = rtrim($raw, "\r");
@@ -380,6 +381,15 @@ class AptRepositories
                 continue;
             }
 
+            if (str_starts_with($line, 'VITO_APT_TRUNCATED|')) {
+                $file = substr($line, strlen('VITO_APT_TRUNCATED|'));
+                if (preg_match(self::FILE_PATH, $file) === 1) {
+                    $truncated[] = $file;
+                }
+
+                continue;
+            }
+
             if (str_starts_with($line, 'VITO_OS_CODENAME|')) {
                 $value = substr($line, strlen('VITO_OS_CODENAME|'));
                 $codename = preg_match(AptSources::CODENAME, $value) === 1 ? $value : null;
@@ -425,6 +435,7 @@ class AptRepositories
             'incomplete' => str_contains($updateOutput, 'Could not get lock') || str_contains($updateOutput, 'Unable to lock directory'),
             'unreadable' => str_contains($updateOutput, self::UNREADABLE[0]) || str_contains($updateOutput, self::UNREADABLE[1]) || str_contains($updateOutput, self::UNREADABLE[2]),
             'package_counts' => $countsDone ? $counts : null,
+            'truncated' => array_values(array_unique($truncated)),
         ];
     }
 
@@ -447,6 +458,7 @@ class AptRepositories
             'checked_at' => now()->toIso8601String(),
             'health_checked' => ! $result['incomplete'] && ! $result['unreadable'],
             'files' => $result['files'],
+            'truncated' => $result['truncated'],
             'general_errors' => $result['general_errors'],
             'repositories' => $result['repositories'],
             'keys' => $result['keys'],

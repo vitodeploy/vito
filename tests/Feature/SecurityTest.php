@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Server\Security\ManageAptRepositories;
 use App\Actions\Server\Security\ManagePasswordAuth;
 use App\Actions\Server\Security\ManageUpdateApproval;
 use App\Actions\Server\Update;
@@ -28,6 +29,7 @@ use App\Services\Fail2ban\Fail2ban;
 use App\SSH\OS\AptRepositories;
 use App\SSH\OS\AptSources;
 use App\SSH\OS\OS;
+use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -1726,6 +1728,61 @@ test('a repository operation is refused while an update run is in progress', fun
     Queue::assertNothingPushed();
 });
 
+test('a failed queue dispatch releases the repository operation reservation', function () {
+    vitoPestFeatureSecurityTestSeedRepositories($this->server);
+    $this->mock(Dispatcher::class)->shouldReceive('dispatch')->andThrow(new RuntimeException('queue down'));
+
+    expect(fn () => app(ManageAptRepositories::class)->remove($this->server, vitoPestFeatureSecurityTestRepositoryIdentity('/etc/apt/sources.list', 1, 'http://archive.ubuntu.com/ubuntu', VITO_APT_SOURCES_LIST_HASH)))
+        ->toThrow(RuntimeException::class, 'queue down');
+
+    expect($this->server->refresh()->feature_data['apt_repositories']['status'])->toBe('ready');
+});
+
+test('repository changes are refused on files too large to read in full', function () {
+    Queue::fake();
+    vitoPestFeatureSecurityTestSeedRepositories($this->server);
+    $this->server->jsonUpdate('feature_data', 'apt_repositories', [...$this->server->feature_data['apt_repositories'], 'truncated' => ['/etc/apt/sources.list']]);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.remove', $this->server), vitoPestFeatureSecurityTestRepositoryIdentity('/etc/apt/sources.list', 1, 'http://archive.ubuntu.com/ubuntu', VITO_APT_SOURCES_LIST_HASH))
+        ->assertSessionHasErrors(['repository' => '/etc/apt/sources.list is too large for Vito to read in full, so Vito does not change it. Edit it on the server instead.']);
+    Queue::assertNothingPushed();
+});
+
+test('a repository operation bumps the revision so an in-flight check does not overwrite its listing', function () {
+    Notification::fake();
+    vitoPestFeatureSecurityTestSeedRepositories($this->server);
+    SSH::fake(VITO_UPDATES_OUTPUT."\n".str_replace('noble-updates main', 'noble-backports main', VITO_APT_REPOSITORIES_OUTPUT));
+    $server = new class extends Server
+    {
+        protected $table = 'servers';
+
+        public function os(): OS
+        {
+            Server::query()->whereKey($this->id)->update(['feature_data->apt_repositories->revision' => 1]);
+
+            return parent::os();
+        }
+    };
+    $server->setRawAttributes($this->server->getAttributes(), true);
+    $server->exists = true;
+    $before = $this->server->refresh()->feature_data['apt_repositories']['repositories'];
+
+    $server->checkForUpdates();
+
+    $stored = $this->server->refresh()->feature_data['apt_repositories'];
+    expect($stored['repositories'])->toBe($before)
+        ->and($stored['revision'])->toBe(1)
+        ->and($this->server->feature_data['package_updates']['packages'])->toHaveCount(3);
+});
+
+test('repository scripts never follow symlinks into live apt files', function () {
+    $identity = ['file' => "'/etc/apt/sources.list.d/a.list'", 'hash' => "'h'", 'keyring' => "'/etc/apt/keyrings/vito-a.gpg'", 'format' => 'list', 'line' => 1, 'endLine' => 1, 'deleteWhenEmpty' => true];
+
+    expect(view('ssh.os.apt-repository-remove', $identity)->render())
+        ->toContain("sudo grep -qsF '/etc/apt/keyrings/vito-a.gpg' /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources");
+});
+
 test('repository changes require manage permission', function () {
     Queue::fake();
     vitoPestFeatureSecurityTestSeedRepositories($this->server);
@@ -2405,6 +2462,8 @@ test('check an outdated source', function () {
 
     SSH::assertExecutedContains('Dir::State::Lists="$T/lists"');
     SSH::assertExecutedContains('APT::Sandbox::User=root');
+    SSH::assertExecutedContains('sudo cp -rL /etc/apt/sources.list.d/. "$T/etc/sources.list.d/"');
+    SSH::assertNotExecutedContains('apt-get install -y gnupg');
     SSH::assertExecutedContains('#clear APT::Update::Post-Invoke-Success;');
     SSH::assertNotExecutedContains('APT::Update::Post-Invoke-Success::=');
     SSH::assertExecutedContains('15058500A0235D97F5D10063B188E2B695BD4743');
@@ -2503,6 +2562,7 @@ test('apply a source update', function () {
     $this->actingAs($this->user);
 
     $this->post(route('security.repositories.migrate', $this->server), $identity)->assertSessionDoesntHaveErrors();
+    SSH::assertExecutedContains("elif sudo test -L '/etc/apt/sources.list.d/php.list'; then");
 
     SSH::assertExecutedContains("sudo sed -i '1,1d' '/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.list'");
     SSH::assertExecutedContains("sudo tee -a '/etc/apt/sources.list.d/php.list'");
@@ -2870,7 +2930,7 @@ test('the source scripts render safely', function () {
     [$checkList, $checkMain, $migrate] = array_map(fn ($command): string => (string) $command, SSH::getExecutedCommands());
 
     expect($checkList)->toContain('trap \'sudo rm -rf "$T"\' EXIT')
-        ->and($checkList)->toContain('sudo cp -a /etc/apt/sources.list.d/. "$T/etc/sources.list.d/"')
+        ->and($checkList)->toContain('sudo cp -rL /etc/apt/sources.list.d/. "$T/etc/sources.list.d/"')
         ->and($checkList)->toContain('[ ! -f /etc/apt/sources.list ] || sudo cp /etc/apt/sources.list "$T/etc/"')
         ->and($checkList)->toContain('sudo sed -i \'1,1d\' "$T/etc/sources.list.d/ondrej-ubuntu-php-noble.list"')
         ->and($checkList)->toContain('sudo tee -a "$T/etc/sources.list.d/php.list"')

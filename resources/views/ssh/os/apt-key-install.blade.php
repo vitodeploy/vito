@@ -1,4 +1,8 @@
+@if ($installGpg ?? true)
 command -v gpg > /dev/null || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y gnupg < /dev/null
+@else
+command -v gpg > /dev/null || { echo 'VITO_APT_MSG|gpg is not installed, so Vito cannot check the signing key. Install gnupg and run the check again.'; echo VITO_SSH_ERROR; exit 1; }
+@endif
 KEY_HOME=$(mktemp -d)
 chmod 700 "$KEY_HOME"
 @foreach ($keyUrls as $keyUrl)

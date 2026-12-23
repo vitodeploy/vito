@@ -16,6 +16,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 /**
  * @phpstan-import-type AptSource from AptSources
@@ -316,7 +317,7 @@ class ManageAptRepositories
     private function begin(Server $server, string $operation, Closure $payload): void
     {
         try {
-            $data = $server->withPackageUpdatesLock(function () use ($server, $payload): array {
+            $reservation = $server->withPackageUpdatesLock(function () use ($server, $payload): array {
                 $stored = $server->feature_data['apt_repositories'] ?? [];
 
                 if ($server->status === ServerStatus::UPDATING) {
@@ -332,22 +333,41 @@ class ManageAptRepositories
                 }
 
                 $data = $payload($stored);
+                $startedAt = now()->toIso8601String();
 
                 $server->jsonUpdate('feature_data', 'apt_repositories', [
                     ...$stored,
                     'status' => SecurityControlStatus::UPDATING->value,
-                    'started_at' => now()->toIso8601String(),
+                    'started_at' => $startedAt,
                     'error' => null,
                     'keep_error' => false,
                 ]);
 
-                return $data;
+                return [$data, $stored, $startedAt];
             });
         } catch (LockTimeoutException) {
             throw ValidationException::withMessages(['repository' => 'Repositories are being refreshed. Try again in a moment.']);
         }
 
-        dispatch(new ManageAptRepositoriesJob($server, $operation, $data))->onQueue('ssh');
+        [$data, $previous, $startedAt] = $reservation;
+
+        try {
+            dispatch(new ManageAptRepositoriesJob($server, $operation, $data))->onQueue('ssh');
+        } catch (Throwable $e) {
+            rescue(fn () => $server->withPackageUpdatesLock(function () use ($server, $previous, $startedAt): void {
+                $stored = $server->feature_data['apt_repositories'] ?? [];
+                if (($stored['status'] ?? null) === SecurityControlStatus::UPDATING->value && ($stored['started_at'] ?? null) === $startedAt) {
+                    $server->jsonUpdate('feature_data', 'apt_repositories', [
+                        ...$stored,
+                        'status' => $previous['status'] ?? SecurityControlStatus::READY->value,
+                        'started_at' => $previous['started_at'] ?? null,
+                        'error' => $previous['error'] ?? null,
+                    ]);
+                }
+            }));
+
+            throw $e;
+        }
     }
 
     /**
@@ -386,6 +406,10 @@ class ManageAptRepositories
 
         if (($stored['files'][$input['file']] ?? null) !== $input['hash'] || $repository === null) {
             throw ValidationException::withMessages(['repository' => self::STALE]);
+        }
+
+        if (in_array($input['file'], $stored['truncated'] ?? [], true)) {
+            throw ValidationException::withMessages(['repository' => "{$input['file']} is too large for Vito to read in full, so Vito does not change it. Edit it on the server instead."]);
         }
 
         return $repository;

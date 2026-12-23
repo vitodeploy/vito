@@ -9,25 +9,57 @@ ARCH_OPT=" arch=$(dpkg --print-architecture)"
 ARCH_OPT=""
 @endif
 PRESENT=""
+REUSE_KEY=""
+NATIVE_ARCH=$(dpkg --print-architecture)
 for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
   { [ -f "$f" ] && [ "$f" != {!! $file !!} ]; } || continue
   case "$f" in *.sources) DEB822=1 ;; *) DEB822=0 ;; esac
-  if sudo awk -v m={!! $serviceMatch !!} -v req={!! $versionMatch !!} -v deb822="$DEB822" '
-    BEGIN { n = split(m, ms, " ") }
-    function hit(s,   i) { if (req != "" && !index(s, req)) return 0; for (i = 1; i <= n; i++) if (index(s, ms[i])) return 1; return 0 }
-    function stanza() { if (types ~ /(^|[ \t])deb([ \t]|$)/ && tolower(enabled) != "no" && hit(uris " " comps)) found = 1; types = ""; enabled = ""; uris = ""; comps = "" }
-    deb822 == 0 { if ($0 ~ /^[ \t]*deb[ \t]/ && hit($0)) found = 1; next }
+  if FOUND_KEY=$(sudo awk -v m={!! $serviceMatch !!} -v req={!! $versionMatch !!} -v native="$NATIVE_ARCH" -v u={!! $uri !!} -v su={!! $suite !!} -v deb822="$DEB822" '
+    BEGIN { n = split(m, ms, " "); u = norm(u) }
+    function norm(s) { sub(/^[A-Za-z0-9+.-]+:\/\//, "", s); sub(/\/+$/, "", s); return tolower(s) }
+    function svc(s,   i, j, k, w, x) { k = split(s, w, /[ \t]+/); for (j = 1; j <= k; j++) { if (w[j] == "") continue; x = norm(w[j]); for (i = 1; i <= n; i++) if (x == ms[i] || index(x, ms[i] "/") == 1) return 1 } return 0 }
+    function has(list, value,   i, k, w) { k = split(list, w, /[ \t,]+/); for (i = 1; i <= k; i++) if (w[i] == value) return 1; return 0 }
+    function archok(s) { return s == "" || has(s, native) || has(s, "all") }
+    function consider(uris, suites, text, archs, key,   i, k, w) {
+      if (!svc(uris)) return
+      if ((req == "" || index(text, req)) && archok(archs)) { found = 1; return }
+      if (has(suites, su)) { k = split(uris, w, /[ \t]+/); for (i = 1; i <= k; i++) if (w[i] != "" && norm(w[i]) == u) conflict = (key == "" ? "NOKEY" : (key ~ /^\/[^ ,]+$/ ? "KEY " key : "UNSUPPORTED")) }
+    }
+    function stanza() { if (types ~ /(^|[ \t])deb([ \t]|$)/ && tolower(enabled) != "no") consider(uris, suites, uris " " comps, archs, key); types = ""; enabled = ""; uris = ""; suites = ""; comps = ""; archs = ""; key = "" }
+    deb822 == 0 {
+      if ($0 !~ /^[ \t]*deb[ \t]/) next
+      line = $0; opts = ""; a = ""; k = ""
+      if (match(line, /\[[^]]*\]/)) { opts = substr(line, RSTART + 1, RLENGTH - 2); line = substr(line, 1, RSTART - 1) " " substr(line, RSTART + RLENGTH) }
+      c = split(opts, o, /[ \t]+/); for (i = 1; i <= c; i++) { if (o[i] ~ /^arch=/) a = substr(o[i], 6); if (o[i] ~ /^signed-by=/) k = substr(o[i], 11) }
+      c = split(line, w, /[ \t]+/); x = 0; for (i = 1; i <= c; i++) if (w[i] != "") f[++x] = w[i]
+      consider(f[2], f[3], line, a, k)
+      next
+    }
     /^[ \t]*#/ { next }
     /^[ \t]*$/ { stanza(); next }
     tolower($1) == "types:" { types = $0; sub(/^[^:]*:/, "", types) }
     tolower($1) == "enabled:" { enabled = $2 }
-    tolower($1) == "uris:" { uris = $0 }
+    tolower($1) == "uris:" { uris = $0; sub(/^[^:]*:/, "", uris) }
+    tolower($1) == "suites:" { suites = $0; sub(/^[^:]*:/, "", suites) }
     tolower($1) == "components:" { comps = $0 }
-    END { stanza(); exit !found }
-  ' "$f"; then PRESENT="$f"; break; fi
+    tolower($1) == "architectures:" { archs = $0; sub(/^[^:]*:/, "", archs) }
+    tolower($1) == "signed-by:" { key = ($2 == "" ? "inline" : $2) }
+    END { stanza(); if (!found && conflict != "") print conflict; exit !found }
+  ' "$f"); then PRESENT="$f"; break; fi
+  [ -z "$FOUND_KEY" ] || REUSE_KEY="$FOUND_KEY"
 done
 if [ -n "$PRESENT" ]; then
   echo "VITO_APT_SOURCE_PRESENT|$PRESENT"
+elif [ "$REUSE_KEY" = UNSUPPORTED ]; then
+  echo "VITO_APT_MSG|Another apt source for {!! $label !!} uses the same address with a Signed-By value Vito cannot reuse. Remove or fix it under Security > Repositories, then try again."
+  echo VITO_SSH_ERROR
+  exit 1
+elif [ "$REUSE_KEY" = NOKEY ]; then
+  printf 'deb%s %s %s %s\n' "${ARCH_OPT:+ [${ARCH_OPT# }]}" {!! $uri !!} {!! $suite !!} {!! $components !!} | sudo tee {!! $file !!} > /dev/null
+  sudo chmod 644 {!! $file !!}
+elif [ -n "$REUSE_KEY" ]; then
+  printf 'deb [signed-by=%s%s] %s %s %s\n' "${REUSE_KEY#KEY }" "$ARCH_OPT" {!! $uri !!} {!! $suite !!} {!! $components !!} | sudo tee {!! $file !!} > /dev/null
+  sudo chmod 644 {!! $file !!}
 else
 @include('ssh.os.apt-key-install')
   printf 'deb [signed-by=%s%s] %s %s %s\n' {!! $keyring !!} "$ARCH_OPT" {!! $uri !!} {!! $suite !!} {!! $components !!} | sudo tee {!! $file !!} > /dev/null
