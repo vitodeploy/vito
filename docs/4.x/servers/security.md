@@ -126,7 +126,7 @@ The **Repositories** page, under **Security**, lists every apt source on the ser
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-security-repositories.dark.webp" />
-  <img src="../images/servers/server-security-repositories.light.webp" alt="Apt repositories with their owner, status and installed package counts" width="1024" height="895" loading="lazy" />
+  <img src="../images/servers/server-security-repositories.light.webp" alt="Apt repositories with their owner, status and installed package counts" width="1024" height="1048" loading="lazy" />
 </picture>
 
 Each row shows the repository's address, suites and components, the file it lives in, and:
