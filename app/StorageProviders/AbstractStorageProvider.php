@@ -6,6 +6,7 @@ use App\Helpers\SSH;
 use App\Models\BackupFile;
 use App\Models\StorageProvider;
 use App\StorageProviders\StorageProvider as StorageProviderContract;
+use App\Support\OutboundAddress;
 use Closure;
 use Illuminate\Validation\ValidationException;
 use Psr\Http\Message\StreamInterface;
@@ -21,6 +22,11 @@ abstract class AbstractStorageProvider implements StorageProviderContract
     }
 
     public function forgetCachedState(): void {}
+
+    protected function outboundAddress(): OutboundAddress
+    {
+        return new OutboundAddress($this->storageProvider->user);
+    }
 
     public function download(BackupFile $backupFile): array
     {

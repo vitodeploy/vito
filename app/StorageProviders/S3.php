@@ -3,6 +3,7 @@
 namespace App\StorageProviders;
 
 use App\DTOs\DynamicField;
+use App\Exceptions\AddressNotAllowed;
 use App\Models\BackupFile;
 use App\Models\Server;
 use App\Models\StorageProvider;
@@ -11,6 +12,8 @@ use App\SSH\Storage\Storage;
 use Aws\S3\Exception\S3Exception;
 use Aws\S3\S3Client;
 use Illuminate\Support\Facades\Log;
+use Psr\Http\Message\ResponseInterface;
+use RuntimeException;
 
 class S3 extends AbstractStorageProvider
 {
@@ -65,18 +68,26 @@ class S3 extends AbstractStorageProvider
             'region' => $credentials['region'],
             'version' => 'latest',
             'endpoint' => $this->getApiUrl($credentials),
+            'disable_express_session_auth' => true,
         ];
+
+        if (! empty($credentials['api_url'])) {
+            $this->clientConfig['http'] = $this->outboundAddress()->httpOptions($credentials['api_url']);
+        }
 
         return $this->clientConfig;
     }
 
+    /**
+     * @return array<string, mixed>
+     */
     public function validationRules(): array
     {
         return [
-            'api_url' => 'nullable',
+            'api_url' => ['nullable', 'url:http,https'],
             'key' => 'required',
             'secret' => 'required',
-            'region' => 'required',
+            'region' => ['required', 'regex:/^[a-z0-9-]+$/i'],
             'bucket' => 'required',
             'path' => 'nullable',
         ];
@@ -142,6 +153,7 @@ class S3 extends AbstractStorageProvider
 
             return true;
         } catch (S3Exception $e) {
+            $this->throwIfNotAllowed($e);
             Log::error('Failed to connect to the provider', ['exception' => $e]);
 
             return false;
@@ -156,17 +168,38 @@ class S3 extends AbstractStorageProvider
         $storage = new S3Storage($backupFile->backup->server, $this->storageProvider);
 
         try {
-            $result = $this->getClient()->getObject([
+            $client = $this->getClient();
+            $object = [
                 'Bucket' => $this->storageProvider->credentials['bucket'],
                 'Key' => $storage->prepareS3Path($backupFile->path()),
-                '@http' => ['stream' => true],
-            ]);
+            ];
+            $size = (int) $client->headObject($object)['ContentLength'];
         } catch (S3Exception $e) {
+            $this->throwIfNotAllowed($e);
             abort_if($e->getStatusCode() === 404, 404, 'The backup file does not exist.');
             throw $e;
         }
 
-        return $this->httpDownload($result['Body'], (int) $result['ContentLength']);
+        return [
+            'size' => $size,
+            'stream' => static function () use ($client, $object): void {
+                $client->getObject([...$object, '@retries' => 0, '@http' => [
+                    'sink' => fopen('php://output', 'wb'),
+                    'on_headers' => static function (ResponseInterface $response): void {
+                        throw_if($response->getStatusCode() !== 200, RuntimeException::class, 'The storage provider refused the download.');
+                    },
+                ]]);
+            },
+        ];
+    }
+
+    private function throwIfNotAllowed(S3Exception $e): void
+    {
+        for ($previous = $e->getPrevious(); $previous !== null; $previous = $previous->getPrevious()) {
+            if ($previous instanceof AddressNotAllowed) {
+                throw $previous;
+            }
+        }
     }
 
     public function ssh(Server $server): Storage

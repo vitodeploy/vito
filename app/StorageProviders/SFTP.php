@@ -87,7 +87,7 @@ class SFTP extends AbstractStorageProvider
     public function connect(array $credentials): bool
     {
         return SFTPFacade::connect(
-            $credentials['host'],
+            $this->outboundAddress()->resolve($credentials['host'], (int) $credentials['port'])[0],
             (int) $credentials['port'],
             $credentials['username'],
             $credentials['password']
@@ -98,7 +98,7 @@ class SFTP extends AbstractStorageProvider
     {
         $credentials = $this->storageProvider->credentials;
         $ssh = SSH::connectToSftp(
-            $credentials['host'],
+            $this->outboundAddress()->resolve($credentials['host'], (int) $credentials['port'])[0],
             (int) $credentials['port'],
             $credentials['username'],
             $credentials['password'],

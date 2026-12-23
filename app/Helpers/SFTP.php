@@ -10,7 +10,7 @@ class SFTP
     public function connect(string $host, int $port, string $username, string $password): bool
     {
         try {
-            $sftp = new PhpseclibSFTP($host, $port);
+            $sftp = new PhpseclibSFTP(str_contains($host, ':') ? '['.trim($host, '[]').']' : $host, $port);
 
             return $sftp->login($username, $password);
         } catch (Throwable) {
