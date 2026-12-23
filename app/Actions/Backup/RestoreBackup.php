@@ -28,7 +28,7 @@ class RestoreBackup
     public function restore(BackupFile $backupFile, array $input): void
     {
         $this->validate($backupFile, $input, $backupFile->backup->type);
-        $previousStatus = $backupFile->status;
+        $previous = $backupFile->only(['status', 'message', 'restored_to']);
         $this->claim($backupFile);
 
         $backup = $backupFile->backup;
@@ -44,7 +44,7 @@ class RestoreBackup
                 $this->restoreFile($backupFile, $input);
             }
         } catch (Throwable $e) {
-            BackupFile::query()->whereKey($backupFile->id)->update(['status' => $previousStatus]);
+            BackupFile::query()->whereKey($backupFile->id)->update($previous);
             $this->broadcastFileUpdate($backupFile->refresh());
 
             throw $e;

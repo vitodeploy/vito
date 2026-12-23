@@ -1347,6 +1347,7 @@ test('a failed run leaves nothing in storage', function (string $failingCommand)
 
 test('a restore that cannot be queued gives the file back', function () {
     Http::fake();
+    $this->backupFile->forceFill(['status' => BackupFileStatus::RESTORE_FAILED, 'message' => 'No space', 'restored_to' => '/old'])->save();
     Event::fake([SocketEvent::class]);
     $this->mock(Dispatcher::class)->shouldReceive('dispatch')->andThrow(new RuntimeException('The queue is down'));
 
@@ -1355,8 +1356,9 @@ test('a restore that cannot be queued gives the file back', function () {
         'owner' => 'vito:vito',
         'permissions' => '755',
     ]))->toThrow(RuntimeException::class, 'The queue is down')
-        ->and(BackupFile::query()->find($this->backupFile->id)->status)->toBe(BackupFileStatus::CREATED)
-        ->and(Event::dispatched(SocketEvent::class)->last()[0]->data->data['status'])->toBe('created');
+        ->and(BackupFile::query()->find($this->backupFile->id)->only(['status', 'message', 'restored_to']))
+        ->toBe(['status' => BackupFileStatus::RESTORE_FAILED, 'message' => 'No space', 'restored_to' => '/old'])
+        ->and(Event::dispatched(SocketEvent::class)->last()[0]->data->data['status'])->toBe('restore_failed');
 });
 
 test('a restore is refused when the file changed since it was loaded', function () {
