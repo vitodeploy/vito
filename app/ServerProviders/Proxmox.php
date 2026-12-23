@@ -298,6 +298,13 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
         }
 
         $node = $this->server->provider_data['region'];
+        $cores = $this->size()['cores'];
+        $maxCores = collect($this->request('GET', '/nodes'))->firstWhere('node', $node)['maxcpu'] ?? $cores;
+
+        if ($cores > $maxCores) {
+            throw new ServerProviderError("Proxmox node {$node} has {$maxCores} CPU cores, but this server needs {$cores}.");
+        }
+
         $vmid = $this->server->provider_data['requested_vmid'] ?? (int) $this->request('GET', '/cluster/nextid');
 
         $clone = [
@@ -404,18 +411,30 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
     }
 
     /**
+     * @return array{cores: int, memory: int, disk: int}
+     */
+    private function size(): array
+    {
+        $data = $this->server->provider_data;
+
+        return $data['plan'] === 'custom'
+            ? ['cores' => $data['cores'], 'memory' => $data['memory'], 'disk' => $data['disk']]
+            : self::PLANS[$data['plan']];
+    }
+
+    /**
      * @throws ServerProviderError
      * @throws ConnectionException
      */
     private function provision(): void
     {
         $data = $this->server->provider_data;
-        $plan = $data['plan'] === 'custom' ? $data : self::PLANS[$data['plan']];
+        $size = $this->size();
         $staticIp = $data['static_ip'] ?? null;
 
         $config = [
-            'cores' => $plan['cores'],
-            'memory' => $plan['memory'] * 1024,
+            'cores' => $size['cores'],
+            'memory' => $size['memory'] * 1024,
             'ciuser' => 'root',
             'sshkeys' => rawurlencode(trim($this->server->sshKey()['public_key'])),
             'ipconfig0' => $staticIp ? 'ip='.$staticIp.',gw='.$data['gateway'] : 'ip=dhcp',
@@ -431,7 +450,7 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
         }
 
         $this->request('PUT', $this->vmPath().'/config', $config);
-        $this->resizeBootDisk($plan['disk']);
+        $this->resizeBootDisk($size['disk']);
 
         if (! $this->vmRunning()) {
             $this->waitForTask((string) $this->request('POST', $this->vmPath().'/status/start'));

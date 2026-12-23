@@ -196,6 +196,7 @@ test('create proxmox server clones the mapped template', function (string $plan,
             ['vmid' => 9000, 'node' => 'pve', 'template' => 1, 'type' => 'qemu'],
         ]]),
         '*/api2/json/cluster/nextid' => Http::response(['data' => '102']),
+        '*/api2/json/nodes' => Http::response(['data' => [['node' => 'pve', 'maxcpu' => 1], ['node' => 'pve2', 'maxcpu' => 3]]]),
         '*/api2/json/nodes/pve/qemu/9000/clone' => Http::response(['data' => 'UPID:pve:0001:qmclone:9000:vito@pve!vito:']),
     ]);
 
@@ -259,6 +260,7 @@ test('an occupied proxmox vm id reports the clone error without touching the exi
         '*/api2/json/cluster/resources*' => Http::response(['data' => [
             ['vmid' => 9000, 'node' => 'pve', 'template' => 1, 'type' => 'qemu'],
         ]]),
+        '*/api2/json/nodes' => Http::response(['data' => [['node' => 'pve', 'maxcpu' => 4]]]),
         '*/api2/json/nodes/pve/qemu/9000/clone' => Http::response(['message' => 'VM 101 already exists'], 500),
     ]);
 
@@ -272,12 +274,41 @@ test('an occupied proxmox vm id reports the clone error without touching the exi
         ...$plan,
     ])->assertSessionHasErrors(['provider' => 'Proxmox API error (500): VM 101 already exists']);
 
-    Http::assertSentCount(2);
+    Http::assertSentCount(3);
     Queue::assertNotPushed(InstallJob::class);
     $this->assertDatabaseMissing('servers', ['name' => 'duplicate']);
 })->with([
     'preset' => [['plan' => 'medium']],
     'custom size' => [['plan' => 'custom', 'cores' => 3, 'memory' => 32, 'disk' => 60]],
+]);
+
+test('proxmox does not clone a vm with more cores than the node has', function (array $plan) {
+    $this->actingAs($this->user);
+
+    Queue::fake();
+    Http::fake([
+        '*/api2/json/cluster/resources*' => Http::response(['data' => [
+            ['vmid' => 9000, 'node' => 'pve', 'template' => 1, 'type' => 'qemu'],
+        ]]),
+        '*/api2/json/nodes' => Http::response(['data' => [['node' => 'pve', 'maxcpu' => 3], ['node' => 'pve2', 'maxcpu' => 8]]]),
+        '*' => Http::response(['data' => null]),
+    ]);
+
+    $this->post(route('servers.store'), [
+        'provider' => Proxmox::id(),
+        'server_provider' => $this->proxmox->id,
+        'name' => 'oversized',
+        'os' => OperatingSystem::UBUNTU24->value,
+        'region' => 'pve',
+        ...$plan,
+    ])->assertSessionHasErrors(['provider' => 'Proxmox node pve has 3 CPU cores, but this server needs 4.']);
+
+    Http::assertNotSent(fn (Request $request): bool => $request->method() !== 'GET');
+    Queue::assertNotPushed(InstallJob::class);
+    $this->assertDatabaseMissing('servers', ['name' => 'oversized']);
+})->with([
+    'preset' => [['plan' => 'large']],
+    'custom size' => [['plan' => 'custom', 'cores' => 4, 'memory' => 32, 'disk' => 60]],
 ]);
 
 test('create ubuntu 26 proxmox server clones its template', function () {
@@ -294,6 +325,7 @@ test('create ubuntu 26 proxmox server clones its template', function () {
             ['vmid' => 9026, 'node' => 'pve', 'template' => 1, 'type' => 'qemu'],
         ]]),
         '*/api2/json/cluster/nextid' => Http::response(['data' => '102']),
+        '*/api2/json/nodes' => Http::response(['data' => [['node' => 'pve']]]),
         '*/api2/json/nodes/pve/qemu/9026/clone' => Http::response(['data' => 'UPID:pve:0001:qmclone:9026:vito@pve!vito:']),
     ]);
 
@@ -324,6 +356,7 @@ test('create debian proxmox server clones its template', function () {
             ['vmid' => 9013, 'node' => 'pve', 'template' => 1, 'type' => 'qemu'],
         ]]),
         '*/api2/json/cluster/nextid' => Http::response(['data' => '102']),
+        '*/api2/json/nodes' => Http::response(['data' => [['node' => 'pve']]]),
         '*/api2/json/nodes/pve/qemu/9013/clone' => Http::response(['data' => 'UPID:pve:0001:qmclone:9013:vito@pve!vito:']),
     ]);
 
