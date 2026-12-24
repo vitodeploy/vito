@@ -41,7 +41,8 @@ class PublicUrlRule implements ValidationRule
         $parts = is_string($value) ? parse_url($value) : false;
         $host = is_array($parts) ? trim($parts['host'] ?? '', '[]') : '';
         $addresses = $this->addresses($host);
-        $public = array_filter($addresses, self::isPublic(...));
+        $port = is_array($parts) ? $parts['port'] ?? (strtolower($parts['scheme'] ?? '') === 'https' ? 443 : 80) : 0;
+        $public = array_filter($addresses, fn (string $ip): bool => self::isPublic($ip) && ! $this->isRefusedLocally($ip, $port));
 
         if ($addresses === [] || count($public) !== count($addresses)) {
             $fail('The :attribute must resolve to a public IP address.')->translate();
@@ -50,7 +51,6 @@ class PublicUrlRule implements ValidationRule
         }
 
         if (! Cidr::isValidAddress($host)) {
-            $port = $parts['port'] ?? (strtolower($parts['scheme'] ?? '') === 'https' ? 443 : 80);
             $this->pin = $host.':'.$port.':'.implode(',', array_map(fn (string $ip): string => Cidr::isV6($ip) ? '['.$ip.']' : $ip, $addresses));
         }
     }
@@ -68,6 +68,17 @@ class PublicUrlRule implements ValidationRule
         }
 
         return true;
+    }
+
+    /**
+     * Requests to a public address of the Vito host itself pass its firewall.
+     */
+    private function isRefusedLocally(string $ip, int $port): bool
+    {
+        $ip = Cidr::network($ip);
+
+        return (in_array($ip, app(HostResolver::class)->ownAddresses(), true) || RestrictedIPAddressesRule::isRestricted($ip))
+            && ! in_array(Cidr::endpoint($ip, $port), config('core.allowed_local_addresses'), true);
     }
 
     /**
