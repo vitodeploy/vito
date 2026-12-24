@@ -196,6 +196,19 @@ server {
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection 'upgrade';
         proxy_set_header Host $host;
+        set $vito_forwarded_proto $scheme;
+        if ($http_x_forwarded_proto ~ ^https?$) {
+            set $vito_forwarded_proto $http_x_forwarded_proto;
+        }
+        set $vito_visitor_ip $remote_addr;
+        set $vito_proxy_chain "$remote_addr $http_x_forwarded_for";
+        if ($vito_proxy_chain ~ "^(?:10\.|127\.|192\.168\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|fd|::1 ).*[ ,]([0-9A-Fa-f.:]+)\s*$") {
+            set $vito_visitor_ip $1;
+        }
+        proxy_set_header X-Real-IP $vito_visitor_ip;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $vito_forwarded_proto;
+        proxy_set_header X-Forwarded-Host $host;
         proxy_cache_bypass $http_upgrade;
     }
     {{/is_reverse_proxy}}
