@@ -353,6 +353,24 @@ test('a failed rotation is shown and tried again', function () {
     Queue::assertPushed(RotateServerKeyJob::class, 1);
 });
 
+test('a failed change of the keys names the user', function (string $step) {
+    IsolatedUser::factory()->create(['server_id' => $this->server->id, 'username' => 'broken']);
+    useSharedKey($this->server);
+    SSH::fake(machine(users: ['root', 'vito']));
+    if ($step === 'finish') {
+        $this->rotate->rotate($this->server);
+    }
+    SSH::swap(new class(machine(users: ['root', 'vito', 'broken'])) extends SSHFake
+    {
+        public function exec(string|View $command, string $log = '', ?int $siteId = null, ?bool $stream = false, ?callable $streamCallback = null, int $timeout = 0): string
+        {
+            return $this->asUser === 'broken' ? throw new SSHCommandError('SSH command failed with an error') : parent::exec($command, $log, $siteId, $stream, $streamCallback, $timeout);
+        }
+    });
+
+    expect(fn () => $this->rotate->{$step}($this->server))->toThrow(SSHCommandError::class, 'the user broken');
+})->with(['rotate', 'finish']);
+
 test('making an address primary follows the same rules', function (bool $pending, string $ip, bool $isAdmin, bool $moves) {
     if ($pending) {
         useSharedKey($this->server);

@@ -3,9 +3,11 @@
 namespace App\Actions\Server;
 
 use App\Enums\ServerStatus;
+use App\Exceptions\SSHCommandError;
 use App\Exceptions\SSHError;
 use App\Models\Server;
 use App\ServerProviders\Custom;
+use Closure;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use RuntimeException;
@@ -128,7 +130,7 @@ class RotateServerKey
 
         $this->deploy($server, $key['public_key'], $users);
         foreach ($users as $user) {
-            $server->os()->deleteSSHKey($previous, $user);
+            $this->changeKeys($user, fn () => $server->os()->deleteSSHKey($previous, $user));
         }
         $server->ssh()->connect();
 
@@ -202,7 +204,21 @@ class RotateServerKey
         }
 
         foreach ($users as $user) {
-            $server->os()->deploySSHKey($publicKey, $user);
+            $this->changeKeys($user, fn () => $server->os()->deploySSHKey($publicKey, $user));
+        }
+    }
+
+    /**
+     * @param  Closure(): void  $change
+     *
+     * @throws SSHError
+     */
+    private function changeKeys(string $user, Closure $change): void
+    {
+        try {
+            $change();
+        } catch (SSHCommandError $e) {
+            throw new SSHCommandError("Could not change the SSH keys of the user {$user}. Check its home folder.", previous: $e, log: $e->getLog());
         }
     }
 
