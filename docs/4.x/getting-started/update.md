@@ -25,6 +25,8 @@ By default the script only updates to stable releases. To update to pre-releases
 ```sh
 bash scripts/update.sh --beta
 ```
+
+To get from 4.4.0-beta-1 or older to 4.4.0, run the script without a flag. With `--beta` or `--alpha` it stays on the last beta.
 :::
 
 ## Update Docker

@@ -50,4 +50,6 @@ existing servers without re-adding them. Make a new export after you
 
 If the export was made before version 4.4.0, Vito replaces the instance's SSH key pair right after the import. Your servers keep
 working, but new custom servers need the new public key.
+
+If the export was made with an older version of Vito, run `php artisan migrate --force` after the import.
 :::
