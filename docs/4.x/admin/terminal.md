@@ -97,11 +97,14 @@ If two servers turn out to be the same machine, delete the one you do not know. 
 php artisan servers:rotate-keys --server=ID
 ```
 
-When the servers have their own key, [export Vito](./export-import), then remove the previous key from them:
+[Export Vito](./export-import), then remove the previous key from every server that has its own key:
 
 ```bash
 php artisan servers:rotate-keys --finish
 ```
+
+Do this on the day of the update. **Until then, the old shared key still opens your servers.** Do not wait for servers that are offline or held:
+run the command again when they have their own key.
 
 :::warning
 Exports and backups made before the rotation cannot log in to these servers after you remove the previous key.
