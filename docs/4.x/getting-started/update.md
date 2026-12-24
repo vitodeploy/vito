@@ -53,3 +53,8 @@ The first update to 4.4.0 replaces the SSH key pair of your Vito instance once.
 - **If you put Vito's public key on new machines with a script, a template or an image, switch it to the new key.** The create server
   form shows it.
 - If you prepared a machine with the old public key but did not add it to Vito yet, add the new key to it.
+- Vito keeps the old private key as `previous-ssh-private.pem` in the `storage` directory. Your servers in Vito do not need it. Delete
+  it when no new machine depends on the old public key any more. Until then you can
+  [put it back](/docs/4.x/admin/terminal#generate-ssh-keys).
+- If you restore an older backup by copying its files over a newer `storage` directory, Vito keeps the old key pair. Replace it with
+  `php artisan ssh-key:generate --force`.

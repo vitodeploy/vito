@@ -6,6 +6,7 @@ use App\Actions\Bootstrap\GetBootstrap;
 use App\DTOs\SocketEventDTO;
 use App\Events\SocketEvent;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
 use phpseclib3\Crypt\Common\PrivateKey;
 use phpseclib3\Crypt\PublicKeyLoader;
 use phpseclib3\Exception\NoKeyLoadedException;
@@ -13,18 +14,36 @@ use RuntimeException;
 
 class GenerateInstanceKey
 {
+    /**
+     * Records in the storage directory, and in exports, that this instance already has a key of version 4.4.0 or later.
+     */
+    public const MARKER = 'app/ssh-key-replaced';
+
     private const COMMENT = 'vito-instance';
 
     /**
-     * Creates the instance key once. The comment of the public key tells it apart from keys made before version 4.4.0.
+     * Replaces a key made before version 4.4.0 once. After that, the private key stays as it is, also when an admin changed
+     * it, and only a public key that does not belong to it is written again. The comment of the public key covers a run that
+     * stopped before it left the marker.
      */
     public function ensure(): bool
     {
         return $this->locked(function (): bool {
-            if ($this->isCurrent()) {
+            foreach (array_filter([$this->privateKeyPath(), $this->previousPrivateKeyPath()], File::exists(...)) as $path) {
+                @chmod($path, 0600);
+            }
+
+            if (File::exists($this->privateKeyPath()) && File::exists(storage_path(self::MARKER))) {
+                return $this->repairPublicKey();
+            }
+
+            if ($this->isPair() && str_ends_with(trim(File::get($this->publicKeyPath())), ' '.self::COMMENT)) {
+                $this->mark();
+
                 return false;
             }
 
+            $this->keepPrevious();
             $this->replace();
 
             return true;
@@ -36,23 +55,68 @@ class GenerateInstanceKey
         $this->locked($this->replace(...));
     }
 
-    private function isCurrent(): bool
+    private function isPair(): bool
     {
-        if (! File::exists($this->privateKeyPath()) || ! File::exists($this->publicKeyPath())) {
-            return false;
-        }
+        $publicKey = $this->publicKeyOfPrivateKey();
 
-        $publicKey = trim(File::get($this->publicKeyPath()));
+        return $publicKey !== null
+            && File::exists($this->publicKeyPath())
+            && (explode(' ', trim(File::get($this->publicKeyPath())))[1] ?? null) === explode(' ', $publicKey)[1];
+    }
+
+    private function publicKeyOfPrivateKey(): ?string
+    {
+        if (! File::exists($this->privateKeyPath())) {
+            return null;
+        }
 
         try {
             /** @var PrivateKey $privateKey */
             $privateKey = PublicKeyLoader::loadPrivateKey(File::get($this->privateKeyPath()));
         } catch (NoKeyLoadedException) {
+            return null;
+        }
+
+        return $privateKey->getPublicKey()->toString('OpenSSH', ['comment' => self::COMMENT]);
+    }
+
+    private function repairPublicKey(): bool
+    {
+        $publicKey = $this->publicKeyOfPrivateKey();
+        if ($publicKey === null || $this->isPair()) {
             return false;
         }
 
-        return str_ends_with($publicKey, ' '.self::COMMENT)
-            && explode(' ', $publicKey)[1] === explode(' ', $privateKey->getPublicKey()->toString('OpenSSH'))[1];
+        File::replace($this->publicKeyPath(), $publicKey."\n", 0644);
+        $this->announce();
+
+        return true;
+    }
+
+    /**
+     * Keeps the private key that is replaced. An interrupted replacement leaves two files that do not belong together, and
+     * then the key kept by the first run is the right one.
+     */
+    private function keepPrevious(): void
+    {
+        $previous = $this->previousPrivateKeyPath();
+        if (! File::exists($this->privateKeyPath()) || (File::exists($previous) && ! $this->isPair())) {
+            return;
+        }
+
+        touch($previous);
+        chmod($previous, 0600);
+        if (! copy($this->privateKeyPath(), $previous)) {
+            throw new RuntimeException('Could not keep the previous SSH key of the instance.');
+        }
+        @chown($previous, (int) fileowner(storage_path()));
+        Log::info('Vito replaces the SSH key of the instance once and keeps the previous private key.');
+    }
+
+    private function mark(): void
+    {
+        touch(storage_path(self::MARKER));
+        @chown(storage_path(self::MARKER), (int) fileowner(storage_path()));
     }
 
     private function replace(): void
@@ -76,6 +140,12 @@ class GenerateInstanceKey
             }
         }
 
+        $this->mark();
+        $this->announce();
+    }
+
+    private function announce(): void
+    {
         GetBootstrap::forgetVersion();
         SocketEvent::dispatch(new SocketEventDTO(0, 'bootstrap.invalidated', []));
     }
@@ -105,6 +175,11 @@ class GenerateInstanceKey
     private function privateKeyPath(): string
     {
         return storage_path(config('core.ssh_private_key_name'));
+    }
+
+    private function previousPrivateKeyPath(): string
+    {
+        return dirname($this->privateKeyPath()).'/previous-'.basename($this->privateKeyPath());
     }
 
     private function publicKeyPath(): string

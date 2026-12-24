@@ -33,6 +33,7 @@ class VitoSettingController extends Controller
         'storage/database.sqlite' => 'file',
         'storage/ssh-public.key' => 'file',
         'storage/ssh-private.pem' => 'file',
+        'storage/'.GenerateInstanceKey::MARKER => 'file',
         'storage/app/key-pairs' => 'directory',
         'storage/app/server-logs' => 'directory',
     ];
@@ -124,6 +125,11 @@ class VitoSettingController extends Controller
             }
             File::move($extractPath.'/ssh-public.key', storage_path('ssh-public.key'));
             File::move($extractPath.'/ssh-private.pem', storage_path('ssh-private.pem'));
+            if (File::exists($extractPath.'/'.basename(GenerateInstanceKey::MARKER))) {
+                touch(storage_path(GenerateInstanceKey::MARKER));
+            } else {
+                File::delete(storage_path(GenerateInstanceKey::MARKER));
+            }
             if (File::exists($extractPath.'/key-pairs')) {
                 move_directory($extractPath.'/key-pairs', storage_path('app/key-pairs'));
             }

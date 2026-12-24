@@ -46,8 +46,8 @@ re-generate them if needed.
 php artisan ssh-key:generate {--force} {--upgrade}
 ```
 
-`--force` replaces the keys. `--upgrade` replaces them only if they were created before version 4.4.0. Vito runs it for you after an
-update.
+`--force` replaces the keys. `--upgrade` replaces keys from before version 4.4.0 once. Vito runs it for you after an update and every
+hour, but never replaces your keys a second time.
 
 The keys are located in the `storage` directory.
 
@@ -55,6 +55,13 @@ The keys are located in the `storage` directory.
 If you put the public key on new machines with a script or an image, use the new key there after you replace it. Servers that are
 already in Vito are not affected.
 :::
+
+To use a private key of your own, or the one from before version 4.4.0, store it as `ssh-private.pem` in the `storage` directory,
+readable only by the user of Vito. Then let Vito write the public key for it:
+
+```bash
+php artisan ssh-key:generate --upgrade
+```
 
 ## Maintenance commands
 

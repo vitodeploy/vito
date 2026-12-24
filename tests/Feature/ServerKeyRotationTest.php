@@ -144,7 +144,8 @@ test('a server cannot move to an address and port in use', function () {
 test('only an instance admin can move a server that waits for its key', function (bool $isAdmin) {
     SSH::fake();
     useSharedKey($this->server);
-    $ip = $this->server->ip;
+    $ip = '93.184.216.34';
+    $this->server->update(['ip' => $ip]);
     $this->user->update(['is_admin' => $isAdmin]);
 
     $this->actingAs($this->user)->patchJson(route('server-settings.update', $this->server), ['name' => 'same', 'port' => 2222]);
