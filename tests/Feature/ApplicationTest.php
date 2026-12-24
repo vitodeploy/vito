@@ -495,6 +495,19 @@ test('disable auto deployment', function () {
     expect($this->site->isAutoDeployment())->toBeFalse();
 });
 
+test('disable auto deployment while the address of the source control is refused', function () {
+    Http::fake();
+    $this->site->sourceControl->update(['provider' => 'gitea', 'url' => 'http://169.254.169.254/']);
+    GitHook::factory()->create(['site_id' => $this->site->id, 'source_control_id' => $this->site->source_control_id]);
+
+    $this->actingAs($this->user)
+        ->post(route('application.disable-auto-deployment', ['server' => $this->server, 'site' => $this->site]))
+        ->assertSessionDoesntHaveErrors();
+
+    Http::assertNothingSent();
+    expect($this->site->refresh()->isAutoDeployment())->toBeFalse();
+});
+
 test('disable auto deployment even if hook destroy fails', function () {
     Http::fake([
         'api.github.com/repos/organization/repository' => Http::response([

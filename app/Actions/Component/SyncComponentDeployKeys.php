@@ -5,10 +5,12 @@ namespace App\Actions\Component;
 use App\Actions\Application\GetApplicationSourceControl;
 use App\Actions\SourceControl\SetupDeployKey;
 use App\Enums\ComponentStatus;
+use App\Exceptions\AddressNotAllowed;
 use App\Models\Application;
 use App\Models\Component;
 use App\Models\SourceControl;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 
 class SyncComponentDeployKeys
@@ -94,7 +96,17 @@ class SyncComponentDeployKeys
     public function remove(Component $component): void
     {
         if ($component->deploy_key_id !== null || $component->deploy_key_source_control_id !== null) {
-            $this->removeProviderKey($component->deploy_key_source_control_id, $component->deploy_key_repository, $component->deploy_key_id, $component->ssh_key);
+            try {
+                $this->removeProviderKey($component->deploy_key_source_control_id, $component->deploy_key_repository, $component->deploy_key_id, $component->ssh_key);
+            } catch (AddressNotAllowed $e) {
+                Log::warning('A component deploy key stays at the source control because Vito may not contact it.', [
+                    'component_id' => $component->id,
+                    'source_control_id' => $component->deploy_key_source_control_id,
+                    'repository' => $component->deploy_key_repository,
+                    'deploy_key_id' => $component->deploy_key_id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
             $component->deploy_key_id = null;
             $component->deploy_key_source_control_id = null;
             $component->deploy_key_repository = null;

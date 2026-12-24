@@ -71,6 +71,19 @@ test('component key registration rejects a source moved to another project even 
     $this->assertDatabaseHas('components', ['id' => $this->component->id, 'deploy_key_id' => null]);
 });
 
+test('a component can be deleted while the address of its source control is refused', function (string $provider, bool $keyIsKnown) {
+    app(InstallComponent::class)->install($this->component->id);
+    $this->application->sourceControl->update(['provider' => $provider, 'url' => 'http://169.254.169.254/']);
+    $this->component->refresh()->forceFill(['status' => ComponentStatus::DELETING, ...($keyIsKnown ? [] : ['deploy_key_id' => null])])->save();
+    Http::swap(new Factory);
+    Http::fake();
+
+    app(DeleteComponent::class)->handle($this->component->id);
+
+    Http::assertNothingSent();
+    $this->assertDatabaseMissing('components', ['id' => $this->component->id]);
+})->with(['gitlab', 'gitea'])->with(['known key' => true, 'unknown key' => false]);
+
 test('component key cleanup retains custody after source reassignment', function () {
     app(InstallComponent::class)->install($this->component->id);
     $this->application->sourceControl->update(['project_id' => Project::factory()->create()->id]);
