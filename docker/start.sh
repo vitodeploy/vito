@@ -3,7 +3,6 @@
 INIT_FLAG="/var/www/html/storage/.INIT_ENV"
 NAME=${NAME:-"vito"}
 EMAIL=${EMAIL:-"vito@vitodeploy.com"}
-PASSWORD=${PASSWORD:-"password"}
 
 check_length() {
   local key=$1
@@ -51,7 +50,7 @@ gosu www-data php /var/www/html/artisan optimize:clear
 gosu www-data php /var/www/html/artisan ssh-key:generate --upgrade
 gosu www-data php /var/www/html/artisan optimize
 
-printf '%s' "$PASSWORD" | gosu www-data php /var/www/html/artisan user:create "$NAME" "$EMAIL" --password-stdin
+printf '%s' "$PASSWORD" | gosu www-data php /var/www/html/artisan user:create-first "$NAME" "$EMAIL"
 
 cron
 

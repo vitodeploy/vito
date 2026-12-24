@@ -6,7 +6,7 @@ services:
         environment:
             NAME: "vito"
             EMAIL: "vito@example.com"
-            PASSWORD: "password"
+            PASSWORD: "${PASSWORD:-}"
             APP_KEY: "base64:UodiJrx3DkcMlizmoimNlDn+yd4q5f2VbkBay19rJwM="
             APP_PORT: 8000
             APP_URL: "http://localhost:8000"

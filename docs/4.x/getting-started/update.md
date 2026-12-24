@@ -48,6 +48,12 @@ To get the `alpha` or `beta` releases of VitoDeploy you can use the version tags
 
 ## Update to 4.4.0
 
+:::danger
+**On Docker, check your admin accounts.** Earlier versions created an admin at every start: `vito@vitodeploy.com` with the password `password`
+if `EMAIL` and `PASSWORD` were not set. If you never set `PASSWORD`, or set it to `password`, change the password now.
+If you changed your email in Vito, an admin with the old email and password may exist again. Delete it in **Admin > Users**.
+:::
+
 The first update to 4.4.0 replaces the SSH key pair of your Vito instance once.
 
 - Servers that are already in Vito keep working. Each custom server gets its own key, see
