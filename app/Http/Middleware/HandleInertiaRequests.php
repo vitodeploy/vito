@@ -127,7 +127,7 @@ class HandleInertiaRequests extends Middleware
                 ->map(fn (Application $item): array => ['id' => $item->id, 'name' => $item->name]);
         }
 
-        if ($user?->isAdmin()) {
+        if ($user?->can('viewKeyRotation', Server::class)) {
             $data['servers_needing_key_attention'] = fn (): int => app(RotateServerKey::class)->countNeedingAttention();
         }
 

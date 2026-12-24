@@ -31,6 +31,16 @@ class ServerPolicy
         return $this->hasWriteAccess($user, $server->project);
     }
 
+    public function moveUnrotated(User $user, Server $server): bool
+    {
+        return $user->isAdmin();
+    }
+
+    public function viewKeyRotation(User $user): bool
+    {
+        return $user->isAdmin();
+    }
+
     public function delete(User $user, Server $server): bool
     {
         return $this->hasOwnerAccess($user, $server->project);
