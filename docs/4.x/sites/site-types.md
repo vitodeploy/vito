@@ -15,6 +15,7 @@ types for provide more features out of the box for some specific PHP application
 - PHP (Any other PHP applications)
 - PHP Blank
 - Laravel
+- Laravel Rust
 - Node.js
 - Bun
 - Blank (Reverse Proxy)
@@ -48,6 +49,34 @@ pick a pacakge manager, by default, Laravel uses NPM (Node), but you can select 
 pnpm or Yarn during site creation.
 
 Additional tooling can always be installed via the [Site Tooling](./site-tooling.md) menu post site creation if needed. 
+
+### Laravel Rust
+
+Deploys a [Laravel Rust](https://laravel.com/rust/docs) application as a reverse proxy site. You pick the Rust
+(1.99 or later) and Node.js versions, the port, and the repository. Install a webserver and Supervisor on the server
+first; PHP is not needed. Vito installs the Rust toolchain and Node.js with [Site Tooling](./site-tooling.md) and creates `.env` from
+`.env.example` when the site has none.
+
+The default deployment script builds the binary with `cargo build --release`, links the binary built from `src/main.rs` as
+`target/release/app` when it has another name, builds the frontend with `npm run build`, generates `APP_KEY` when `.env` has none, and
+runs `./target/release/app migrate --force`. The start command is
+`env SERVER_HOST=127.0.0.1 SERVER_PORT=<port> ./target/release/app`.
+
+- Review `.env` before the first deploy. It starts as a copy of `.env.example`, so set `APP_ENV=production`,
+  `APP_DEBUG=false`, `APP_URL` and `DATABASE_URL`. Outside `local` and `testing`, the app answers only requests for the
+  `APP_URL` host and its subdomains. To serve aliases, list them **and** the `APP_URL` host in `trust_hosts` in
+  `src/app.rs`, because that list replaces the default.
+- The starter supports only PostgreSQL. For MySQL or MariaDB, enable the `database-mysql` Cargo feature.
+  `DATABASE_URL` must start with `mysql://` for MySQL and `mariadb://` for MariaDB.
+- Add `trust_proxies(["127.0.0.1"])` in `src/app.rs`, so the app sees the visitor's IP address and `https`. Behind a
+  [load balancer](./load-balancer.md), add its local IP address too.
+- If the app's binary is not built from `src/main.rs`, or a workspace has several, change `app` in the deployment script
+  and start command to its name.
+- Changing the site's port updates the default start command and restarts the app. If you wrote your own start command,
+  change the port there too.
+- For queues, add a worker that runs `env ./target/release/app queue:work`. For scheduled tasks, add a cron job that runs
+  `cd /home/<user>/<domain> && ./target/release/app schedule:run` every minute.
+- Builds run on the server. Allow about 4 GB of memory and 4 GB of disk for the starter.
 
 ### Node.js & Bun
 
