@@ -9,9 +9,12 @@ use App\Models\Server;
 use App\Models\StorageProvider;
 use App\SSH\Storage\S3 as S3Storage;
 use App\SSH\Storage\Storage;
+use Aws\Middleware;
 use Aws\S3\Exception\S3Exception;
 use Aws\S3\S3Client;
+use GuzzleHttp\Psr7\Uri;
 use Illuminate\Support\Facades\Log;
+use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 use RuntimeException;
 
@@ -49,7 +52,10 @@ class S3 extends AbstractStorageProvider
 
     public function getClient(): S3Client
     {
-        return new S3Client($this->clientConfig);
+        $client = new S3Client($this->clientConfig);
+        $client->getHandlerList()->appendSign(Middleware::mapRequest($this->refuseOtherHost(...)), 'vito.host');
+
+        return $client;
     }
 
     /**
@@ -70,6 +76,10 @@ class S3 extends AbstractStorageProvider
             'endpoint' => $this->getApiUrl($credentials),
             'disable_express_session_auth' => true,
         ];
+
+        if (empty($credentials['api_url']) && preg_match('/\A[a-z0-9-]+\z/i', $credentials['region']) !== 1) {
+            throw AddressNotAllowed::because(__('The region is not valid.'));
+        }
 
         if (! empty($credentials['api_url'])) {
             $this->clientConfig['http'] = $this->outboundAddress()->httpOptions($credentials['api_url']);
@@ -191,6 +201,18 @@ class S3 extends AbstractStorageProvider
                 ]]);
             },
         ];
+    }
+
+    /**
+     * Some bucket names become a part of the host, and only the host of the API URL was checked.
+     */
+    private function refuseOtherHost(RequestInterface $request): RequestInterface
+    {
+        if (isset($this->clientConfig['http']) && $request->getUri()->getHost() !== (new Uri($this->clientConfig['endpoint']))->getHost()) {
+            throw AddressNotAllowed::because(__('This bucket name cannot be used with an API URL.'));
+        }
+
+        return $request;
     }
 
     private function throwIfNotAllowed(S3Exception $e): void

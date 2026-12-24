@@ -28,6 +28,7 @@ use App\StorageProviders\S3;
 use App\Support\HostResolver;
 use App\Support\OutboundAddress;
 use App\Support\Testing\HostResolverFake;
+use App\Support\Testing\SSHFake;
 use Aws\AwsClient;
 use Aws\Ec2\Ec2Client;
 use Aws\Handler\Guzzle\GuzzleHandler;
@@ -43,6 +44,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use phpseclib3\Exception\UnableToConnectException;
 use Psr\Http\Message\RequestInterface;
 
 uses(RefreshDatabase::class);
@@ -144,7 +146,11 @@ test('the Vito host itself needs an exact entry', function (string $url, string 
     config(['core.allow_private_networks' => false]);
 
     expect(addressError($this->user, $url))->toBeNull()
-        ->and(addressError($this->member, $url))->toContain('ALLOW_PRIVATE_NETWORKS');
+        ->and(addressError($this->member, $url))->toBe('This address belongs to the Vito host itself. An instance admin can allow it by setting ALLOW_PRIVATE_NETWORKS=true.');
+
+    config(['core.allowed_local_addresses' => []]);
+
+    expect(addressError($this->member, $url))->toContain('to ALLOWED_LOCAL_ADDRESSES and setting ALLOW_PRIVATE_NETWORKS=true')->not->toContain($entry);
 })->with([
     'loopback' => ['http://127.0.0.1:3000', '127.0.0.1:3000'],
     'name' => ['http://localhost:3000', '127.0.0.1:3000'],
@@ -167,6 +173,11 @@ test('restricted addresses stay refused for admins', function () {
     expect(addressError($this->user, 'http://10.9.1.1'))->toContain('ALLOWED_LOCAL_ADDRESSES')
         ->and(addressError($this->user, 'https://git.example.com'))->toContain('ALLOWED_LOCAL_ADDRESSES')
         ->and(addressError($this->user, 'http://10.8.1.1'))->toBeNull();
+
+    config(['core.allowed_local_addresses' => ['93.184.216.34:443', '93.184.217.1:80']]);
+
+    expect(addressError($this->member, 'https://git.example.com'))->toStartWith('This address is not public or is restricted.')->toContain('ALLOW_PRIVATE_NETWORKS')
+        ->and(addressError($this->member, 'http://93.184.217.1'))->toBeNull();
 });
 
 test('a name is resolved again for every request and pinned to the checked address', function () {
@@ -366,9 +377,11 @@ class S3WithHandler extends S3
 
     public function getClient(): S3Client
     {
-        return new S3Client([...$this->clientConfig, 'http_handler' => new GuzzleHandler(new Client([
+        $this->clientConfig['http_handler'] = new GuzzleHandler(new Client([
             'handler' => HandlerStack::create(static fn (RequestInterface $request, array $options): PromiseInterface => (self::$handler)($request, $options)),
-        ]))]);
+        ]));
+
+        return parent::getClient();
     }
 }
 
@@ -403,6 +416,37 @@ test('a backup download does not follow a redirect to another address', function
     expect($hosts)->toBe(['93.184.216.34']);
 });
 
+test('a stored s3 connection cannot reach a host that was not checked', function (string $apiUrl, string $region, string $bucket) {
+    SSH::fake();
+    $hosts = [];
+    S3WithHandler::$handler = function (RequestInterface $request) use (&$hosts): PromiseInterface {
+        $hosts[] = $request->getUri()->getHost();
+
+        return new FulfilledPromise(new PsrResponse(200, ['Content-Length' => '7']));
+    };
+    $file = backupOnS3($this->user, $apiUrl);
+    $storage = $file->backup->storage;
+    $storage->update(['credentials' => [...$storage->credentials, 'region' => $region, 'bucket' => $bucket]]);
+
+    expect(fn () => $storage->provider()->download($file))->toThrow(AddressNotAllowed::class)
+        ->and($hosts)->toBe([]);
+})->with([
+    'host in the region' => ['', 'x@10.0.0.5:9000/#', 'b'],
+    'domain in the region' => ['', 'attacker.example/#', 'b'],
+    'line break after the region' => ['', "us-east-1\n", 'b'],
+    'host in the bucket' => ['https://files.example.com', 'us-east-1', 'x--use1-az4--x-s3'],
+]);
+
+test('a stored region of another service still works with its api url', function () {
+    $file = backupOnS3($this->member, 'https://files.example.com');
+    $storage = $file->backup->storage;
+    $storage->update(['credentials' => [...$storage->credentials, 'region' => 'my_region']]);
+    SSH::fake();
+    S3WithHandler::$handler = fn (): PromiseInterface => new FulfilledPromise(new PsrResponse(200, ['Content-Length' => '7']));
+
+    expect($storage->provider()->download($file)['size'])->toBe(7);
+});
+
 test('a backup to a private address still runs while its download names the setting', function () {
     SSH::fake('upload: done');
     $file = backupOnS3($this->member, 'http://10.0.0.5:9000');
@@ -428,6 +472,46 @@ test('ftp and sftp connect to the checked address', function (string $provider, 
 
     $facade::assertConnected('10.0.0.7');
 })->with([['ftp', FTP::class], ['sftp', SFTP::class]]);
+
+test('ftp and sftp try the next checked address when one does not answer', function (string $provider, string $facade, array $unreachable, bool $connected) {
+    $this->app->instance(HostResolver::class, new HostResolverFake(['files.example.com' => ['10.0.0.7', 'fd12::7']]));
+    $facade::fake()->unreachable = $unreachable;
+
+    $response = $this->actingAs($this->user)
+        ->postJson(route('storage-providers.store'), connectionInput($provider, 'http://files.example.com:2121'));
+
+    $facade::assertConnected('fd12::7');
+    expect($response->status())->toBe($connected ? 302 : 422);
+})->with([['ftp', FTP::class], ['sftp', SFTP::class]])->with([[['10.0.0.7'], true], [['10.0.0.7', 'fd12::7'], false]]);
+
+test('a wrong sftp password is sent once', function () {
+    $this->app->instance(HostResolver::class, new HostResolverFake(['files.example.com' => ['10.0.0.7', 'fd12::7']]));
+    $fake = SFTP::fake();
+    $fake->loginSucceeds = false;
+
+    $this->actingAs($this->user)
+        ->postJson(route('storage-providers.store'), connectionInput('sftp', 'http://files.example.com:2121'))
+        ->assertUnprocessable();
+
+    expect((fn (): int => count($this->connections))->call($fake))->toBe(1);
+});
+
+test('a download from sftp tries the next checked address', function () {
+    $this->app->instance(HostResolver::class, new HostResolverFake(['files.example.com' => ['10.0.0.7', 'fd12::7']]));
+    $hosts = [];
+    SSH::shouldReceive('connectToSftp')->twice()->andReturnUsing(function (string $host) use (&$hosts): SSHFake {
+        $hosts[] = $host;
+        throw_if($host === '10.0.0.7', UnableToConnectException::class);
+
+        return new SSHFake('archive');
+    });
+    $file = backupOnS3($this->user, '');
+    $file->backup->storage->update(['provider' => 'sftp', 'credentials' => ['host' => 'files.example.com', 'port' => 22, 'path' => '/', 'username' => 'u', 'password' => 'p']]);
+
+    $file->refresh()->backup->storage->provider()->download($file);
+
+    expect($hosts)->toBe(['10.0.0.7', 'fd12::7']);
+});
 
 /**
  * Offers credentials the way a cloud host does, on addresses that only exist on this computer.

@@ -33,4 +33,9 @@ class UserPolicy
     {
         return $user->isAdmin() && $user->id !== $model->id;
     }
+
+    public function usePrivateNetworks(User $user): bool
+    {
+        return $user->isAdmin();
+    }
 }

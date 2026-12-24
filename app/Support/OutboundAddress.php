@@ -92,27 +92,30 @@ class OutboundAddress
             throw AddressNotAllowed::because(__('This address cannot be used.'));
         }
 
-        $trusted = config('core.allow_private_networks') || $this->owner?->isAdmin();
+        $own = $ip === '::1' || Cidr::contains('127.0.0.0/8', $ip) || in_array($ip, app(HostResolver::class)->ownAddresses(), true);
+        $private = self::contains(self::PRIVATE_NETWORKS, $ip);
+        $local = $own || RestrictedIPAddressesRule::isRestricted($ip) || ($private ? $this->publicOnly : ! PublicUrlRule::isPublic($ip));
+
+        if (! $local && ! $private) {
+            return;
+        }
+
+        $trusted = config('core.allow_private_networks') || $this->owner?->can('usePrivateNetworks', User::class);
         $endpoint = Cidr::endpoint($ip, $port);
+        $reason = match (true) {
+            $own => __('This address belongs to the Vito host itself.'),
+            $private => __('This address is in a private network.'),
+            default => __('This address is not public or is restricted.'),
+        };
 
-        if (! in_array($endpoint, config('core.allowed_local_addresses'), true)) {
-            $own = $ip === '::1' || Cidr::contains('127.0.0.0/8', $ip) || in_array($ip, app(HostResolver::class)->ownAddresses(), true);
-            $private = self::contains(self::PRIVATE_NETWORKS, $ip);
-
-            if ($own || RestrictedIPAddressesRule::isRestricted($ip) || ($private ? $this->publicOnly : ! PublicUrlRule::isPublic($ip))) {
-                throw AddressNotAllowed::because(__(':reason An instance admin can allow it by adding :endpoint to ALLOWED_LOCAL_ADDRESSES.', [
-                    'reason' => $own ? __('This address belongs to the Vito host itself.') : __('This address is not public.'),
-                    'endpoint' => $trusted ? $endpoint : __('its IP address and port'),
-                ]));
-            }
-
-            if (! $private) {
-                return;
-            }
+        if ($local && ! in_array($endpoint, config('core.allowed_local_addresses'), true)) {
+            throw AddressNotAllowed::because($trusted
+                ? __(':reason An instance admin can allow it by adding :endpoint to ALLOWED_LOCAL_ADDRESSES.', ['reason' => $reason, 'endpoint' => $endpoint])
+                : __(':reason An instance admin can allow it by adding its IP address and port to ALLOWED_LOCAL_ADDRESSES and setting ALLOW_PRIVATE_NETWORKS=true.', ['reason' => $reason]));
         }
 
         if (! $trusted) {
-            throw AddressNotAllowed::because(__('This address is in a private network. An instance admin can allow private networks with ALLOW_PRIVATE_NETWORKS.'));
+            throw AddressNotAllowed::because(__(':reason An instance admin can allow it by setting ALLOW_PRIVATE_NETWORKS=true.', ['reason' => $reason]));
         }
     }
 
