@@ -861,6 +861,29 @@ test('mysql link quotes a database name with a hyphen', function () {
     SSH::assertExecutedContains('GRANT ALL PRIVILEGES ON `my-database`.*');
 });
 
+test('a grant covers only the named database and replaces a wider one', function (string $engine, string $name, string $pattern) {
+    $ssh = SSH::fake();
+
+    $ssh->exec(view("ssh.services.database.$engine.link", ['username' => 'app', 'host' => 'localhost', 'database' => $name]));
+
+    SSH::assertExecutedContains("REVOKE ALL PRIVILEGES ON `$name`.*");
+    SSH::assertExecutedContains("REVOKE ALL PRIVILEGES ON `$pattern`.*");
+    SSH::assertExecutedContains("GRANT ALL PRIVILEGES ON `$pattern`.*");
+})->with(['mysql', 'mariadb'])->with([
+    ['my_db', 'my\\_db'],
+    ['50%\\x', '50\\%\\\\x'],
+    'longer than the engine allows' => [str_repeat('a_', 31).'%', str_repeat('a_', 31).'\\%'],
+]);
+
+test('mysql with partial revokes gets the plain name', function () {
+    $ssh = SSH::fake();
+
+    $ssh->exec(view('ssh.services.database.mysql.link', ['username' => 'app', 'host' => 'localhost', 'database' => 'my_db']));
+
+    SSH::assertExecutedContains("SHOW GLOBAL VARIABLES LIKE 'partial_revokes'");
+    SSH::assertExecutedContains('GRANT ALL PRIVILEGES ON `my_db`.*');
+});
+
 function vitoPestFeatureDatabaseUserTestUsePostgresql(): void
 {
     test()->server->services()->where('type', Mysql::type())->delete();

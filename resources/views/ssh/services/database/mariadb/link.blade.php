@@ -5,10 +5,11 @@
         default => 'ALL PRIVILEGES'
     };
     $account = \App\Support\Sql::literal($username).'@'.\App\Support\Sql::literal($host);
-    $tables = \App\Support\Sql::identifier($database).'.*';
+    $plain = \App\Support\Sql::identifier($database).'.*';
+    $tables = \App\Support\Sql::grantPattern($database).'.*';
 @endphp
 
-if ! echo {{ base64_encode("REVOKE ALL PRIVILEGES ON {$tables} FROM {$account};") }} | base64 -d | sudo mariadb --binary-mode; then
+if ! echo {{ base64_encode("REVOKE ALL PRIVILEGES ON {$plain} FROM {$account};\nREVOKE ALL PRIVILEGES ON {$tables} FROM {$account};") }} | base64 -d | sudo mariadb --binary-mode --force; then
     true
 fi
 

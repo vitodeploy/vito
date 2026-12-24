@@ -21,6 +21,15 @@ test('get users', function (string $name, string $version, string $output) {
     expect($users[0][0])->toEqual('vito');
 })->with('data');
 
+test('get users shows the names of databases and not the patterns of grants', function (string $name) {
+    $database = $this->server->database();
+    $database->update(['name' => $name]);
+
+    SSH::fake("User\tHost\tPrivileges\nvito\tlocalhost\tmy_db,my\\_db,a\\\\b,50\\%,performance\\_schema");
+
+    expect($database->handler()->getUsers()[0][2])->toBe('my_db,a\\b,50%');
+})->with(['mysql', 'mariadb']);
+
 /**
  * @return array<int, array<int, mixed>>
  */

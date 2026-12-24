@@ -15,6 +15,17 @@ class Sql
     }
 
     /**
+     * The database name for GRANT and REVOKE in MySQL and MariaDB, which read "_" and "%" in it as wildcards. They refuse
+     * more than 64 characters there, so a longer name keeps its "_", which only matches names of the same length.
+     */
+    public static function grantPattern(string $database): string
+    {
+        $escaped = addcslashes($database, '\\_%');
+
+        return self::identifier(mb_strlen($escaped) > 64 ? addcslashes($database, '\\%') : $escaped);
+    }
+
+    /**
      * A PostgreSQL connection string, because clients read a bare name with "=" in it as one.
      */
     public static function postgresConnection(string $database): string

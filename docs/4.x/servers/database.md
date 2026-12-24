@@ -125,6 +125,11 @@ Vito provides a simple interface to link users to databases. You can simply link
   <img src="../images/servers/server-database-users-link.light.webp" alt="Linking a database user to databases" width="512" height="216" loading="lazy" />
 </picture>
 
+:::info
+Before version 4.4.0, a link in MySQL or MariaDB to a database with `_` in its name, such as `my_app`, also gave access to databases
+with another character in that place, such as `my-app`. To limit an existing database user, link it to its databases again.
+:::
+
 ## Sync database users
 
 Sometimes you might need to create a database user manually on the server, or you might have created a user using the
