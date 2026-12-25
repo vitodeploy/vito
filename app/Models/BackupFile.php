@@ -2,9 +2,9 @@
 
 namespace App\Models;
 
-use App\Actions\Backup\ManageBackupFile;
 use App\Enums\BackupFileStatus;
 use App\Enums\BackupType;
+use App\Exceptions\StorageFileNotFound;
 use App\Facades\Notifier;
 use App\Notifications\FailedToDeleteBackupFileFromProvider;
 use App\StorageProviders\Dropbox;
@@ -51,27 +51,6 @@ class BackupFile extends AbstractModel
         'status' => BackupFileStatus::class,
     ];
 
-    protected static function booted(): void
-    {
-        static::created(function (BackupFile $backupFile): void {
-            $retained = fn () => $backupFile->backup->files()->whereNotIn('status', [
-                BackupFileStatus::DELETING,
-                BackupFileStatus::DELETE_FAILED,
-            ]);
-
-            /** @var ?BackupFile $newestExpired */
-            $newestExpired = $retained()->orderByDesc('id')->skip($backupFile->backup->keep_backups)->first();
-            if (! $newestExpired) {
-                return;
-            }
-
-            /** @var BackupFile $file */
-            foreach ($retained()->where('id', '<=', $newestExpired->id)->get() as $file) {
-                app(ManageBackupFile::class)->delete($file);
-            }
-        });
-    }
-
     public function isAvailable(): bool
     {
         return ! in_array(
@@ -83,6 +62,37 @@ class BackupFile extends AbstractModel
                 BackupFileStatus::DELETE_FAILED,
             ]
         );
+    }
+
+    /**
+     * A backup or restore job waits up to an hour for its turn (see
+     * UniqueQueue::retryUntil()), then runs up to its timeout. A file that
+     * hasn't changed since then has no active job. A job keeps the timeout it
+     * was queued with, so a setting below the default doesn't shorten this.
+     */
+    public static function staleBefore(): Carbon
+    {
+        return now()->subSeconds(2 * max(3600, (int) config('core.backup_run_timeout')));
+    }
+
+    /**
+     * Whether the restore that claimed the file at the given time still has it.
+     * A restore queued before an upgrade doesn't know the time, and may share
+     * the file with another one.
+     */
+    public function isRestoringSince(?string $claimedAt): bool
+    {
+        $file = $this->fresh();
+
+        if ($claimedAt === null) {
+            return in_array($file?->status, [
+                BackupFileStatus::RESTORING,
+                BackupFileStatus::RESTORED,
+                BackupFileStatus::RESTORE_FAILED,
+            ], true);
+        }
+
+        return $file?->status === BackupFileStatus::RESTORING && $file->getRawOriginal('updated_at') === $claimedAt;
     }
 
     public function isLocal(): bool
@@ -157,11 +167,17 @@ class BackupFile extends AbstractModel
         return $this->belongsTo(Backup::class);
     }
 
-    public function tempPath(?Server $server = null): string
+    public function tempPath(): string
     {
-        $extension = $this->getBackupExtension();
+        return '/home/'.$this->backup->server->getSshUser().'/'.$this->name.$this->getBackupExtension();
+    }
 
-        return '/home/'.($server ?? $this->backup->server)->getSshUser().'/'.$this->name.$extension;
+    /**
+     * Apart from tempPath(), which the run may still delete after storing the backup.
+     */
+    public function restoreTempPath(Server $server): string
+    {
+        return '/home/'.$server->getSshUser().'/restore-'.$this->id.$this->getBackupExtension();
     }
 
     public function path(): string
@@ -185,18 +201,34 @@ class BackupFile extends AbstractModel
         };
     }
 
+    /**
+     * A failed run stays failed when storage refuses to delete its file, so
+     * that it can never be restored, and retention tries again later. Its
+     * message keeps the reason of the failed run and adds the refusal once.
+     */
     public function deleteFile(): void
     {
+        $failedRun = $this->status === BackupFileStatus::FAILED;
+
         try {
             $storage = $this->backup->storage->provider()->ssh($this->backup->server);
             $storage->delete($this->path());
         } catch (Throwable $e) {
-            $this->status = BackupFileStatus::DELETE_FAILED;
-            $this->message = Str::limit($e->getMessage(), 1000);
-            $this->save();
-            Notifier::send($this->backup->server, new FailedToDeleteBackupFileFromProvider($this));
+            if (! $failedRun || ! $e instanceof StorageFileNotFound) {
+                $prefix = __('Your storage could not delete the file of this run:');
+                $alreadyReported = $failedRun && str_contains((string) $this->message, $prefix);
+                $this->status = $failedRun ? BackupFileStatus::FAILED : BackupFileStatus::DELETE_FAILED;
+                $this->message = $failedRun
+                    ? ltrim(rtrim(Str::before((string) $this->message, $prefix))."\n".$prefix.' '.Str::limit($e->getMessage(), 1000))
+                    : Str::limit($e->getMessage(), 1000);
+                $this->save();
 
-            return;
+                if (! $alreadyReported) {
+                    Notifier::send($this->backup->server, new FailedToDeleteBackupFileFromProvider($this));
+                }
+
+                return;
+            }
         }
 
         $this->delete();

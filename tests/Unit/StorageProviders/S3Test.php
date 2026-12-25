@@ -63,7 +63,7 @@ test('s3 ssh commands quote credentials and paths', function (): void {
     SSH::assertExecutedContains('export AWS_ACCESS_KEY_ID='.escapeshellarg($probe));
     SSH::assertExecutedContains('export AWS_SECRET_ACCESS_KEY='.escapeshellarg($probe));
     SSH::assertExecutedContains("'s3://fake-bucket/backups/it_s_here.tar.gz' ".escapeshellarg('/tmp/'.$probe));
-    SSH::assertExecutedContains("aws s3 rm 's3://fake-bucket/backups/it_s_here.tar.gz'");
+    SSH::assertExecutedContains("aws s3 rm 's3://fake-bucket/backups/it_s_here.tar.gz' --cli-connect-timeout ");
     SSH::assertNotExecutedContains('&amp;');
 });
 

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Actions\Backup\DownloadBackupFile;
+use App\Actions\Backup\ManageBackupFile;
 use App\Actions\Backup\RestoreBackup;
 use App\Http\Resources\BackupFileResource;
 use App\Http\Resources\BackupResource;
@@ -69,7 +70,7 @@ class BackupFileController extends Controller
 
         $this->authorize('delete', $backupFile);
 
-        $backupFile->deleteFile();
+        app(ManageBackupFile::class)->deleteNow($backupFile);
 
         return back()
             ->with('success', 'File deleted successfully.');

@@ -9,10 +9,14 @@ use App\Enums\BackupStatus;
 use App\Enums\BackupType;
 use App\Enums\DatabaseStatus;
 use App\Enums\ServerStatus;
+use App\Events\SocketEvent;
+use App\Facades\Notifier;
 use App\Facades\SSH;
 use App\Jobs\Backup\DeleteFileJob;
+use App\Jobs\Backup\DeleteJob;
 use App\Jobs\Backup\RestoreDatabaseJob;
 use App\Jobs\Backup\RestoreFileJob;
+use App\Jobs\Backup\RunJob;
 use App\Models\Backup;
 use App\Models\BackupFile;
 use App\Models\Database;
@@ -20,13 +24,18 @@ use App\Models\Project;
 use App\Models\Server;
 use App\Models\StorageProvider;
 use App\Models\User;
+use App\Notifications\FailedToDeleteBackupFileFromProvider;
+use App\Services\Database\Database as DatabaseHandler;
 use App\SSH\Storage\S3 as S3Storage;
 use App\StorageProviders\Local;
 use App\StorageProviders\S3;
+use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Testing\TestResponse;
 use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia;
@@ -34,6 +43,7 @@ use Inertia\Testing\AssertableInertia;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    Http::fake(['*/ws/broadcast' => Http::response()]);
     $this->storageProvider = StorageProvider::factory()->create([
         'user_id' => $this->user->id,
     ]);
@@ -399,7 +409,7 @@ test('restore database backup', function (string $db, string $version) {
         ]),
         '*' => Http::response([], 200),
     ]);
-    SSH::fake();
+    SSH::fake('{"id": "id:a4ayc", "size": 1024}');
 
     vitoPestFeatureBackupTestSetupDatabase($db, $version);
 
@@ -444,7 +454,7 @@ test('database backup and restore are streamed', function (string $db, string $v
         ]),
         '*' => Http::response([], 200),
     ]);
-    SSH::fake();
+    SSH::fake('{"id": "id:a4ayc", "size": 1024}');
 
     vitoPestFeatureBackupTestSetupDatabase($db, $version);
 
@@ -1081,7 +1091,7 @@ test('temp path uses target server ssh user', function () {
     ]);
 
     expect($this->backupFile->tempPath())->toStartWith('/home/vito/');
-    expect($this->backupFile->tempPath($targetServer))->toStartWith('/home/other-user/');
+    expect($this->backupFile->restoreTempPath($targetServer))->toStartWith('/home/other-user/');
 });
 
 test('version gte', function (string $target, string $source, bool $expected) {
@@ -1181,62 +1191,853 @@ dataset('data', function () {
     ];
 });
 
-test('retention does not re-dispatch deletion for files already being deleted', function () {
+function vitoPestFeatureBackupTestKeep(int $keep): void
+{
+    test()->storageProvider->update(['provider' => Local::id(), 'credentials' => ['path' => '/home/vito/backups']]);
+    test()->backup->update(['keep_backups' => $keep]);
+}
+
+/**
+ * @return array<int, BackupFile>
+ */
+function vitoPestFeatureBackupTestFiles(BackupFileStatus ...$statuses): array
+{
+    return array_map(fn (BackupFileStatus $status): BackupFile => BackupFile::factory()->create([
+        'backup_id' => test()->backup->id,
+        'status' => $status,
+    ]), $statuses);
+}
+
+function vitoPestFeatureBackupTestFailedRun(): BackupFile
+{
+    SSH::fake()->execWillFail('mkdir -p');
+    $file = app(RunBackup::class)->run(test()->backup);
+    SSH::fake();
+
+    return $file->refresh();
+}
+
+test('starting a run deletes nothing and storing it deletes the oldest backup', function () {
     Bus::fake();
+    SSH::fake();
+    vitoPestFeatureBackupTestKeep(1);
 
-    $backup = Backup::factory()->create([
-        'type' => BackupType::FILE,
-        'server_id' => $this->server->id,
-        'storage_id' => $this->storageProvider->id,
-        'path' => '/home/vito/example.com',
-        'status' => null,
-        'keep_backups' => 1,
-    ]);
+    $new = app(RunBackup::class)->run($this->backup);
 
-    $old = BackupFile::factory()->create([
-        'backup_id' => $backup->id,
-        'status' => BackupFileStatus::CREATED,
-    ]);
-    BackupFile::factory()->create([
-        'backup_id' => $backup->id,
-        'status' => BackupFileStatus::CREATED,
-    ]);
+    expect($this->backupFile->refresh()->status)->toBe(BackupFileStatus::CREATED);
+    Bus::assertNotDispatched(DeleteFileJob::class);
 
-    expect($old->refresh()->status)->toBe(BackupFileStatus::DELETING);
+    (new RunJob($new, $this->backup))->handle();
+
+    expect($new->refresh()->status)->toBe(BackupFileStatus::CREATED)
+        ->and($this->backupFile->refresh()->status)->toBe(BackupFileStatus::DELETING);
     Bus::assertDispatchedTimes(DeleteFileJob::class, 1);
-
-    BackupFile::factory()->create([
-        'backup_id' => $backup->id,
-        'status' => BackupFileStatus::CREATED,
-    ]);
-
-    Bus::assertDispatchedTimes(DeleteFileJob::class, 2);
 });
 
-test('retention neither re-dispatches nor counts failed files toward the keep limit', function () {
-    Bus::fake();
+test('failed runs delete nothing and a stored one also deletes older failed entries', function () {
+    vitoPestFeatureBackupTestKeep(2);
+    [$second] = vitoPestFeatureBackupTestFiles(BackupFileStatus::CREATED);
 
-    $this->backup->update(['keep_backups' => 2]);
-    $failed = BackupFile::factory()->create([
-        'backup_id' => $this->backup->id,
-        'status' => BackupFileStatus::DELETE_FAILED,
-    ]);
+    $failed = array_map(fn (): BackupFile => vitoPestFeatureBackupTestFailedRun(), range(1, 4));
 
-    BackupFile::factory()->create([
-        'backup_id' => $this->backup->id,
-        'status' => BackupFileStatus::CREATED,
-    ]);
+    expect($failed[3]->status)->toBe(BackupFileStatus::FAILED)
+        ->and($this->backup->files()->pluck('id')->all())
+        ->toBe([$this->backupFile->id, $second->id, ...array_column($failed, 'id')]);
 
-    $this->assertDatabaseHas('backup_files', [
-        'id' => $this->backupFile->id,
-        'status' => BackupFileStatus::CREATED->value,
-    ]);
-    $this->assertDatabaseHas('backup_files', [
-        'id' => $failed->id,
-        'status' => BackupFileStatus::DELETE_FAILED->value,
-    ]);
+    $third = app(RunBackup::class)->run($this->backup);
+
+    expect($this->backup->files()->pluck('id')->all())->toBe([$second->id, $failed[3]->id, $third->id]);
+
+    $fourth = app(RunBackup::class)->run($this->backup);
+
+    expect($this->backup->files()->pluck('id')->all())->toBe([$third->id, $fourth->id]);
+});
+
+test('a lower number to keep applies after the next stored backup', function () {
+    [$second, $third] = vitoPestFeatureBackupTestFiles(BackupFileStatus::CREATED, BackupFileStatus::RESTORED);
+    vitoPestFeatureBackupTestKeep(1);
+
+    $failed = vitoPestFeatureBackupTestFailedRun();
+
+    expect($this->backup->files()->pluck('id')->all())
+        ->toBe([$this->backupFile->id, $second->id, $third->id, $failed->id]);
+
+    $new = app(RunBackup::class)->run($this->backup);
+
+    expect($this->backup->files()->pluck('id')->all())->toBe([$new->id]);
+});
+
+test('retention uses the number to keep at the end of the run', function () {
+    SSH::fake();
+    vitoPestFeatureBackupTestKeep(1);
+    [$new] = vitoPestFeatureBackupTestFiles(BackupFileStatus::CREATING);
+    $new->load('backup');
+    $job = new RunJob($new, $this->backup);
+    Backup::query()->whereKey($this->backup->id)->update(['keep_backups' => 5]);
+
+    $job->handle();
+
+    $this->assertModelExists($this->backupFile);
+});
+
+test('runs of one backup that finish out of order keep the newest', function () {
+    SSH::fake();
+    vitoPestFeatureBackupTestKeep(1);
+    [$first, $second] = vitoPestFeatureBackupTestFiles(BackupFileStatus::CREATING, BackupFileStatus::CREATING);
+
+    (new RunJob($second, $this->backup))->handle();
+
+    expect($this->backup->files()->pluck('id')->all())->toBe([$first->id, $second->id]);
+
+    (new RunJob($first, $this->backup))->handle();
+
+    expect($this->backup->files()->pluck('id')->all())->toBe([$second->id]);
+});
+
+test('retention skips a file being restored until a later run', function () {
+    SSH::fake();
+    vitoPestFeatureBackupTestKeep(1);
+    $stale = $this->backupFile->fresh();
+    $this->backupFile->update(['status' => BackupFileStatus::RESTORING]);
+
+    app(ManageBackupFile::class)->delete($stale);
+    app(RunBackup::class)->run($this->backup);
+
+    expect($this->backupFile->refresh()->status)->toBe(BackupFileStatus::RESTORING);
+
+    $this->backupFile->update(['status' => BackupFileStatus::RESTORED]);
+    $new = app(RunBackup::class)->run($this->backup);
+
+    expect($this->backup->files()->pluck('id')->all())->toBe([$new->id]);
+});
+
+test('retention neither re-dispatches nor counts files being deleted or whose deletion failed', function () {
+    Bus::fake([DeleteFileJob::class]);
+    SSH::fake();
+    vitoPestFeatureBackupTestKeep(2);
+    [$deleting, $deleteFailed] = vitoPestFeatureBackupTestFiles(BackupFileStatus::DELETING, BackupFileStatus::DELETE_FAILED);
+
+    app(RunBackup::class)->run($this->backup);
+
+    expect($this->backupFile->refresh()->status)->toBe(BackupFileStatus::CREATED)
+        ->and($deleting->refresh()->status)->toBe(BackupFileStatus::DELETING)
+        ->and($deleteFailed->refresh()->status)->toBe(BackupFileStatus::DELETE_FAILED);
     Bus::assertNotDispatched(DeleteFileJob::class);
 });
+
+test('a failed entry stays failed until storage deletes its file', function () {
+    Notification::fake();
+    vitoPestFeatureBackupTestKeep(1);
+    $error = 'SSH command failed with an error';
+    $this->backupFile->forceFill(['status' => BackupFileStatus::FAILED, 'message' => $error])->save();
+    $expired = $this->backupFile;
+    [$latest] = vitoPestFeatureBackupTestFiles(BackupFileStatus::CREATED);
+
+    SSH::fake()->execWillFail();
+    app(ManageBackupFile::class)->deleteExpired($latest);
+    app(ManageBackupFile::class)->deleteExpired($latest);
+
+    expect($expired->refresh())
+        ->status->toBe(BackupFileStatus::FAILED)
+        ->message->toStartWith($error."\nYour storage could not delete the file of this run: ")
+        ->and(substr_count($expired->message, 'Your storage'))->toBe(1);
+    Notification::assertSentToTimes($this->notificationChannel, FailedToDeleteBackupFileFromProvider::class, 1);
+
+    SSH::fake();
+    app(ManageBackupFile::class)->deleteExpired($latest);
+
+    $this->assertModelMissing($expired);
+    expect($this->backup->files()->pluck('id')->all())->toBe([$latest->id]);
+});
+
+test('an entry whose deletion still waits gets no second job', function () {
+    Bus::fake([DeleteFileJob::class]);
+    vitoPestFeatureBackupTestKeep(1);
+    $this->backupFile->update(['status' => BackupFileStatus::FAILED]);
+    [$latest] = vitoPestFeatureBackupTestFiles(BackupFileStatus::CREATED);
+
+    app(ManageBackupFile::class)->deleteExpired($latest);
+    app(ManageBackupFile::class)->deleteExpired($latest);
+
+    Bus::assertDispatchedTimes(DeleteFileJob::class, 1);
+});
+
+test('a refused entry is tried again when its deletion has ended', function () {
+    vitoPestFeatureBackupTestKeep(1);
+    $this->backupFile->update(['status' => BackupFileStatus::FAILED]);
+    [$latest] = vitoPestFeatureBackupTestFiles(BackupFileStatus::CREATED);
+    SSH::fake()->execWillFail();
+    app(ManageBackupFile::class)->deleteExpired($latest);
+
+    Bus::fake([DeleteFileJob::class]);
+    app(ManageBackupFile::class)->deleteExpired($latest);
+
+    Bus::assertDispatchedTimes(DeleteFileJob::class, 1);
+});
+
+test('a database that reports no change for a repeated status does not block a deletion', function (BackupFileStatus $status) {
+    SSH::fake();
+    vitoPestFeatureBackupTestKeep(1);
+    $this->backupFile->update(['status' => $status]);
+    DB::statement('CREATE TRIGGER unchanged_rows BEFORE UPDATE ON backup_files BEGIN SELECT RAISE(IGNORE); END');
+
+    app(ManageBackupFile::class)->deleteWithBackup($this->backupFile);
+
+    $this->assertModelMissing($this->backupFile);
+})->with([BackupFileStatus::FAILED, BackupFileStatus::DELETING]);
+
+test('retention tries a few failed entries at a time, in turns', function () {
+    Bus::fake([DeleteFileJob::class]);
+    vitoPestFeatureBackupTestKeep(1);
+    $this->backupFile->delete();
+    $files = vitoPestFeatureBackupTestFiles(...array_fill(0, 14, BackupFileStatus::FAILED), ...[BackupFileStatus::CREATED]);
+    $tried = fn (): array => Bus::dispatched(DeleteFileJob::class)
+        ->map(fn (DeleteFileJob $job): int => (fn (): int => $this->file->id)->call($job))
+        ->all();
+
+    $this->travel(1)->minutes();
+    app(ManageBackupFile::class)->deleteExpired(end($files));
+    expect($tried())->toBe(array_map(fn (BackupFile $file): int => $file->id, array_slice($files, 0, 10)));
+
+    $this->travel(3)->hours();
+    app(ManageBackupFile::class)->deleteExpired(end($files));
+    expect(array_unique($tried()))->toHaveCount(14);
+});
+
+test('a deletion of a failed run that is cut off never makes it restorable', function () {
+    Bus::fake();
+    Notification::fake();
+    vitoPestFeatureBackupTestKeep(1);
+    $this->backupFile->update(['status' => BackupFileStatus::FAILED]);
+
+    app(ManageBackupFile::class)->delete($this->backupFile);
+    $this->travel(3)->hours();
+    $this->artisan('backups:reconcile');
+    (new DeleteFileJob($this->backupFile->refresh()))->failed(new Exception('The worker died'));
+
+    expect($this->backupFile->refresh()->status)->toBe(BackupFileStatus::FAILED);
+    expect(fn () => app(RestoreBackup::class)->restore($this->backupFile, [
+        'path' => '/home/vito/restored',
+        'owner' => 'vito:vito',
+        'permissions' => '755',
+    ]))->toThrow(ValidationException::class);
+});
+
+test('a missing file counts as deleted for a failed run only', function (string $provider, BackupFileStatus $status, ?BackupFileStatus $expected) {
+    $this->storageProvider->update(['provider' => $provider, 'credentials' => ['host' => 'h', 'port' => 21, 'username' => 'u', 'password' => 'p', 'path' => '/b', 'ssl' => false, 'passive' => true]]);
+    $this->backupFile->update(['status' => $status]);
+    SSH::fake('vito-storage-file-not-found')->execWillFail(' -Q ');
+
+    app(ManageBackupFile::class)->delete($this->backupFile);
+
+    expect($this->backupFile->fresh()?->status)->toBe($expected);
+})->with(['ftp', 'sftp'])->with([
+    'failed run' => [BackupFileStatus::FAILED, null],
+    'stored backup' => [BackupFileStatus::CREATED, BackupFileStatus::DELETE_FAILED],
+]);
+
+test('a failed run leaves nothing in storage', function (string $failingCommand) {
+    vitoPestFeatureBackupTestKeep(5);
+    SSH::fake()->execWillFail($failingCommand);
+
+    $file = app(RunBackup::class)->run($this->backup);
+
+    expect($file->refresh()->status)->toBe(BackupFileStatus::FAILED);
+    SSH::assertExecutedContains('rm -rf '.escapeshellarg($file->path()));
+    SSH::assertNotExecutedContains('rm -rf '.escapeshellarg($this->backupFile->path()));
+})->with(['upload' => 'mkdir -p', 'archive' => 'tar ']);
+
+test('an uploaded backup stays usable when its temporary file cannot be deleted', function (BackupType $type) {
+    vitoPestFeatureBackupTestKeep(1);
+    $old = $this->backupFile;
+    if ($type === BackupType::DATABASE) {
+        $old = vitoPestFeatureBackupTestDatabaseBackupFile(storage: $this->storageProvider->refresh());
+        $old->backup->update(['keep_backups' => 1]);
+    }
+    $new = BackupFile::factory()->create(['backup_id' => $old->backup_id, 'status' => BackupFileStatus::CREATING]);
+    $ssh = SSH::fake('1024');
+    BackupFile::updated(fn (BackupFile $file) => $file->is($new) && $ssh->execWillFail('rm -rf '.escapeshellarg($new->tempPath())));
+
+    (new RunJob($new, $old->backup->fresh()))->handle();
+
+    expect($new->refresh())->status->toBe(BackupFileStatus::CREATED)->size->toBe(1024);
+    $this->assertModelMissing($old);
+    SSH::assertNotExecutedContains('rm -rf '.escapeshellarg($new->path()));
+    $this->assertDatabaseHas('server_logs', ['type' => 'cleanup-failed-backup']);
+})->with([BackupType::DATABASE, BackupType::FILE]);
+
+test('a run that waited while its backup was being deleted is running again when it uploads', function () {
+    vitoPestFeatureBackupTestKeep(5);
+    [$file] = vitoPestFeatureBackupTestFiles(BackupFileStatus::FAILED);
+    $file->forceFill(['message' => 'An old error'])->save();
+    Event::fake([SocketEvent::class]);
+    SSH::fake('1024');
+
+    (new RunJob($file, $this->backup))->handle();
+
+    $updates = Event::dispatched(SocketEvent::class, fn (SocketEvent $event): bool => $event->data->type === 'backup-file.updated')
+        ->map(fn (array $arguments): array => $arguments[0]->data->toArray()['data'])
+        ->map(fn (array $data): array => [$data['status'], $data['message']])
+        ->values()
+        ->all();
+    expect($updates)->toBe([['creating', null], ['created', null]]);
+});
+
+test('a plugin database that stores a backup by itself still ends in a usable backup', function () {
+    SSH::fake();
+    $file = vitoPestFeatureBackupTestDatabaseBackupFile();
+    $file->update(['status' => BackupFileStatus::CREATING]);
+    $handler = Mockery::mock(DatabaseHandler::class);
+    $handler->shouldReceive('runBackup')->once();
+    $service = Mockery::mock($file->backup->server->database())->makePartial();
+    $service->shouldReceive('handler')->andReturn($handler);
+    $server = Mockery::mock($file->backup->server)->makePartial();
+    $server->shouldReceive('database')->andReturn($service);
+    $backup = $file->backup->setRelation('server', $server);
+
+    (new RunJob($file, $backup))->handle();
+
+    expect($file->refresh()->status)->toBe(BackupFileStatus::CREATED);
+});
+
+test('a failed run is reported before its storage is cleaned up, also when reporting fails', function () {
+    $order = null;
+    vitoPestFeatureBackupTestKeep(1);
+    $this->backupFile->update(['status' => BackupFileStatus::CREATING]);
+    Notifier::shouldReceive('send')->once()->andReturnUsing(function () use (&$order): void {
+        $order = SSH::getExecutedCommands();
+
+        throw new Exception('Webhook unreachable');
+    });
+    SSH::fake();
+
+    expect(fn () => (new RunJob($this->backupFile, $this->backup))->failed(new Exception('Unreachable')))
+        ->toThrow('Webhook unreachable')
+        ->and($order)->toBe([]);
+    SSH::assertExecutedContains('rm -rf '.escapeshellarg($this->backupFile->path()));
+});
+
+test('a worker that dies after storing a backup does not keep older backups', function () {
+    Bus::fake([DeleteFileJob::class]);
+    Event::fake([SocketEvent::class]);
+    SSH::fake();
+    vitoPestFeatureBackupTestKeep(1);
+    [$new] = vitoPestFeatureBackupTestFiles(BackupFileStatus::CREATED);
+
+    (new RunJob($new, $this->backup))->failed(new Exception('The worker died'));
+
+    Event::assertDispatched(SocketEvent::class, fn (SocketEvent $event): bool => $event->data->type === 'backup-file.updated');
+    expect($new->refresh()->status)->toBe(BackupFileStatus::CREATED)
+        ->and($this->backupFile->refresh()->status)->toBe(BackupFileStatus::DELETING);
+});
+
+test('a restore that cannot be queued gives the file back', function () {
+    Http::fake();
+    $this->backupFile->forceFill(['status' => BackupFileStatus::RESTORE_FAILED, 'message' => 'No space', 'restored_to' => '/old'])->save();
+    Event::fake([SocketEvent::class]);
+    $this->mock(Dispatcher::class)->shouldReceive('dispatch')->andThrow(new RuntimeException('The queue is down'));
+
+    expect(fn () => app(RestoreBackup::class)->restore($this->backupFile, [
+        'path' => '/home/vito/restored',
+        'owner' => 'vito:vito',
+        'permissions' => '755',
+    ]))->toThrow(RuntimeException::class, 'The queue is down')
+        ->and(BackupFile::query()->find($this->backupFile->id)->only(['status', 'message', 'restored_to']))
+        ->toBe(['status' => BackupFileStatus::RESTORE_FAILED, 'message' => 'No space', 'restored_to' => '/old'])
+        ->and(Event::dispatched(SocketEvent::class)->last()[0]->data->data['status'])->toBe('restore_failed');
+});
+
+test('a restore that cannot be queued gives back what the database held, not what was loaded', function () {
+    Http::fake();
+    $stale = $this->backupFile->fresh();
+    $this->backupFile->forceFill(['status' => BackupFileStatus::RESTORED, 'message' => 'A note', 'restored_to' => '/newer'])->save();
+    $this->mock(Dispatcher::class)->shouldReceive('dispatch')->andThrow(new RuntimeException('The queue is down'));
+
+    expect(fn () => app(RestoreBackup::class)->restore($stale, [
+        'path' => '/home/vito/restored',
+        'owner' => 'vito:vito',
+        'permissions' => '755',
+    ]))->toThrow(RuntimeException::class)
+        ->and($this->backupFile->fresh()->only(['status', 'message', 'restored_to']))
+        ->toBe(['status' => BackupFileStatus::RESTORED, 'message' => 'A note', 'restored_to' => '/newer']);
+});
+
+test('a restore is refused once the deletion of its backup started', function () {
+    Http::fake();
+    Bus::fake();
+    $this->backupFile->load('backup');
+    app(ManageBackup::class)->delete($this->backup->fresh());
+
+    expect(fn () => app(RestoreBackup::class)->restore($this->backupFile, [
+        'path' => '/home/vito/restored',
+        'owner' => 'vito:vito',
+        'permissions' => '755',
+    ]))->toThrow(ValidationException::class, 'This backup file is not available for restore.')
+        ->and($this->backupFile->refresh()->status)->toBe(BackupFileStatus::CREATED);
+    Bus::assertNotDispatched(RestoreFileJob::class);
+});
+
+test('deleting a backup keeps a file whose restore started meanwhile', function () {
+    Http::fake();
+    vitoPestFeatureBackupTestKeep(5);
+    [$second, $third] = vitoPestFeatureBackupTestFiles(BackupFileStatus::CREATED, BackupFileStatus::CREATED);
+    $this->backup->update(['status' => BackupStatus::DELETING]);
+    SSH::fake();
+    BackupFile::deleted(fn () => BackupFile::query()->whereKey($second->id)->update(['status' => BackupFileStatus::RESTORING]));
+
+    (new DeleteJob($this->backup))->handle();
+
+    expect($this->backup->files()->pluck('id')->all())->toBe([$second->id])
+        ->and($second->refresh()->status)->toBe(BackupFileStatus::RESTORING)
+        ->and($this->backup->refresh()->status)->toBeNull();
+    SSH::assertExecutedContains('rm -rf '.escapeshellarg($third->path()));
+    SSH::assertNotExecutedContains('rm -rf '.escapeshellarg($second->path()));
+    $this->assertDatabaseHas('server_logs', ['type' => 'delete-backup-incomplete']);
+});
+
+test('deleting a backup also takes unfinished runs and deletions that were cut off', function () {
+    Http::fake();
+    vitoPestFeatureBackupTestKeep(5);
+    SSH::fake();
+    vitoPestFeatureBackupTestFiles(BackupFileStatus::CREATING, BackupFileStatus::DELETING, BackupFileStatus::DELETE_FAILED);
+
+    app(ManageBackup::class)->delete($this->backup);
+
+    $this->assertModelMissing($this->backup);
+    $this->assertDatabaseMissing('backup_files', ['backup_id' => $this->backup->id]);
+});
+
+test('deleting a backup keeps what storage cannot delete, and an unfinished run is never restorable', function (BackupFileStatus $current, BackupFileStatus $expected) {
+    Http::fake();
+    vitoPestFeatureBackupTestKeep(5);
+    [$file] = vitoPestFeatureBackupTestFiles(BackupFileStatus::CREATING);
+    SSH::fake()->execWillFail($file->path());
+    BackupFile::deleted(fn () => BackupFile::query()->whereKey($file->id)->update(['status' => $current]));
+
+    (new DeleteJob($this->backup))->handle();
+
+    expect($file->refresh()->status)->toBe($expected)
+        ->and($this->backup->refresh()->status)->toBeNull();
+})->with([
+    'stored since it was loaded' => [BackupFileStatus::CREATED, BackupFileStatus::DELETE_FAILED],
+    'failed since it was loaded' => [BackupFileStatus::FAILED, BackupFileStatus::FAILED],
+    'never started' => [BackupFileStatus::CREATING, BackupFileStatus::FAILED],
+]);
+
+test('a failed deletion of a backup leaves a file alone that is being deleted by hand', function () {
+    vitoPestFeatureBackupTestKeep(5);
+    $this->backupFile->update(['status' => BackupFileStatus::DELETING]);
+    $this->travel(11)->minutes();
+    [$byHand] = vitoPestFeatureBackupTestFiles(BackupFileStatus::DELETING);
+    $this->travel(1)->minutes();
+    $this->backup->update(['status' => BackupStatus::DELETING]);
+    [$ofTheJob] = vitoPestFeatureBackupTestFiles(BackupFileStatus::DELETING);
+
+    (new DeleteJob($this->backup->fresh()))->failed(new Exception('Timed out'));
+
+    expect($this->backupFile->refresh()->status)->toBe(BackupFileStatus::DELETE_FAILED)
+        ->and($byHand->refresh()->status)->toBe(BackupFileStatus::DELETING)
+        ->and($ofTheJob->refresh()->status)->toBe(BackupFileStatus::DELETE_FAILED);
+});
+
+test('a lost deletion stops blocking the backup without the reconcile command', function () {
+    Bus::fake();
+    Http::fake();
+    app(ManageBackup::class)->delete($this->backup);
+    $this->travel(121)->minutes();
+
+    app(RunBackup::class)->run($this->backup);
+    app(RestoreBackup::class)->restore($this->backupFile, ['path' => '/home/vito/restored', 'owner' => 'vito:vito', 'permissions' => '755']);
+    Bus::assertDispatched(RestoreFileJob::class);
+
+    $this->backupFile->update(['status' => BackupFileStatus::RESTORED]);
+    app(ManageBackup::class)->delete($this->backup);
+    Bus::assertDispatchedTimes(DeleteJob::class, 2);
+});
+
+test('an ftp folder that cannot be opened never makes a file count as missing', function () {
+    $this->storageProvider->update(['provider' => 'ftp', 'credentials' => ['host' => 'h', 'port' => 21, 'username' => 'u', 'password' => 'p', 'path' => '/b', 'ssl' => false, 'passive' => true]]);
+    $this->backupFile->update(['status' => BackupFileStatus::FAILED]);
+    SSH::fake()->execWillFail(' -Q ');
+
+    app(ManageBackupFile::class)->delete($this->backupFile);
+
+    expect($this->backupFile->refresh()->status)->toBe(BackupFileStatus::FAILED);
+    SSH::assertExecutedContains('look_for '.escapeshellarg(basename($this->backupFile->path())));
+});
+
+test('two restores of one file that were queued before an upgrade both run', function () {
+    SSH::fake();
+    vitoPestFeatureBackupTestKeep(5);
+    $this->backupFile->update(['status' => BackupFileStatus::RESTORING]);
+    $jobs = array_map(function (string $path): RestoreFileJob {
+        $job = new RestoreFileJob($this->backupFile, $path, 'vito:vito', '755');
+        (fn () => $this->claimedAt = null)->call($job);
+
+        return $job;
+    }, ['/home/vito/one', '/home/vito/two']);
+
+    array_walk($jobs, fn (RestoreFileJob $job) => $job->handle());
+
+    SSH::assertExecutedContains('/home/vito/one');
+    SSH::assertExecutedContains('/home/vito/two');
+});
+
+test('a restore never shares its temporary file with the run that stored the backup', function () {
+    SSH::fake();
+    vitoPestFeatureBackupTestKeep(5);
+
+    app(RestoreBackup::class)->restore($this->backupFile, ['path' => '/home/vito/restored', 'owner' => 'vito:vito', 'permissions' => '755']);
+
+    expect($this->backupFile->refresh()->status)->toBe(BackupFileStatus::RESTORED);
+    SSH::assertExecutedContains(escapeshellarg($this->backupFile->restoreTempPath($this->server)));
+    SSH::assertNotExecutedContains($this->backupFile->tempPath());
+});
+
+test('a restore that breaks right after its claim does not keep the file', function () {
+    Bus::fake();
+    vitoPestFeatureBackupTestKeep(5);
+    $reads = 0;
+    BackupFile::retrieved(function (BackupFile $file) use (&$reads): void {
+        if (BackupFile::query()->toBase()->where('id', $file->id)->value('status') === 'restoring' && $reads++ === 0) {
+            throw new RuntimeException('The database went away');
+        }
+    });
+
+    expect(fn () => app(RestoreBackup::class)->restore($this->backupFile, ['path' => '/home/vito/restored', 'owner' => 'vito:vito', 'permissions' => '755']))
+        ->toThrow(RuntimeException::class);
+
+    expect(BackupFile::query()->toBase()->where('id', $this->backupFile->id)->value('status'))->toBe('created');
+});
+
+test('an old restore job neither fails nor runs a newer restore', function () {
+    SSH::fake();
+    vitoPestFeatureBackupTestKeep(5);
+    Notification::fake();
+    $this->backupFile->update(['status' => BackupFileStatus::RESTORING]);
+    $old = new RestoreFileJob($this->backupFile->fresh(), '/home/vito/restored', 'vito:vito', '755');
+    $this->travel(3)->hours();
+    $this->artisan('backups:reconcile');
+    $this->backupFile->refresh()->update(['status' => BackupFileStatus::RESTORING]);
+    Notification::fake();
+
+    $old->failed(new Exception('Too late'));
+    $old->handle();
+
+    expect($this->backupFile->refresh()->status)->toBe(BackupFileStatus::RESTORING)
+        ->and(SSH::getExecutedCommands())->toBe([]);
+    Notification::assertNothingSent();
+
+    (new RestoreFileJob($this->backupFile, '/home/vito/restored', 'vito:vito', '755'))->handle();
+
+    expect($this->backupFile->refresh()->status)->toBe(BackupFileStatus::RESTORED);
+});
+
+test('a backup whose deletion cannot be queued is available again', function () {
+    Http::fake();
+    Event::fake([SocketEvent::class]);
+    $this->mock(Dispatcher::class)->shouldReceive('dispatch')->andThrow(new RuntimeException('The queue is down'));
+
+    expect(fn () => app(ManageBackup::class)->delete($this->backup))->toThrow(RuntimeException::class, 'The queue is down')
+        ->and($this->backup->fresh()->status)->toBeNull()
+        ->and(Event::dispatched(SocketEvent::class)->last()[0]->data->data['status'])->toBeNull();
+});
+
+test('a second request to delete a backup is refused', function () {
+    Bus::fake();
+    Http::fake();
+    $stale = $this->backup->fresh();
+    app(ManageBackup::class)->delete($this->backup);
+
+    expect(fn () => app(ManageBackup::class)->delete($stale))->toThrow(ValidationException::class)
+        ->and($this->backup->refresh()->status)->toBe(BackupStatus::DELETING);
+    Bus::assertDispatchedTimes(DeleteJob::class, 1);
+});
+
+test('a backup being deleted starts no new run', function () {
+    Http::fake();
+    Bus::fake();
+    SSH::fake();
+    $this->actingAs($this->user);
+    [$queued] = vitoPestFeatureBackupTestFiles(BackupFileStatus::CREATING);
+    $this->backup->update(['status' => BackupStatus::DELETING]);
+
+    $this->post(route('backups.run', [$this->server, $this->backup]))->assertSessionHasErrors('backup');
+    (new RunJob($queued, $this->backup))->handle();
+
+    expect($this->backup->files()->count())->toBe(2)
+        ->and($queued->refresh()->status)->toBe(BackupFileStatus::CREATING)
+        ->and(SSH::getExecutedCommands())->toBe([]);
+});
+
+test('a late deletion job leaves a file alone that is no longer being deleted', function () {
+    Http::fake();
+    SSH::fake();
+    $this->backupFile->update(['status' => BackupFileStatus::RESTORING]);
+    $job = new DeleteFileJob($this->backupFile);
+
+    $job->handle();
+    $job->failed(new Exception('Too late'));
+
+    expect($this->backupFile->refresh()->status)->toBe(BackupFileStatus::RESTORING)
+        ->and(SSH::getExecutedCommands())->toBe([]);
+});
+
+test('a late restore job leaves a file alone that is no longer being restored', function (BackupFileStatus $status) {
+    Http::fake();
+    SSH::fake();
+    Notification::fake();
+    $this->backupFile->update(['status' => $status]);
+    $job = new RestoreFileJob($this->backupFile, '/home/vito/restored', 'vito:vito', '755');
+
+    $job->handle();
+    $job->failed(new Exception('Too late'));
+
+    expect($this->backupFile->refresh()->status)->toBe($status)
+        ->and(SSH::getExecutedCommands())->toBe([]);
+    Notification::assertNothingSent();
+})->with([BackupFileStatus::DELETING, BackupFileStatus::RESTORED]);
+
+test('reconciling skips a file that changed since it was loaded', function () {
+    Http::fake();
+    Notification::fake();
+    $this->backupFile->update(['status' => BackupFileStatus::DELETING]);
+    [$second] = vitoPestFeatureBackupTestFiles(BackupFileStatus::DELETING);
+    $this->travel(3)->hours();
+    Event::listen(SocketEvent::class, fn () => BackupFile::query()
+        ->whereKey($second->id)
+        ->update(['status' => BackupFileStatus::RESTORING]));
+
+    $this->artisan('backups:reconcile');
+
+    expect($this->backupFile->refresh()->status)->toBe(BackupFileStatus::DELETE_FAILED)
+        ->and($second->refresh()->status)->toBe(BackupFileStatus::RESTORING);
+});
+
+test('a backup whose restore failed does not take the place of a usable one', function () {
+    Http::fake();
+    SSH::fake();
+    vitoPestFeatureBackupTestKeep(2);
+    [$restoreFailed] = vitoPestFeatureBackupTestFiles(BackupFileStatus::RESTORE_FAILED);
+
+    $third = app(RunBackup::class)->run($this->backup);
+
+    expect($this->backup->files()->pluck('id')->all())->toBe([$this->backupFile->id, $restoreFailed->id, $third->id]);
+
+    $fourth = app(RunBackup::class)->run($this->backup);
+
+    expect($this->backup->files()->pluck('id')->all())->toBe([$third->id, $fourth->id]);
+});
+
+test('a number to keep of zero from an older version keeps the new backup', function () {
+    Http::fake();
+    SSH::fake();
+    vitoPestFeatureBackupTestKeep(0);
+
+    $new = app(RunBackup::class)->run($this->backup);
+
+    expect($this->backup->files()->pluck('id')->all())->toBe([$new->id]);
+});
+
+test('update backup rejects an invalid schedule', function (array $input, string $field) {
+    $this->actingAs($this->user);
+
+    $this->patch(route('backups.update', [$this->server, $this->backup]), [
+        'interval' => '0 0 * * *',
+        'keep' => 3,
+        ...$input,
+    ])->assertSessionHasErrors($field);
+
+    expect($this->backup->refresh())->interval->toBe('0 * * * *')->keep_backups->toBe(10);
+})->with([
+    'none to keep' => [['keep' => 0], 'keep'],
+    'negative' => [['keep' => -1], 'keep'],
+    'not a number' => [['keep' => 'all'], 'keep'],
+    'a fraction' => [['keep' => 1.5], 'keep'],
+    'empty' => [['keep' => ''], 'keep'],
+    'unknown interval' => [['interval' => 'often'], 'interval'],
+    'empty interval' => [['interval' => ''], 'interval'],
+    'no custom interval' => [['interval' => 'custom'], 'custom_interval'],
+    'custom interval that is not text' => [['interval' => 'custom', 'custom_interval' => ['x']], 'custom_interval'],
+    'invalid custom interval' => [['interval' => 'custom', 'custom_interval' => 'often'], 'custom_interval'],
+]);
+
+test('update backup accepts a custom interval', function () {
+    $this->actingAs($this->user);
+
+    $this->patch(route('backups.update', [$this->server, $this->backup]), [
+        'interval' => 'custom',
+        'custom_interval' => '*/5 * * * *',
+        'keep' => '1',
+    ])->assertSessionDoesntHaveErrors();
+
+    expect($this->backup->refresh())->interval->toBe('*/5 * * * *')->keep_backups->toBe(1);
+});
+
+test('a dropbox deletion succeeds only when dropbox confirms it', function (string $reply, bool $deleted) {
+    Http::fake(['*oauth2/token' => Http::response(['access_token' => 'fresh-access'])]);
+    $this->backup->update(['storage_id' => StorageProvider::factory()->dropbox()->create(['user_id' => $this->user->id])->id]);
+    SSH::fake($reply);
+
+    app(ManageBackupFile::class)->delete($this->backupFile->fresh());
+
+    SSH::assertExecutedContains("echo 'dropbox-reply:'");
+    expect($this->backupFile->fresh()?->status)->toBe($deleted ? null : BackupFileStatus::DELETE_FAILED);
+})->with([
+    'deleted, with text after the reply' => ["dropbox-reply:\n{\"metadata\": {}}\ndropbox-reply-end\nbye {user}", true],
+    'deleted' => ["notice {\"env\": \"production\"}\ndropbox-reply:\n{\"metadata\": {\"path_lower\": \"/dropbox-reply:/x\"}}", true],
+    'already gone' => ['{"error_summary": "path_lookup/not_found/..", "error": {".tag": "path_lookup"}}', true],
+    'refused' => ['{"error_summary": "path_write/no_write_permission/.", "error": {".tag": "path_write"}}', false],
+    'empty reply' => ['', false],
+    'html page' => ['<html><body>502 Bad Gateway</body></html>', false],
+]);
+
+test('a stored backup is neither failed nor uploaded again when its job ends badly', function (BackupFileStatus $status) {
+    SSH::fake();
+    $this->backupFile->update(['status' => $status]);
+    $job = new RunJob($this->backupFile, $this->backup);
+    $deleteTempFile = 'rm -rf '.escapeshellarg($this->backupFile->tempPath());
+
+    $job->failed(new Exception('The worker died'));
+    $job->handle();
+
+    expect($this->backupFile->refresh()->status)->toBe($status)
+        ->and(array_map(trim(...), SSH::getExecutedCommands()))->toBe([$deleteTempFile, $deleteTempFile]);
+})->with([BackupFileStatus::CREATED, BackupFileStatus::DELETING]);
+
+test('an unusable backup file cannot be restored', function (BackupFileStatus $status) {
+    Bus::fake();
+    $this->backupFile->update(['status' => $status]);
+
+    expect(fn () => app(RestoreBackup::class)->restore($this->backupFile, [
+        'path' => '/home/vito/restored',
+        'owner' => 'vito:vito',
+        'permissions' => '755',
+    ]))->toThrow(ValidationException::class, 'This backup file is not available for restore.');
+
+    expect($this->backupFile->refresh()->status)->toBe($status);
+    Bus::assertNotDispatched(RestoreFileJob::class);
+})->with([
+    BackupFileStatus::CREATING,
+    BackupFileStatus::FAILED,
+    BackupFileStatus::DELETING,
+    BackupFileStatus::RESTORING,
+]);
+
+test('neither a file being restored nor its backup can be deleted', function () {
+    Bus::fake();
+    SSH::fake();
+    $this->actingAs($this->user);
+    $this->backupFile->update(['status' => BackupFileStatus::RESTORING]);
+
+    $this->delete(route('backup-files.destroy', [$this->server, $this->backup, $this->backupFile]))
+        ->assertSessionHasErrors('backup');
+    $this->delete(route('backups.destroy', [$this->server, $this->backup]))
+        ->assertSessionHasErrors('backup');
+
+    expect($this->backupFile->refresh()->status)->toBe(BackupFileStatus::RESTORING)
+        ->and($this->backup->refresh()->status)->toBeNull();
+    Bus::assertNotDispatched(DeleteJob::class);
+});
+
+test('a file that came into use since the page loaded is not deleted by hand', function (BackupFileStatus $status) {
+    vitoPestFeatureBackupTestKeep(5);
+    $stale = $this->backupFile->fresh();
+    $this->backupFile->update(['status' => $status]);
+    SSH::fake();
+
+    expect(fn () => app(ManageBackupFile::class)->deleteNow($stale))->toThrow(ValidationException::class)
+        ->and($this->backupFile->refresh()->status)->toBe($status)
+        ->and(SSH::getExecutedCommands())->toBe([]);
+})->with([BackupFileStatus::CREATING, BackupFileStatus::DELETING, BackupFileStatus::RESTORING]);
+
+test('a restore whose job is gone no longer blocks deletion', function (string $route) {
+    vitoPestFeatureBackupTestKeep(5);
+    SSH::fake();
+    $this->actingAs($this->user);
+    $this->backupFile->update(['status' => BackupFileStatus::RESTORING]);
+    $this->travel(3600 + (int) config('core.backup_run_timeout') + 60)->seconds();
+
+    $this->delete(route($route, ['server' => $this->server, 'backup' => $this->backup, 'backupFile' => $this->backupFile]))
+        ->assertSessionDoesntHaveErrors();
+
+    $this->assertModelMissing($this->backupFile);
+})->with(['backup-files.destroy', 'backups.destroy']);
+
+test('lowering the time limit does not end the protection of a restore early', function () {
+    config()->set('core.backup_run_timeout', 300);
+    $this->backupFile->update(['status' => BackupFileStatus::RESTORING]);
+
+    $this->travel(115)->minutes();
+    $this->artisan('backups:reconcile');
+
+    expect(fn () => app(ManageBackupFile::class)->deleteNow($this->backupFile))->toThrow(ValidationException::class);
+    expect($this->backupFile->refresh()->status)->toBe(BackupFileStatus::RESTORING);
+
+    $this->travel(10)->minutes();
+    $this->artisan('backups:reconcile');
+
+    expect($this->backupFile->refresh()->status)->toBe(BackupFileStatus::RESTORE_FAILED);
+});
+
+test('a file being restored does not block deleting its database, a site or the server', function () {
+    SSH::fake();
+    $this->actingAs($this->user);
+    $file = vitoPestFeatureBackupTestDatabaseBackupFile(['status' => BackupFileStatus::RESTORING]);
+
+    $this->delete(route('databases.destroy', [$this->server, $file->backup->database]))->assertSessionDoesntHaveErrors();
+    $this->assertSoftDeleted($file->backup->database);
+
+    $this->delete(route('site-settings.destroy', [$this->server, $this->site]), ['domain' => $this->site->domain])
+        ->assertSessionDoesntHaveErrors();
+    $this->assertDatabaseMissing('sites', ['id' => $this->site->id]);
+
+    $this->delete(route('storage-providers.destroy', $file->backup->storage))->assertSessionHasErrors('provider');
+
+    $this->delete(route('servers.destroy', $this->server), ['name' => $this->server->name])
+        ->assertSessionDoesntHaveErrors();
+    $this->assertModelMissing($file);
+
+    $this->delete(route('storage-providers.destroy', $file->backup->storage))->assertSessionDoesntHaveErrors();
+    $this->assertDatabaseMissing('storage_providers', ['id' => $file->backup->storage_id]);
+});
+
+test('a dropbox upload counts as stored only when dropbox returns the file', function (string $reply, BackupFileStatus $status) {
+    Bus::fake([DeleteFileJob::class]);
+    Http::fake(['*oauth2/token' => Http::response(['access_token' => 'fresh-access'])]);
+    vitoPestFeatureBackupTestKeep(1);
+    $this->backup->update(['storage_id' => StorageProvider::factory()->dropbox()->create(['user_id' => $this->user->id])->id]);
+    SSH::fake($reply);
+
+    $file = app(RunBackup::class)->run($this->backup->refresh());
+
+    SSH::assertExecutedContains("echo 'dropbox-reply:'");
+    expect($file->refresh()->status)->toBe($status);
+    Bus::assertDispatchedTimes(DeleteFileJob::class, $status === BackupFileStatus::CREATED ? 1 : 0);
+})->with([
+    'stored' => ["notice {\"env\": \"production\"}\ndropbox-reply:\n{\"path_lower\": \"/dropbox-reply:/x\", \"id\": \"id:a4ayc\", \"size\": 1024}", BackupFileStatus::CREATED],
+    'empty reply' => ['', BackupFileStatus::FAILED],
+    'html page' => ['<html><body>502 Bad Gateway</body></html>', BackupFileStatus::FAILED],
+    'plain text' => ['Error in call to API function "files/upload"', BackupFileStatus::FAILED],
+    'json error' => ['{"error_summary": "path/insufficient_space/", "error": {".tag": "path"}}', BackupFileStatus::FAILED],
+    'empty file' => ['{"id": "id:a4ayc", "size": 0}', BackupFileStatus::FAILED],
+]);
+
+test('deleting a failed entry by hand keeps it when storage refuses', function (string $route, bool $error) {
+    vitoPestFeatureBackupTestKeep(5);
+    $this->actingAs($this->user);
+    $this->backupFile->update(['status' => BackupFileStatus::FAILED]);
+    SSH::fake()->execWillFail();
+
+    $response = $this->delete(route($route, ['server' => $this->server, 'backup' => $this->backup, 'backupFile' => $this->backupFile]));
+
+    $error ? $response->assertSessionHasErrors('backup') : $response->assertSessionDoesntHaveErrors();
+    expect($this->backupFile->refresh()->status)->toBe(BackupFileStatus::FAILED);
+    $this->assertModelExists($this->backup);
+})->with([
+    'the file' => ['backup-files.destroy', true],
+    'the backup' => ['backups.destroy', false],
+]);
 
 test('delete backup file is claimed once when called with a stale model', function () {
     Bus::fake();
@@ -1580,15 +2381,16 @@ test('old and new file names restore, download and delete at their stored path',
 ]);
 
 test('retention deletes an old named file and keeps the new one', function () {
-    Bus::fake();
+    Bus::fake([DeleteFileJob::class]);
+    SSH::fake();
 
-    $this->backup->update(['keep_backups' => 1]);
+    vitoPestFeatureBackupTestKeep(1);
     $this->backupFile->update(['name' => 'wordpress-20260101000000']);
 
     $new = app(RunBackup::class)->run($this->backup);
 
     expect($this->backupFile->refresh()->status)->toBe(BackupFileStatus::DELETING)
-        ->and($new->refresh()->status)->toBe(BackupFileStatus::CREATING);
+        ->and($new->refresh()->status)->toBe(BackupFileStatus::CREATED);
     Bus::assertDispatchedTimes(DeleteFileJob::class, 1);
 });
 

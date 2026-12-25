@@ -11,13 +11,23 @@ use App\Jobs\Backup\RunJob;
 use App\Models\Backup;
 use App\Models\BackupFile;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class RunBackup
 {
     private const int MAX_FILE_NAME_BYTES = 255;
 
+    /**
+     * @throws ValidationException
+     */
     public function run(Backup $backup): BackupFile
     {
+        if ($backup->isBeingDeleted()) {
+            throw ValidationException::withMessages([
+                'backup' => __('This backup is being deleted and cannot run.'),
+            ]);
+        }
+
         $backupName = $backup->type === BackupType::FILE
             ? basename($backup->path)
             : $backup->database?->name;
@@ -78,14 +88,6 @@ class RunBackup
             'backup-size'
         ));
 
-        $upload = $backup->storage->provider()->ssh($server)->upload(
-            $tempZipPath,
-            $file->path()
-        );
-
-        $server->os()->deleteFile($tempZipPath);
-
-        $file->size = is_numeric($size) ? (int) $size : ($upload['size'] ?? null);
-        $file->save();
+        app(ManageBackupFile::class)->store($file, $size);
     }
 }

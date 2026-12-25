@@ -2,6 +2,7 @@
 
 namespace App\Services\Database;
 
+use App\Actions\Backup\ManageBackupFile;
 use App\Actions\Database\SyncDatabases;
 use App\Exceptions\ServiceInstallationFailed;
 use App\Exceptions\SSHError;
@@ -277,15 +278,7 @@ abstract class AbstractDatabase extends AbstractService implements Database
             'backup-size'
         ));
 
-        $backupFile->backup->storage->provider()->ssh($this->service->server)->upload(
-            $backupFile->tempPath(),
-            $backupFile->path(),
-        );
-
-        $this->service->server->os()->deleteFile($backupFile->tempPath());
-
-        $backupFile->size = is_numeric($size) ? (int) $size : null;
-        $backupFile->save();
+        app(ManageBackupFile::class)->store($backupFile, $size);
     }
 
     /**
@@ -293,7 +286,7 @@ abstract class AbstractDatabase extends AbstractService implements Database
      */
     public function restoreBackup(BackupFile $backupFile, string $database): void
     {
-        $tempPath = $backupFile->tempPath($this->service->server);
+        $tempPath = $backupFile->restoreTempPath($this->service->server);
 
         $backupFile->backup->storage->provider()->ssh($this->service->server)->download(
             $backupFile->path(),

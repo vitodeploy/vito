@@ -27,10 +27,13 @@ class RestoreDatabaseJob implements ShouldQueue
 
     public int $timeout;
 
+    protected ?string $claimedAt = null;
+
     public function __construct(
         protected BackupFile $backupFile,
         protected Database $database,
     ) {
+        $this->claimedAt = $backupFile->getRawOriginal('updated_at');
         $this->timeout = max(300, (int) config('core.backup_run_timeout'));
     }
 
@@ -42,6 +45,10 @@ class RestoreDatabaseJob implements ShouldQueue
     public function handle(): void
     {
         $this->run("database-{$this->database->id}", function () {
+            if (! $this->backupFile->isRestoringSince($this->claimedAt)) {
+                return;
+            }
+
             /** @var Service $service */
             $service = $this->database->server->database();
             /** @var \App\Services\Database\Database $databaseHandler */
@@ -58,6 +65,13 @@ class RestoreDatabaseJob implements ShouldQueue
     public function failed(Exception $e): void
     {
         $server = $this->database->server;
+
+        if (! $this->backupFile->isRestoringSince($this->claimedAt)) {
+            ServerLog::log($server, 'restore-database-failed', $e->getMessage());
+
+            return;
+        }
+
         $this->backupFile->status = BackupFileStatus::RESTORE_FAILED;
         $this->backupFile->message = Str::limit($e->getMessage(), 1000);
         $this->backupFile->save();
@@ -66,7 +80,7 @@ class RestoreDatabaseJob implements ShouldQueue
         Notifier::send($server, new RestoreFailed($server, $this->backupFile));
 
         try {
-            $server->os()->deleteFile($this->backupFile->tempPath($server));
+            $server->os()->deleteFile($this->backupFile->restoreTempPath($server));
         } catch (Throwable $cleanupError) {
             ServerLog::log($server, 'cleanup-failed-restore', $cleanupError->getMessage());
         }
