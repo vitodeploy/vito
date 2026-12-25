@@ -88,6 +88,17 @@ class OutboundAddress
         return self::contains(self::NEVER_ALLOWED, $ip) || ($ip !== '::1' && Cidr::contains('::/96', $ip));
     }
 
+    public static function isListed(string $ip, int $port): bool
+    {
+        return array_any(config('core.allowed_local_addresses'), function (string $entry) use ($ip, $port): bool {
+            $address = trim(substr($entry, 0, (int) strrpos($entry, ':')), '[]');
+
+            return Cidr::isValidAddress($address)
+                && Cidr::network($address) === Cidr::network($ip)
+                && Cidr::endpoint($address, $port) === $entry;
+        });
+    }
+
     private function check(string $address, int $port): void
     {
         $ip = Cidr::network($address);
@@ -112,7 +123,7 @@ class OutboundAddress
             default => __('This address is not public or is restricted.'),
         };
 
-        if ($local && ! in_array($endpoint, config('core.allowed_local_addresses'), true)) {
+        if ($local && ! self::isListed($ip, $port)) {
             throw AddressNotAllowed::because($trusted
                 ? __(':reason An instance admin can allow it by adding :endpoint to ALLOWED_LOCAL_ADDRESSES.', ['reason' => $reason, 'endpoint' => $endpoint])
                 : __(':reason An instance admin can allow it by adding its IP address and port to ALLOWED_LOCAL_ADDRESSES and setting ALLOW_PRIVATE_NETWORKS=true.', ['reason' => $reason]));

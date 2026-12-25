@@ -158,6 +158,17 @@ test('the Vito host itself needs an exact entry', function (string $url, string 
     'ipv6' => ['http://[0:0:0:0:0:0:0:1]:3000', '[::1]:3000'],
 ]);
 
+test('a listed ipv6 address matches in every notation', function (string $entry, bool $allowed) {
+    config(['core.allowed_local_addresses' => [$entry]]);
+
+    expect(addressError($this->user, 'http://[::1]:3000') === null)->toBe($allowed);
+})->with([
+    'expanded' => ['[0:0:0:0:0:0:0:1]:3000', true],
+    'other port' => ['[0:0:0:0:0:0:0:1]:3001', false],
+    'no brackets' => ['::1:3000', false],
+    'range' => ['[::1/128]:3000', false],
+]);
+
 test('metadata and link local addresses are refused even when listed', function (string $host) {
     config(['core.allow_private_networks' => true, 'core.allowed_local_addresses' => [$host.':80']]);
 

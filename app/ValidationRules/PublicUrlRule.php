@@ -4,6 +4,7 @@ namespace App\ValidationRules;
 
 use App\Support\Cidr;
 use App\Support\HostResolver;
+use App\Support\OutboundAddress;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 
@@ -78,7 +79,7 @@ class PublicUrlRule implements ValidationRule
         $ip = Cidr::network($ip);
 
         return (in_array($ip, app(HostResolver::class)->ownAddresses(), true) || RestrictedIPAddressesRule::isRestricted($ip))
-            && ! in_array(Cidr::endpoint($ip, $port), config('core.allowed_local_addresses'), true);
+            && ! OutboundAddress::isListed($ip, $port);
     }
 
     /**
