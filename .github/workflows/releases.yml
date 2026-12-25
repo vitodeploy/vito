@@ -178,91 +178,78 @@ jobs:
             echo "Discord notification failed; release succeeded regardless"
           fi
 
-  docker-tags:
-    runs-on: ubuntu-24.04
+  update-roadmap:
     needs: release
-    outputs:
-      tags: ${{ steps.meta.outputs.tags }}
+    if: ${{ inputs.prerelease == 'false' && github.ref_name == github.event.repository.default_branch }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      VERSION: ${{ needs.release.outputs.version }}
     steps:
-      - name: Determine Docker tags
-        id: meta
+      - name: Close this release's milestone and create the next two
+        id: milestones
         env:
-          TAG_NAME: ${{ needs.release.outputs.version }}
-          COMMIT_REF: ${{ github.ref_name }}
-          IS_PRERELEASE: ${{ inputs.prerelease }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          echo "Tag: $TAG_NAME"
-          echo "Branch: $COMMIT_REF"
-          echo "Is prerelease: $IS_PRERELEASE"
+          if [[ ! "$VERSION" =~ ^([0-9]+)\.([0-9]+)\.[0-9]+$ ]]; then
+            echo "::error::\"$VERSION\" is not a stable version, so the roadmap was left as it is."
+            exit 1
+          fi
+          NEXT="${BASH_REMATCH[1]}.$((BASH_REMATCH[2] + 1)).0"
+          AFTER="${BASH_REMATCH[1]}.$((BASH_REMATCH[2] + 2)).0"
+          echo "next=$NEXT" >> "$GITHUB_OUTPUT"
+          echo "after=$AFTER" >> "$GITHUB_OUTPUT"
 
-          TAGS="vitodeploy/vito:$TAG_NAME"
-
-          if [[ "$COMMIT_REF" == 1.x* ]]; then
-            TAGS="$TAGS,vitodeploy/vito:1.x"
-          elif [[ "$COMMIT_REF" == 2.x* ]]; then
-            TAGS="$TAGS,vitodeploy/vito:2.x"
-          elif [[ "$COMMIT_REF" == 3.x* ]]; then
-            TAGS="$TAGS,vitodeploy/vito:3.x"
-            if [[ "$IS_PRERELEASE" == "false" ]]; then
-              TAGS="$TAGS,vitodeploy/vito:latest"
-            fi
-          elif [[ "$COMMIT_REF" == 4.x* ]]; then
-            TAGS="$TAGS,vitodeploy/vito:4.x"
-            if [[ "$IS_PRERELEASE" == "false" ]]; then
-              TAGS="$TAGS,vitodeploy/vito:latest"
+          MILESTONES=$(gh api --paginate "repos/$GITHUB_REPOSITORY/milestones?state=all&per_page=100" --jq '.[] | [.number, .open_issues, .title] | @tsv')
+          IFS=$'\t' read -r NUMBER OPEN _ <<< "$(awk -F'\t' -v t="$VERSION" '$3 == t' <<< "$MILESTONES")"
+          if [[ -n "$NUMBER" ]]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/milestones/$NUMBER" -f state=closed --jq .html_url
+            if [[ "$OPEN" != 0 ]]; then
+              echo "::warning::$OPEN open items are still in milestone $VERSION. Move them to $NEXT or clear their milestone."
             fi
           fi
-
-          echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
-
-  docker-build-amd64:
-    runs-on: ubuntu-24.04
-    needs: docker-tags
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.ref_name }}
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
-      - name: Build and push amd64 images
-        run: |
-          IFS=',' read -ra TAG_ARRAY <<< "${{ needs.docker-tags.outputs.tags }}"
-          TAGS=""
-          for TAG in "${TAG_ARRAY[@]}"; do
-            TAGS="$TAGS --tag ${TAG}"
+          for TITLE in "$NEXT" "$AFTER"; do
+            if ! awk -F'\t' -v t="$TITLE" '$3 == t { found = 1 } END { exit !found }' <<< "$MILESTONES"; then
+              gh api "repos/$GITHUB_REPOSITORY/milestones" -f title="$TITLE" --jq .html_url
+            fi
           done
 
-          docker buildx build . \
-            -f docker/Dockerfile \
-            --platform linux/amd64 \
-            --push \
-            $TAGS
-
-  docker-build-arm64:
-    runs-on: ubuntu-24.04-arm
-    needs: docker-tags
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.ref_name }}
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
-      - name: Build and push arm64 images
+      - name: Point the roadmap's two version views at them
+        env:
+          GH_TOKEN: ${{ secrets.ROADMAP_TOKEN }}
+          OWNER: vitodeploy
+          PROJECT: "8"
+          NEXT: ${{ steps.milestones.outputs.next }}
+          AFTER: ${{ steps.milestones.outputs.after }}
         run: |
-          IFS=',' read -ra TAG_ARRAY <<< "${{ needs.docker-tags.outputs.tags }}"
-          TAGS=""
-          for TAG in "${TAG_ARRAY[@]}"; do
-            TAGS="$TAGS --tag ${TAG}-arm64"
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::warning::ROADMAP_TOKEN is not set, so the roadmap's version views were not moved to $NEXT and $AFTER."
+            exit 0
+          fi
+          VIEWS=$(gh api graphql -f owner="$OWNER" -F project="$PROJECT" -f query='
+            query($owner: String!, $project: Int!) {
+              organization(login: $owner) { projectV2(number: $project) { views(first: 100) { nodes { id name } } } }
+            }' --jq '.data.organization.projectV2.views.nodes[] | select(.name | test("^[0-9]+\\.[0-9]+\\.[0-9]+$")) | [.name, .id] | @tsv' | sort -V | cut -f2)
+          if [[ $(grep -c . <<< "$VIEWS") != 2 ]]; then
+            echo "::error::The roadmap needs exactly two views that are named after a version."
+            exit 1
+          fi
+          paste <(printf '%s\n' "$NEXT" "$AFTER") <(echo "$VIEWS") | while read -r VERSION VIEW; do
+            gh api graphql -f view="$VIEW" -f name="$VERSION" -f filter="milestone:$VERSION" -f query='
+              mutation($view: ID!, $name: String!, $filter: String!) {
+                updateProjectV2View(input: {viewId: $view, name: $name, filter: $filter}) { clientMutationId }
+              }' --silent
           done
 
-          docker buildx build . \
-            -f docker/Dockerfile \
-            --platform linux/arm64 \
-            --push \
-            $TAGS
+  docker:
+    needs: release
+    permissions:
+      contents: read
+    uses: ./.github/workflows/docker-release.yml
+    with:
+      tag: ${{ needs.release.outputs.version }}
+      branch: ${{ github.ref_name }}
+      prerelease: ${{ inputs.prerelease == 'true' }}
+    secrets: inherit

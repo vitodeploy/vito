@@ -25,12 +25,15 @@ class RestoreFileJob implements ShouldQueue
 
     public int $timeout;
 
+    protected ?string $claimedAt = null;
+
     public function __construct(
         protected BackupFile $backupFile,
         protected string $restorePath,
         protected string $owner,
         protected string $permissions,
     ) {
+        $this->claimedAt = $backupFile->getRawOriginal('updated_at');
         $this->timeout = max(300, (int) config('core.backup_run_timeout'));
     }
 
@@ -44,7 +47,11 @@ class RestoreFileJob implements ShouldQueue
         $server = $this->backupFile->backup->server;
 
         $this->run("backup-file-{$this->backupFile->id}", function () use ($server) {
-            $tempBackupPath = $this->backupFile->tempPath();
+            if (! $this->backupFile->isRestoringSince($this->claimedAt)) {
+                return;
+            }
+
+            $tempBackupPath = $this->backupFile->restoreTempPath($server);
 
             $this->backupFile->backup->storage->provider()->ssh($server)->download(
                 $this->backupFile->path(),
@@ -66,6 +73,13 @@ class RestoreFileJob implements ShouldQueue
     public function failed(Exception $e): void
     {
         $server = $this->backupFile->backup->server;
+
+        if (! $this->backupFile->isRestoringSince($this->claimedAt)) {
+            ServerLog::log($server, 'restore-file-failed', $e->getMessage());
+
+            return;
+        }
+
         $this->backupFile->status = BackupFileStatus::RESTORE_FAILED;
         $this->backupFile->message = Str::limit($e->getMessage(), 1000);
         $this->backupFile->save();
@@ -74,7 +88,7 @@ class RestoreFileJob implements ShouldQueue
         Notifier::send($server, new RestoreFailed($server, $this->backupFile));
 
         try {
-            $server->os()->deleteFile($this->backupFile->tempPath());
+            $server->os()->deleteFile($this->backupFile->restoreTempPath($server));
         } catch (Throwable $cleanupError) {
             ServerLog::log($server, 'cleanup-failed-restore', $cleanupError->getMessage());
         }

@@ -49,6 +49,12 @@ function Delete({ file }: { file: BackupFile }) {
   );
 }
 
+const busyLabels: Record<string, string> = {
+  creating: 'Creating backup file',
+  deleting: 'Deleting backup file',
+  restoring: 'Restoring backup file',
+};
+
 export const columns: ColumnDef<BackupFile>[] = [
   {
     accessorKey: 'created_at',
@@ -118,13 +124,12 @@ export const columns: ColumnDef<BackupFile>[] = [
     enableColumnFilter: false,
     enableSorting: false,
     cell: ({ row }) => {
-      if (row.original.status === 'creating' || row.original.status === 'deleting') {
+      const busyLabel = busyLabels[row.original.status];
+
+      if (busyLabel) {
         return (
           <div className="flex items-center justify-end">
-            <span
-              className="flex h-8 w-8 items-center justify-center"
-              aria-label={row.original.status === 'deleting' ? 'Deleting backup file' : 'Creating backup file'}
-            >
+            <span className="flex h-8 w-8 items-center justify-center" aria-label={busyLabel}>
               <LoaderCircleIcon className="text-muted-foreground h-4 w-4 animate-spin" />
             </span>
           </div>
@@ -142,7 +147,9 @@ export const columns: ColumnDef<BackupFile>[] = [
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               {['created', 'restored', 'restore_failed'].includes(row.original.status) && <Download file={row.original} />}
-              <Restore backup={row.original.backup} file={row.original} />
+              {['created', 'restored', 'restore_failed', 'delete_failed'].includes(row.original.status) && (
+                <Restore backup={row.original.backup} file={row.original} />
+              )}
               <Delete file={row.original} />
             </DropdownMenuContent>
           </DropdownMenu>

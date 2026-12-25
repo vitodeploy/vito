@@ -1,0 +1,28 @@
+name: roadmap-sync
+
+on:
+  issues:
+    types: [opened, reopened]
+  # Runs with a secret, also for pull requests from forks. Never check out or run their code here.
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions: {}
+
+concurrency:
+  group: roadmap-sync-${{ github.event.issue.number || github.event.pull_request.number }}
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ secrets.ROADMAP_TOKEN }}
+    steps:
+      - name: Add to the roadmap
+        if: env.GH_TOKEN != ''
+        env:
+          OWNER: vitodeploy
+          PROJECT: "8"
+          URL: ${{ github.event.issue.html_url || github.event.pull_request.html_url }}
+        run: gh project item-add "$PROJECT" --owner "$OWNER" --url "$URL"

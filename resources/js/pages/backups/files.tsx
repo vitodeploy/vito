@@ -13,6 +13,7 @@ import { BackupFile } from '@/types/backup-file';
 import { columns } from '@/pages/backups/components/file-columns';
 import CopyableBadge from '@/components/copyable-badge';
 import { useRealtime } from '@/hooks/use-socket-events';
+import { toast } from 'sonner';
 
 type Page = {
   server: Server;
@@ -34,7 +35,9 @@ export default function Files() {
 
   const runBackupForm = useForm();
   const runBackup = () => {
-    runBackupForm.post(`/servers/${page.props.server.id}/backups/${page.props.backup.id}/run`);
+    runBackupForm.post(`/servers/${page.props.server.id}/backups/${page.props.backup.id}/run`, {
+      onError: (errors) => toast.error((errors as Record<string, string>).backup ?? 'The backup could not be started.'),
+    });
   };
 
   return (

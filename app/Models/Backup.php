@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\BackupStatus;
 use App\Enums\BackupType;
 use Database\Factories\BackupFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -16,6 +17,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property int $storage_id
  * @property int $database_id
  * @property string $path
+ * @property ?string $prefix
  * @property string $interval
  * @property int $keep_backups
  * @property ?BackupStatus $status
@@ -36,6 +38,7 @@ class Backup extends AbstractModel
         'storage_id',
         'database_id',
         'path',
+        'prefix',
         'interval',
         'keep_backups',
         'status',
@@ -62,6 +65,21 @@ class Backup extends AbstractModel
                 $file->delete();
             });
         });
+    }
+
+    /**
+     * A deletion whose job can't be active any more doesn't block the backup.
+     *
+     * @param  Builder<Backup>  $query
+     */
+    public function scopeBeingDeleted(Builder $query): void
+    {
+        $query->where('status', BackupStatus::DELETING)->where('updated_at', '>=', BackupFile::staleBefore());
+    }
+
+    public function isBeingDeleted(): bool
+    {
+        return static::query()->whereKey($this->id)->beingDeleted()->exists();
     }
 
     public function isCustomInterval(): bool

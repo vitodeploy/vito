@@ -70,6 +70,17 @@ details of that process:
   [environment variables](/docs/4.x/servers/workers#worker-environment-variables) that are passed to
   the worker process.
 
+Vito sends the visitor's details to your app in `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host`, and the
+visitor's IP address alone in `X-Real-IP`. When the request comes through a load balancer or proxy on a private network,
+`X-Real-IP` is the address that proxy reported, so a client on that network can forge it.
+
+A proxy on a public address isn't trusted for `X-Real-IP`. On Nginx and Apache, add that proxy to your app's trusted
+proxies and let the app read `X-Forwarded-For`. Don't just take its first entry, because a client can add entries of its
+own. Caddy puts the public proxy's own address in both headers.
+
+On Nginx and Apache, `X-Forwarded-Proto` is the scheme the proxy or client reported, so don't use it to decide who may
+access something. Existing sites get these headers when their VHost is next regenerated.
+
 The worker status updates in real time. It begins as `pending_deploy` until the worker has been
 created during the first deployment.
 

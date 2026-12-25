@@ -332,15 +332,16 @@ export default function CreateServer({
     configs.server_provider.providers[provider]?.operating_systems ?? configs.operating_systems;
 
   const providerValue = form.data.provider === 'custom' ? 'custom' : form.data.server_provider ? form.data.server_provider.toString() : '';
+  const createFields = configs.server_provider.providers[form.data.provider]?.create_form ?? [];
+  const visibleFields = createFields.filter((field) => !field.componentProps?.plan || field.componentProps.plan === form.data.plan);
 
   const selectCombinedProvider = async (value: string) => {
     form.clearErrors();
     form.setData('region', '');
     form.setData('plan', '');
-    const staleFields = configs.server_provider.providers[form.data.provider]?.create_form ?? [];
     form.setData((data) => {
       const next = { ...data };
-      staleFields.forEach((field) => delete next[field.name]);
+      createFields.forEach((field) => delete next[field.name]);
       return next;
     });
     setRegions({});
@@ -543,9 +544,9 @@ export default function CreateServer({
               </div>
             )}
 
-            {!!configs.server_provider.providers[form.data.provider]?.create_form?.length && (
+            {visibleFields.length > 0 && (
               <div className="grid items-start gap-6 sm:grid-cols-6">
-                {configs.server_provider.providers[form.data.provider].create_form!.map((field) => (
+                {visibleFields.map((field) => (
                   <div key={`${form.data.server_provider}-${field.name}`} className={dynamicFieldSpan(field)}>
                     <DynamicField
                       value={form.data[field.name] as DynamicFieldValue | undefined}

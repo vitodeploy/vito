@@ -198,6 +198,11 @@
 {{/is_php}}
 {{#is_reverse_proxy}}
     ProxyPreserveHost On
+    RequestHeader unset X-Forwarded-Host
+    RequestHeader set X-Real-IP "expr=%{REMOTE_ADDR}"
+    SetEnvIfExpr "(-R '10.0.0.0/8' || -R '172.16.0.0/12' || -R '192.168.0.0/16' || -R '127.0.0.0/8' || -R 'fd00::/8' || -R '::1') && %{HTTP:X-Forwarded-For} =~ /([0-9A-Fa-f.:]+)\s*$/" VITO_VISITOR_IP=$1
+    RequestHeader set X-Real-IP "%{VITO_VISITOR_IP}e" env=VITO_VISITOR_IP
+    RequestHeader set X-Forwarded-Proto "expr=%{REQUEST_SCHEME}" "expr=%{HTTP:X-Forwarded-Proto} !~ /^https?$/"
     ProxyPass /.well-known/acme-challenge/ !
 {{#verification_key}}
     ProxyPass /.well-known/vito/{{verification_key}}/ !

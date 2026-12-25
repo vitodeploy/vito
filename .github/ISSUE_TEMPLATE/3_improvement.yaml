@@ -1,7 +1,7 @@
 name: 🔧 Improvement
 description: Make an existing feature work better, faster or easier to use
 title: "[Improvement]: "
-labels: ["improvement", "needs triage"]
+labels: ["improvement"]
 
 body:
   - type: markdown

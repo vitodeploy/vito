@@ -93,7 +93,18 @@
     }{{/is_backend}}
     {{/is_component_proxy}}
     {{#is_reverse_proxy}}
-    reverse_proxy localhost:{{port}}
+    route {
+        @load_balancer {
+            remote_ip private_ranges
+            vars_regexp visitor {header.X-Forwarded-For} ([0-9A-Fa-f.:]+)\s*$
+        }
+        request_header X-Real-IP {remote_host}
+        request_header @load_balancer X-Real-IP {re.visitor.1}
+        reverse_proxy localhost:{{port}} {
+            trusted_proxies private_ranges
+            header_up X-Forwarded-Host {host}
+        }
+    }
     {{/is_reverse_proxy}}
 
     {{#is_load_balancer}}

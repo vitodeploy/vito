@@ -3,6 +3,7 @@
 use App\Actions\Backup\RunBackup;
 use App\Enums\BackupFileStatus;
 use App\Enums\BackupStatus;
+use App\Enums\BackupType;
 use App\Facades\SSH;
 use App\Models\Backup;
 use App\Models\BackupFile;
@@ -29,7 +30,7 @@ function vitoPestUnitCommandsRunBackupCommandTestFakeStorageHttp(): void
 }
 
 /**
- * @param  array{interval: string, enabled?: bool, status?: BackupStatus|null, server_id?: int}  $attributes
+ * @param  array{interval: string, type?: BackupType, storage_id?: int, database_id?: int, path?: string, enabled?: bool, status?: BackupStatus|null, server_id?: int}  $attributes
  */
 function vitoPestUnitCommandsRunBackupCommandTestCreateBackup(array $attributes): Backup
 {
@@ -58,6 +59,48 @@ test('runs backups that are due', function () {
 
     $this->artisan('backups:run')
         ->expectsOutput('1 backups started, 0 failed');
+});
+
+test('backups of the same source due at the same second never share a file', function (BackupType $type) {
+    Bus::fake();
+    Carbon::setTestNow('2026-06-19 10:00:00');
+
+    $storage = StorageProvider::factory()->dropbox()->create(['user_id' => $this->user->id]);
+
+    foreach (['/home/a/uploads', '/home/b/uploads'] as $path) {
+        vitoPestUnitCommandsRunBackupCommandTestCreateBackup([
+            'type' => $type,
+            'interval' => '0 * * * *',
+            'storage_id' => $storage->id,
+            'database_id' => Database::factory()->create(['server_id' => $this->server->id, 'name' => 'wordpress'])->id,
+            'path' => $path,
+        ]);
+    }
+
+    $this->artisan('backups:run')
+        ->expectsOutput('2 backups started, 0 failed');
+
+    [$first, $second] = BackupFile::query()->get();
+    expect($first->path())->not->toBe($second->path())
+        ->and($first->tempPath())->not->toBe($second->tempPath());
+})->with([
+    'database' => BackupType::DATABASE,
+    'file' => BackupType::FILE,
+]);
+
+test('a backup run by hand and by schedule in the same second never shares a file', function () {
+    Bus::fake();
+    Carbon::setTestNow('2026-06-19 10:00:00');
+
+    $backup = vitoPestUnitCommandsRunBackupCommandTestCreateBackup(['interval' => '0 * * * *']);
+
+    app(RunBackup::class)->run($backup);
+    $this->artisan('backups:run')
+        ->expectsOutput('1 backups started, 0 failed');
+
+    [$first, $second] = $backup->files()->get();
+    expect($first->path())->not->toBe($second->path())
+        ->and($first->tempPath())->not->toBe($second->tempPath());
 });
 
 test('does not run backups that are not due', function () {

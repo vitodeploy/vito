@@ -9,6 +9,7 @@ use App\Models\ServerProvider;
 use App\ServerProviders\Proxmox;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -175,10 +176,18 @@ test('proxmox plans larger than the node are unavailable', function () {
         'large' => false,
         'xlarge' => false,
         '2xlarge' => false,
+        'custom' => true,
     ]);
 });
 
-test('create proxmox server clones the mapped template', function () {
+test('proxmox sizing fields only apply to the custom plan', function () {
+    $fields = collect(config('server-provider.providers.proxmox.create_form'));
+
+    expect($fields->where('componentProps.plan', 'custom')->pluck('name')->all())->toBe(['cores', 'memory', 'disk'])
+        ->and($fields->whereNull('componentProps')->pluck('name')->all())->toBe(['vmid', 'tags', 'static_ip', 'gateway']);
+});
+
+test('create proxmox server clones the mapped template', function (string $plan, array $size, array $input, int $vmid, ?string $tags) {
     $this->actingAs($this->user);
 
     Queue::fake();
@@ -187,16 +196,21 @@ test('create proxmox server clones the mapped template', function () {
             ['vmid' => 9000, 'node' => 'pve', 'template' => 1, 'type' => 'qemu'],
         ]]),
         '*/api2/json/cluster/nextid' => Http::response(['data' => '102']),
+        '*/api2/json/nodes' => Http::response(['data' => [['node' => 'pve', 'maxcpu' => 1], ['node' => 'pve2', 'maxcpu' => 3]]]),
         '*/api2/json/nodes/pve/qemu/9000/clone' => Http::response(['data' => 'UPID:pve:0001:qmclone:9000:vito@pve!vito:']),
     ]);
 
     $this->post(route('servers.store'), [
+        ...$input,
         'provider' => Proxmox::id(),
         'server_provider' => $this->proxmox->id,
         'name' => 'Web 1',
         'os' => OperatingSystem::UBUNTU24->value,
         'region' => 'pve2',
-        'plan' => 'medium',
+        'plan' => $plan,
+        'cores' => '3',
+        'memory' => '32',
+        'disk' => '60',
         'static_ip' => '192.168.1.50/24',
         'gateway' => '192.168.1.1',
     ])->assertSessionDoesntHaveErrors();
@@ -205,22 +219,97 @@ test('create proxmox server clones the mapped template', function () {
 
     expect($server->ip)->toBe('192.168.1.50')
         ->and($server->ssh_user)->toBe('root')
-        ->and($server->provider_data)->toMatchArray([
+        ->and($server->provider_data)->not->toHaveKey('requested_vmid')
+        ->toMatchArray([
             'region' => 'pve2',
-            'plan' => 'medium',
-            'vmid' => 102,
+            'plan' => $plan,
+            'vmid' => $vmid,
+            'tags' => $tags,
             'task' => 'UPID:pve:0001:qmclone:9000:vito@pve!vito:',
-        ]);
+        ])
+        ->and(Arr::only($server->provider_data, ['cores', 'memory', 'disk']))->toBe($size);
+
+    if (filled($input['vmid'] ?? null)) {
+        Http::assertNotSent(fn (Request $request): bool => str_ends_with($request->url(), '/cluster/nextid'));
+    }
 
     Http::assertSent(fn (Request $request): bool => str_ends_with($request->url(), '/nodes/pve/qemu/9000/clone')
-        && $request['newid'] == 102
+        && $request['newid'] == $vmid
+        && ! isset($request['tags'])
         && $request['name'] === 'web-1'
         && $request['description'] === 'Managed by Vito (server #'.$server->id.')'
         && $request['full'] == 1
         && $request['target'] === 'pve2');
 
     Queue::assertPushed(InstallJob::class);
-});
+})->with([
+    'preset ignores custom fields' => ['medium', []],
+    'custom size' => ['custom', ['cores' => 3, 'memory' => 32, 'disk' => 60]],
+])->with([
+    'automatic id' => [[], 102, null],
+    'blank fields' => [['vmid' => '', 'tags' => ''], 102, null],
+    'explicit id and tags' => [['vmid' => '150', 'tags' => 'vito, web-1; region.eu'], 150, 'vito;web-1;region.eu'],
+    'tags only' => [['tags' => '0'], 102, '0'],
+]);
+
+test('an occupied proxmox vm id reports the clone error without touching the existing vm', function (array $plan) {
+    $this->actingAs($this->user);
+
+    Queue::fake();
+    Http::fake([
+        '*/api2/json/cluster/resources*' => Http::response(['data' => [
+            ['vmid' => 9000, 'node' => 'pve', 'template' => 1, 'type' => 'qemu'],
+        ]]),
+        '*/api2/json/nodes' => Http::response(['data' => [['node' => 'pve', 'maxcpu' => 4]]]),
+        '*/api2/json/nodes/pve/qemu/9000/clone' => Http::response(['message' => 'VM 101 already exists'], 500),
+    ]);
+
+    $this->post(route('servers.store'), [
+        'provider' => Proxmox::id(),
+        'server_provider' => $this->proxmox->id,
+        'name' => 'duplicate',
+        'os' => OperatingSystem::UBUNTU24->value,
+        'region' => 'pve',
+        'vmid' => 101,
+        ...$plan,
+    ])->assertSessionHasErrors(['provider' => 'Proxmox API error (500): VM 101 already exists']);
+
+    Http::assertSentCount(3);
+    Queue::assertNotPushed(InstallJob::class);
+    $this->assertDatabaseMissing('servers', ['name' => 'duplicate']);
+})->with([
+    'preset' => [['plan' => 'medium']],
+    'custom size' => [['plan' => 'custom', 'cores' => 3, 'memory' => 32, 'disk' => 60]],
+]);
+
+test('proxmox does not clone a vm with more cores than the node has', function (array $plan) {
+    $this->actingAs($this->user);
+
+    Queue::fake();
+    Http::fake([
+        '*/api2/json/cluster/resources*' => Http::response(['data' => [
+            ['vmid' => 9000, 'node' => 'pve', 'template' => 1, 'type' => 'qemu'],
+        ]]),
+        '*/api2/json/nodes' => Http::response(['data' => [['node' => 'pve', 'maxcpu' => 3], ['node' => 'pve2', 'maxcpu' => 8]]]),
+        '*' => Http::response(['data' => null]),
+    ]);
+
+    $this->post(route('servers.store'), [
+        'provider' => Proxmox::id(),
+        'server_provider' => $this->proxmox->id,
+        'name' => 'oversized',
+        'os' => OperatingSystem::UBUNTU24->value,
+        'region' => 'pve',
+        ...$plan,
+    ])->assertSessionHasErrors(['provider' => 'Proxmox node pve has 3 CPU cores, but this server needs 4.']);
+
+    Http::assertNotSent(fn (Request $request): bool => $request->method() !== 'GET');
+    Queue::assertNotPushed(InstallJob::class);
+    $this->assertDatabaseMissing('servers', ['name' => 'oversized']);
+})->with([
+    'preset' => [['plan' => 'large']],
+    'custom size' => [['plan' => 'custom', 'cores' => 4, 'memory' => 32, 'disk' => 60]],
+]);
 
 test('create ubuntu 26 proxmox server clones its template', function () {
     $this->actingAs($this->user);
@@ -236,6 +325,7 @@ test('create ubuntu 26 proxmox server clones its template', function () {
             ['vmid' => 9026, 'node' => 'pve', 'template' => 1, 'type' => 'qemu'],
         ]]),
         '*/api2/json/cluster/nextid' => Http::response(['data' => '102']),
+        '*/api2/json/nodes' => Http::response(['data' => [['node' => 'pve']]]),
         '*/api2/json/nodes/pve/qemu/9026/clone' => Http::response(['data' => 'UPID:pve:0001:qmclone:9026:vito@pve!vito:']),
     ]);
 
@@ -266,6 +356,7 @@ test('create debian proxmox server clones its template', function () {
             ['vmid' => 9013, 'node' => 'pve', 'template' => 1, 'type' => 'qemu'],
         ]]),
         '*/api2/json/cluster/nextid' => Http::response(['data' => '102']),
+        '*/api2/json/nodes' => Http::response(['data' => [['node' => 'pve']]]),
         '*/api2/json/nodes/pve/qemu/9013/clone' => Http::response(['data' => 'UPID:pve:0001:qmclone:9013:vito@pve!vito:']),
     ]);
 
@@ -303,10 +394,23 @@ test('cannot create proxmox server with invalid input', function (array $input, 
     'restricted ip' => [['static_ip' => '127.0.0.1/8', 'gateway' => '127.0.0.254'], 'static_ip'],
     'ip without gateway' => [['static_ip' => '192.168.1.50/24'], 'gateway'],
     'unknown plan' => [['plan' => 'huge'], 'plan'],
+    'missing custom cores' => [['plan' => 'custom', 'memory' => 32, 'disk' => 60], 'cores'],
+    'missing custom memory' => [['plan' => 'custom', 'cores' => 3, 'disk' => 60], 'memory'],
+    'missing custom disk' => [['plan' => 'custom', 'cores' => 3, 'memory' => 32], 'disk'],
+    'fractional cores' => [['plan' => 'custom', 'cores' => '1.5', 'memory' => 32, 'disk' => 60], 'cores'],
+    'zero memory' => [['plan' => 'custom', 'cores' => 3, 'memory' => 0, 'disk' => 60], 'memory'],
+    'negative disk' => [['plan' => 'custom', 'cores' => 3, 'memory' => 32, 'disk' => -1], 'disk'],
     'unsafe node' => [['region' => '../../access'], 'region'],
+    'reserved vm id' => [['vmid' => 99], 'vmid'],
+    'oversized vm id' => [['vmid' => 1000000000], 'vmid'],
+    'fractional vm id' => [['vmid' => '150.5'], 'vmid'],
+    'invalid tag' => [['tags' => 'vito, -web'], 'tags'],
+    'empty tag' => [['tags' => 'vito;;web'], 'tags'],
+    'space inside tag' => [['tags' => 'web server'], 'tags'],
+    'too many tags' => [['tags' => str_repeat('vito,', 51).'v'], 'tags'],
 ]);
 
-test('proxmox configures and starts the vm once the clone finishes', function (array $providerData, string $ipConfig, bool $agent) {
+test('proxmox configures and starts the vm once the clone finishes', function (array $providerData, string $ipConfig, bool $agent, int $cores, int $memory, string $disk) {
     $this->server->update([
         'provider_data' => array_merge($this->server->provider_data, $providerData, [
             'task' => 'UPID:pve:0001:qmclone:9000:vito@pve!vito:',
@@ -317,6 +421,7 @@ test('proxmox configures and starts the vm once the clone finishes', function (a
         '*/api2/json/nodes/pve/tasks/*' => Http::response(['data' => ['status' => 'stopped', 'exitstatus' => 'OK']]),
         '*/api2/json/nodes/pve/qemu/101/config' => fn (Request $request) => $request->method() === 'GET'
             ? Http::response(['data' => [
+                'description' => 'Managed by Vito (server #'.$this->server->id.')',
                 'boot' => 'order=scsi0;ide2;net0',
                 'ide2' => 'local-lvm:vm-101-cloudinit,media=cdrom',
                 'scsi0' => 'local-lvm:vm-101-disk-0,size=3584M',
@@ -334,26 +439,30 @@ test('proxmox configures and starts the vm once the clone finishes', function (a
 
     Http::assertSent(fn (Request $request): bool => $request->method() === 'PUT'
         && str_ends_with($request->url(), '/qemu/101/config')
-        && $request['cores'] == 2
-        && $request['memory'] == 4096
+        && $request['cores'] == $cores
+        && $request['memory'] == $memory
         && $request['ciuser'] === 'root'
         && $request['sshkeys'] === $publicKey
         && $request['ipconfig0'] === $ipConfig
         && $request['ciupgrade'] == 0
+        && ($request['tags'] ?? null) === ($providerData['tags'] ?? null)
         && isset($request['agent']) === $agent);
     Http::assertSent(fn (Request $request): bool => str_ends_with($request->url(), '/qemu/101/resize')
         && $request['disk'] === 'scsi0'
-        && $request['size'] === '80G');
+        && $request['size'] === $disk);
     Http::assertSent(fn (Request $request): bool => $request->method() === 'POST'
         && str_ends_with($request->url(), '/qemu/101/status/start'));
 })->with([
-    'dhcp' => [[], 'ip=dhcp', true],
-    'static ip' => [['static_ip' => '192.168.1.50/24', 'gateway' => '192.168.1.1'], 'ip=192.168.1.50/24,gw=192.168.1.1', false],
+    'dhcp' => [[], 'ip=dhcp', true, 2, 4096, '80G'],
+    'static ip' => [['static_ip' => '192.168.1.50/24', 'gateway' => '192.168.1.1'], 'ip=192.168.1.50/24,gw=192.168.1.1', false, 2, 4096, '80G'],
+    'custom size' => [['plan' => 'custom', 'cores' => 3, 'memory' => 32, 'disk' => 60], 'ip=dhcp', true, 3, 32768, '60G'],
+    'tagged vm' => [['tags' => 'vito;web-1'], 'ip=dhcp', true, 2, 4096, '80G'],
+    'tagged custom size' => [['plan' => 'custom', 'cores' => 3, 'memory' => 32, 'disk' => 60, 'tags' => 'vito;web-1'], 'ip=dhcp', true, 3, 32768, '60G'],
 ]);
 
-test('proxmox does not start the vm again when provisioning is retried', function () {
+test('proxmox does not shrink the disk or restart a running vm on retry', function (array $providerData) {
     $this->server->update([
-        'provider_data' => array_merge($this->server->provider_data, [
+        'provider_data' => array_merge($this->server->provider_data, $providerData, [
             'task' => 'UPID:pve:0001:qmclone:9000:vito@pve!vito:',
         ]),
     ]);
@@ -361,7 +470,10 @@ test('proxmox does not start the vm again when provisioning is retried', functio
     Http::fake([
         '*/api2/json/nodes/pve/tasks/*' => Http::response(['data' => ['status' => 'stopped', 'exitstatus' => 'OK']]),
         '*/api2/json/nodes/pve/qemu/101/config' => fn (Request $request) => $request->method() === 'GET'
-            ? Http::response(['data' => ['scsi0' => 'local-lvm:vm-101-disk-0,size=80G']])
+            ? Http::response(['data' => [
+                'description' => 'Managed by Vito (server #'.$this->server->id.')',
+                'scsi0' => 'local-lvm:vm-101-disk-0,size=80G',
+            ]])
             : Http::response(['data' => null]),
         '*/api2/json/nodes/pve/qemu/101/status/current' => Http::response(['data' => ['status' => 'running']]),
         '*' => Http::response(['data' => null]),
@@ -375,6 +487,30 @@ test('proxmox does not start the vm again when provisioning is retried', functio
         && $request['ipconfig0'] === 'ip=dhcp');
     Http::assertNotSent(fn (Request $request): bool => str_ends_with($request->url(), '/status/start')
         || str_ends_with($request->url(), '/resize'));
+})->with([
+    'same size' => [[]],
+    'larger template disk' => [['plan' => 'custom', 'cores' => 3, 'memory' => 32, 'disk' => 60]],
+]);
+
+test('proxmox does not configure a vm that reused the id of its clone', function () {
+    $this->server->update([
+        'provider_data' => array_merge($this->server->provider_data, [
+            'task' => 'UPID:pve:0001:qmclone:9000:vito@pve!vito:',
+        ]),
+    ]);
+
+    Http::fake([
+        '*/api2/json/nodes/pve/tasks/*' => Http::response(['data' => ['status' => 'stopped', 'exitstatus' => 'OK']]),
+        '*/api2/json/nodes/pve/qemu/101/config' => Http::response(['data' => [
+            'description' => 'Managed by Vito (server #'.($this->server->id + 1).')',
+        ]]),
+        '*' => Http::response(['data' => null]),
+    ]);
+
+    expect(fn () => $this->server->provider()->isRunning())
+        ->toThrow(ServerProviderError::class, 'Proxmox VM 101 was not created for this server.');
+
+    Http::assertNotSent(fn (Request $request): bool => $request->method() !== 'GET');
 });
 
 test('proxmox fails the install when the clone task fails', function () {

@@ -14,6 +14,7 @@ use App\Models\BackupFile;
 use App\Notifications\BackupFailed;
 use App\Notifications\FailedToDeleteBackupFileFromProvider;
 use App\Notifications\RestoreFailed;
+use Carbon\Carbon;
 use Illuminate\Console\Command;
 
 class ReconcileBackupsCommand extends Command
@@ -24,7 +25,7 @@ class ReconcileBackupsCommand extends Command
 
     public function handle(): void
     {
-        $threshold = now()->subSeconds(2 * (int) config('core.backup_run_timeout'));
+        $threshold = BackupFile::staleBefore();
         $files = 0;
         $backups = 0;
 
@@ -37,11 +38,12 @@ class ReconcileBackupsCommand extends Command
             ->where('updated_at', '<', $threshold)
             ->whereHas('backup.server')
             ->with('backup.server', 'backup.storage')
-            ->chunkById(100, function ($chunk) use (&$files): void {
+            ->chunkById(100, function ($chunk) use (&$files, $threshold): void {
                 /** @var BackupFile $file */
                 foreach ($chunk as $file) {
-                    $this->reconcile($file);
-                    $files++;
+                    if ($this->reconcile($file, $threshold)) {
+                        $files++;
+                    }
                 }
             });
 
@@ -50,32 +52,55 @@ class ReconcileBackupsCommand extends Command
             ->where('updated_at', '<', $threshold)
             ->whereHas('server')
             ->with('server')
-            ->chunkById(100, function ($chunk) use (&$backups): void {
+            ->chunkById(100, function ($chunk) use (&$backups, $threshold): void {
                 /** @var Backup $backup */
                 foreach ($chunk as $backup) {
-                    $backup->status = null;
-                    $backup->save();
+                    $reconciled = Backup::query()
+                        ->whereKey($backup->id)
+                        ->where('status', BackupStatus::DELETING)
+                        ->where('updated_at', '<', $threshold)
+                        ->update(['status' => null]);
+
+                    if ($reconciled === 0) {
+                        continue;
+                    }
+
                     $backups++;
 
-                    app(BroadcastBackupUpdate::class)->broadcast($backup);
+                    app(BroadcastBackupUpdate::class)->broadcast($backup->refresh());
                 }
             });
 
         $this->info("{$files} stuck backup files and {$backups} backups reconciled");
     }
 
-    private function reconcile(BackupFile $file): void
+    /**
+     * Updates in one query, because the file may have been deleted or restored
+     * since its chunk was loaded.
+     */
+    private function reconcile(BackupFile $file, Carbon $threshold): bool
     {
         $server = $file->backup->server;
         $previous = $file->status;
 
-        $file->status = match ($previous) {
-            BackupFileStatus::RESTORING => BackupFileStatus::RESTORE_FAILED,
-            BackupFileStatus::DELETING => BackupFileStatus::DELETE_FAILED,
-            default => BackupFileStatus::FAILED,
-        };
-        $file->message = __('Interrupted — no active job. Marked failed by reconciliation.');
-        $file->save();
+        $reconciled = BackupFile::query()
+            ->whereKey($file->id)
+            ->where('status', $previous)
+            ->where('updated_at', '<', $threshold)
+            ->update([
+                'status' => match ($previous) {
+                    BackupFileStatus::RESTORING => BackupFileStatus::RESTORE_FAILED,
+                    BackupFileStatus::DELETING => BackupFileStatus::DELETE_FAILED,
+                    default => BackupFileStatus::FAILED,
+                },
+                'message' => __('Interrupted — no active job. Marked failed by reconciliation.'),
+            ]);
+
+        if ($reconciled === 0) {
+            return false;
+        }
+
+        $file->refresh();
 
         SocketEvent::dispatch(new SocketEventDTO(
             projectId: $server->project_id,
@@ -88,5 +113,7 @@ class ReconcileBackupsCommand extends Command
             BackupFileStatus::DELETING => Notifier::send($server, new FailedToDeleteBackupFileFromProvider($file)),
             default => Notifier::send($server, new BackupFailed($file->backup)),
         };
+
+        return true;
     }
 }

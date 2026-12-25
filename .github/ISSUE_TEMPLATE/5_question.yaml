@@ -1,7 +1,7 @@
 name: ❓ Question
 description: Ask how to do something with Vito
 title: "[Question]: "
-labels: ["question", "needs triage"]
+labels: ["question"]
 
 body:
   - type: markdown

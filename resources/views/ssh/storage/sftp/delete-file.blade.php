@@ -1,1 +1,1 @@
-curl -k -u {!! escapeshellarg($auth) !!} {!! escapeshellarg($url) !!} -Q {!! escapeshellarg('rm "'.addcslashes($src, '"\\').'"') !!}
+curl -k --connect-timeout 30 -u {!! escapeshellarg($auth) !!} {!! escapeshellarg($url) !!} -Q {!! escapeshellarg('rm "'.addcslashes($src, '"\\').'"') !!}
