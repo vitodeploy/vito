@@ -11,6 +11,7 @@ use App\Enums\IpAddressType;
 use App\Enums\NetworkType;
 use App\Enums\OperatingSystem;
 use App\Enums\ScriptExecutionStatus;
+use App\Enums\SecurityControlStatus;
 use App\Enums\ServiceStatus;
 use App\Enums\SslType;
 use App\Facades\SSH;
@@ -52,6 +53,7 @@ use App\Models\StorageProvider;
 use App\Models\User;
 use App\Models\Worker;
 use App\Models\Workflow;
+use App\SSH\OS\AptRepositories;
 use App\WorkflowActions\General\Notify;
 use App\WorkflowActions\General\RunCommand;
 use Illuminate\Database\Seeder;
@@ -98,6 +100,7 @@ class ScreenshotsSeeder extends Seeder
         $this->ownership($user, $project);
         $this->serverResources($server);
         $this->packageUpdates($server);
+        $this->aptRepositories($server);
         $this->siteResources($server, $site);
         $this->projectResources($user, $project, $server);
         $this->network($project);
@@ -272,6 +275,102 @@ class ScreenshotsSeeder extends Seeder
             ->where('project_id', $project->id)
             ->where('name', 'db-1')
             ->update(['auto_update' => true, 'auto_update_schedule' => '0 3 * * *']);
+    }
+
+    private function aptRepositories(Server $server): void
+    {
+        $files = [
+            '/etc/apt/sources.list.d/ubuntu.sources' => [
+                'Types: deb',
+                'URIs: http://archive.ubuntu.com/ubuntu/',
+                'Suites: noble noble-updates noble-backports',
+                'Components: main restricted universe multiverse',
+                'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg',
+                '',
+                'Types: deb',
+                'URIs: http://security.ubuntu.com/ubuntu/',
+                'Suites: noble-security',
+                'Components: main restricted universe multiverse',
+                'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg',
+            ],
+            '/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.sources' => [
+                'Types: deb',
+                'URIs: https://ppa.launchpadcontent.net/ondrej/php/ubuntu/',
+                'Suites: noble',
+                'Components: main',
+                'Signed-By: /etc/apt/keyrings/ondrej-php.gpg',
+            ],
+            '/etc/apt/sources.list.d/nodesource.list' => [
+                'deb [arch=amd64 signed-by=/usr/share/keyrings/nodesource.gpg] https://deb.nodesource.com/node_22.x nodistro main',
+            ],
+            '/etc/apt/sources.list.d/redis.list' => [
+                '# deb [signed-by=/usr/share/keyrings/redis-archive-keyring.gpg] https://packages.redis.io/deb noble main',
+            ],
+            '/etc/apt/sources.list.d/vito-grafana.sources' => [
+                'Types: deb',
+                'URIs: https://apt.grafana.com/',
+                'Suites: stable',
+                'Components: main',
+                'Signed-By: /etc/apt/keyrings/vito-grafana.gpg',
+            ],
+            '/etc/apt/sources.list.d/vito-internal-tools.sources' => [
+                'Types: deb',
+                'URIs: https://apt.acme.example.com/',
+                'Suites: noble',
+                'Components: main',
+                'Signed-By: /etc/apt/keyrings/vito-internal-tools.gpg',
+            ],
+        ];
+
+        $output = '';
+        foreach ($files as $file => $lines) {
+            $output .= 'VITO_APT_FILE|'.$file.'|'.hash('sha256', $file)."\n";
+            foreach ($lines as $line) {
+                $output .= '|'.$line."\n";
+            }
+            $output .= "\n";
+        }
+        $output .= "VITO_APT_UPDATE\n"
+            ."|Hit:1 http://archive.ubuntu.com/ubuntu noble InRelease\n"
+            ."|Hit:2 http://security.ubuntu.com/ubuntu noble-security InRelease\n"
+            ."|Hit:3 https://ppa.launchpadcontent.net/ondrej/php/ubuntu noble InRelease\n"
+            ."|Hit:4 https://deb.nodesource.com/node_22.x nodistro InRelease\n"
+            ."|Hit:5 https://apt.grafana.com stable InRelease\n"
+            ."|Err:6 https://apt.acme.example.com noble InRelease\n"
+            ."|  Could not resolve 'apt.acme.example.com'\n"
+            ."|W: Failed to fetch https://apt.acme.example.com/dists/noble/InRelease  Could not resolve 'apt.acme.example.com'\n\n";
+
+        $output .= "VITO_APT_PKGS_BEGIN\n";
+        foreach (['http://archive.ubuntu.com/ubuntu/' => ['noble', 'noble-updates', 'noble-backports'], 'http://security.ubuntu.com/ubuntu/' => ['noble-security']] as $uri => $suites) {
+            foreach ($suites as $suite) {
+                foreach (['main', 'restricted', 'universe', 'multiverse'] as $component) {
+                    $output .= "VITO_APT_LIST|{$uri} {$suite} {$component}\n";
+                }
+            }
+        }
+        $output .= "VITO_APT_LIST|https://ppa.launchpadcontent.net/ondrej/php/ubuntu/ noble main\n"
+            ."VITO_APT_LIST|https://deb.nodesource.com/node_22.x nodistro main\n"
+            ."VITO_APT_LIST|https://apt.grafana.com/ stable main\n"
+            ."VITO_APT_PKGS|412|http://archive.ubuntu.com/ubuntu/ noble main\n"
+            ."VITO_APT_PKGS|96|http://archive.ubuntu.com/ubuntu/ noble-updates main|http://security.ubuntu.com/ubuntu/ noble-security main\n"
+            ."VITO_APT_PKGS|38|https://ppa.launchpadcontent.net/ondrej/php/ubuntu/ noble main\n"
+            ."VITO_APT_PKGS|1|https://deb.nodesource.com/node_22.x nodistro main\n"
+            ."VITO_APT_PKGS|1|https://apt.grafana.com/ stable main\n"
+            ."VITO_APT_PKGS_DONE\n";
+
+        $result = AptRepositories::parse($output);
+
+        $server->jsonUpdate('feature_data', 'apt_repositories', [
+            'status' => SecurityControlStatus::READY->value,
+            'started_at' => null,
+            'error' => null,
+            'checked_at' => now()->subMinutes(8)->toIso8601String(),
+            'health_checked' => true,
+            'files' => $result['files'],
+            'general_errors' => $result['general_errors'],
+            'repositories' => $result['repositories'],
+            'package_counts' => $result['package_counts'],
+        ]);
     }
 
     private function packageUpdates(Server $server): void

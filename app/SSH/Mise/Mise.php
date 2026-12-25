@@ -6,6 +6,7 @@ use App\DTOs\ToolingTargetDTO;
 use App\Exceptions\SSHError;
 use App\Models\Server;
 use App\Models\Site;
+use App\SSH\OS\AptSources;
 use InvalidArgumentException;
 
 class Mise
@@ -18,7 +19,9 @@ class Mise
     public function ensureInstalled(): void
     {
         $this->server->ssh()->exec(
-            view('ssh.mise.ensure-installed'),
+            view('ssh.mise.ensure-installed', [
+                'aptSource' => AptSources::restoreHeld($this->server) ? null : AptSources::view($this->server, 'mise'),
+            ]),
             'ensure-mise-installed'
         );
     }

@@ -5,6 +5,7 @@ namespace App\Services\Database;
 use App\DTOs\ServiceLog;
 use App\Services\HasLogs;
 use App\Services\SupportsNetworking;
+use App\SSH\OS\AptSources;
 use Illuminate\Contracts\View\View;
 
 class Mysql extends AbstractDatabase implements HasLogs, SupportsNetworking
@@ -41,7 +42,7 @@ class Mysql extends AbstractDatabase implements HasLogs, SupportsNetworking
     {
         return view($this->getScriptView('install'), [
             'version' => $this->service->version,
-            'isDebian' => $this->service->server->os->isDebian(),
+            'aptSource' => AptSources::view($this->service->server, 'mysql', $this->service->version),
         ]);
     }
 

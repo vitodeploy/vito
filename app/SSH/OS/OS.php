@@ -8,6 +8,9 @@ use App\Models\Server;
 use App\Models\ServerLog;
 use RuntimeException;
 
+/**
+ * @phpstan-import-type AptRepositoriesResult from AptRepositories
+ */
 class OS
 {
     public const FILE_NOT_FOUND = 'VITO_NO_FILE';
@@ -59,6 +62,7 @@ class OS
                 'name' => $this->server->creator->name,
                 'email' => $this->server->creator->email,
                 'isDebian' => $this->server->os->isDebian(),
+                'aptSource' => AptSources::view($this->server, 'mise'),
             ]),
             'install-dependencies'
         );
@@ -108,7 +112,7 @@ class OS
     }
 
     /**
-     * @return array{updates: int, kernel: int, classified: bool, packages: list<array{name: string, current: string, candidate: string, security: bool, kind: 'regular'|'held_back'|'kernel'}>}
+     * @return array{updates: int, kernel: int, classified: bool, available: bool, packages: list<array{name: string, current: string, candidate: string, security: bool, kind: 'regular'|'held_back'|'kernel'}>, repositories: AptRepositoriesResult}
      *
      * @throws SSHError
      */
@@ -137,10 +141,12 @@ class OS
         }
 
         return [
-            'updates' => max(str($result)->after('Available updates:')->trim()->toInteger(), 0),
-            'kernel' => max(str($result)->after('Kernel updates:')->trim()->toInteger(), 0),
-            'classified' => ! str_contains($result, 'Packages classified:0'),
+            'updates' => preg_match('/^Available updates:\s*(\d+)\s*$/m', $result, $updates) === 1 ? (int) $updates[1] : 0,
+            'kernel' => preg_match('/^Kernel updates:\s*(\d+)\s*$/m', $result, $kernel) === 1 ? (int) $kernel[1] : 0,
+            'classified' => preg_match('/^Packages classified:0\s*$/m', $result) !== 1,
+            'available' => preg_match('/^VITO_PACKAGES_UNAVAILABLE\s*$/m', $result) !== 1,
             'packages' => $packages,
+            'repositories' => AptRepositories::parse($result),
         ];
     }
 

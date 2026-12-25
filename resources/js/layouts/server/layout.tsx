@@ -1,5 +1,6 @@
 import { type NavItem } from '@/types';
 import {
+  ArchiveIcon,
   BoxIcon,
   ChartLineIcon,
   ClockIcon,
@@ -195,6 +196,12 @@ export default function ServerLayout({ children }: { children: ReactNode }) {
           href: `/servers/${page.props.server.id}/security/updates`,
           onlyActivePath: `/servers/${page.props.server.id}/security/updates`,
           icon: PackageIcon,
+        },
+        {
+          title: 'Repositories',
+          href: `/servers/${page.props.server.id}/security/repositories`,
+          onlyActivePath: `/servers/${page.props.server.id}/security/repositories`,
+          icon: ArchiveIcon,
         },
         {
           title: 'Firewall',

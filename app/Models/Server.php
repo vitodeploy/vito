@@ -12,10 +12,13 @@ use App\Enums\SecurityControlStatus;
 use App\Enums\ServerStatus;
 use App\Enums\ServiceStatus;
 use App\Enums\WebMode;
+use App\Exceptions\AptSourcesUnreadable;
 use App\Exceptions\SSHError;
 use App\Facades\SSH;
 use App\ServerFeatures\ActionInterface;
 use App\Services\Webserver\Webserver;
+use App\SSH\OS\AptRepositories;
+use App\SSH\OS\AptSources;
 use App\SSH\OS\Cron;
 use App\SSH\OS\OS;
 use App\SSH\OS\Security;
@@ -79,6 +82,8 @@ use Throwable;
  * @property int $updates
  * @property int $kernel_updates
  * @property ?Carbon $last_update_check
+ *
+ * @phpstan-import-type AptRepositoriesResult from AptRepositories
  */
 class Server extends AbstractModel
 {
@@ -709,6 +714,11 @@ class Server extends AbstractModel
         return new Security($this);
     }
 
+    public function aptRepositories(): AptRepositories
+    {
+        return new AptRepositories($this);
+    }
+
     /**
      * @return array{password_authentication: array{enabled: bool, detected: ?bool, status: string}, root_login: array{enabled: bool, detected: ?bool, status: string}}
      */
@@ -766,16 +776,20 @@ class Server extends AbstractModel
      */
     public function checkForUpdates(): void
     {
-        $token = $this->withPackageUpdatesLock(function (): int {
+        [$token, $revision] = $this->withPackageUpdatesLock(function (): array {
             $stored = $this->feature_data['package_updates'] ?? [];
             $token = (int) ($stored['check_started'] ?? 0) + 1;
             $this->jsonUpdate('feature_data', 'package_updates', [...$stored, 'check_started' => $token]);
 
-            return $token;
+            return [$token, (int) ($this->feature_data['apt_repositories']['revision'] ?? 0)];
         });
         $result = $this->os()->availableUpdates();
 
-        $this->withPackageUpdatesLock(fn () => $this->storeAvailableUpdates($result, $token));
+        $this->withPackageUpdatesLock(fn () => $this->storeAvailableUpdates($result, $token, $revision));
+
+        if (! $result['available']) {
+            throw new AptSourcesUnreadable('apt could not read the repository configuration. Fix it on the Repositories page.');
+        }
     }
 
     /**
@@ -827,11 +841,19 @@ class Server extends AbstractModel
     }
 
     /**
-     * @param  array{updates: int, kernel: int, classified: bool, packages: list<array{name: string, current: string, candidate: string, security: bool, kind: 'regular'|'held_back'|'kernel'}>}  $result
+     * @param  array{updates: int, kernel: int, classified: bool, available: bool, packages: list<array{name: string, current: string, candidate: string, security: bool, kind: 'regular'|'held_back'|'kernel'}>, repositories: AptRepositoriesResult}  $result
      */
-    private function storeAvailableUpdates(array $result, int $token): void
+    private function storeAvailableUpdates(array $result, int $token, int $revision): void
     {
         if ((int) ($this->feature_data['package_updates']['checked'] ?? 0) >= $token) {
+            return;
+        }
+
+        if (! $result['available']) {
+            $this->jsonUpdate('feature_data', 'package_updates', [...$this->feature_data['package_updates'] ?? [], 'checked' => $token], false);
+            $this->storeAptRepositories($result['repositories'], $revision);
+            $this->save();
+
             return;
         }
 
@@ -879,6 +901,7 @@ class Server extends AbstractModel
             'check_started' => max((int) ($stored['check_started'] ?? 0), $token),
             'checked' => $token,
         ], false);
+        $this->storeAptRepositories($result['repositories'], $revision);
         $this->save();
 
         if ($new === []) {
@@ -894,6 +917,27 @@ class Server extends AbstractModel
         }
 
         $this->jsonUpdate('feature_data', 'package_updates', [...$this->feature_data['package_updates'], 'notified' => $awaiting]);
+    }
+
+    /**
+     * @param  AptRepositoriesResult  $result
+     */
+    private function storeAptRepositories(array $result, int $revision): void
+    {
+        $stored = $this->feature_data['apt_repositories'] ?? [];
+        if ((int) ($stored['revision'] ?? 0) !== $revision) {
+            return;
+        }
+
+        $stored = AptRepositories::apply($stored, $result);
+
+        if (($stored['status'] ?? null) !== SecurityControlStatus::UPDATING->value) {
+            $stored['status'] = SecurityControlStatus::READY->value;
+            $stored['error'] = AptRepositories::notice($result) ?? (($stored['keep_error'] ?? false) ? ($stored['error'] ?? null) : null);
+            $stored['keep_error'] = false;
+        }
+
+        $this->jsonUpdate('feature_data', 'apt_repositories', AptRepositories::holdRestore($stored), false);
     }
 
     public function nextAutoUpdateAt(): ?Carbon
@@ -1066,6 +1110,15 @@ class Server extends AbstractModel
                 'key' => 'kernel_update_available',
                 'count' => $this->kernel_updates,
                 'approved' => $this->kernelUpdatesApproved(),
+            ];
+        }
+
+        $repositoryProblems = AptSources::problemCount($this->feature_data['apt_repositories'] ?? [], $this->os);
+
+        if ($repositoryProblems > 0) {
+            $warnings[] = [
+                'key' => 'repository_problems',
+                'count' => $repositoryProblems,
             ];
         }
 

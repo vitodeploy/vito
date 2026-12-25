@@ -12,6 +12,7 @@ use App\Exceptions\SSHError;
 use App\Models\Site;
 use App\Models\Ssl;
 use App\Services\HasLogs;
+use App\SSH\OS\AptSources;
 use Illuminate\Contracts\View\View;
 
 class Caddy extends AbstractWebserver implements HasLogs
@@ -57,7 +58,9 @@ class Caddy extends AbstractWebserver implements HasLogs
         $this->service->server->ssh()
             ->setLog($this->service->log)
             ->exec(
-                view('ssh.services.webserver.caddy.install-caddy'),
+                view('ssh.services.webserver.caddy.install-caddy', [
+                    'aptSource' => AptSources::view($this->service->server, 'caddy'),
+                ]),
                 'install-caddy'
             );
 

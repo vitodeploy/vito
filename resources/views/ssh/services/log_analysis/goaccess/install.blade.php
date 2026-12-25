@@ -1,8 +1,4 @@
-wget -qO - https://deb.goaccess.io/gnugpg.key | sudo gpg --batch --yes --dearmor -o /usr/share/keyrings/goaccess.gpg
-
-echo "deb [signed-by=/usr/share/keyrings/goaccess.gpg arch=$(dpkg --print-architecture)] https://deb.goaccess.io/ $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/goaccess.list
-
-sudo DEBIAN_FRONTEND=noninteractive apt-get update -y
+@include('ssh.os.ensure-apt-source', $aptSource)
 
 sudo DEBIAN_FRONTEND=noninteractive apt-get install goaccess jq -y
 
