@@ -28,7 +28,9 @@ test('export archives the active environment file as .env', function () {
     app()->useEnvironmentPath($root);
     app()->loadEnvironmentFrom('.env.production');
     $this->actingAs($this->user);
-    touch(storage_path(GenerateInstanceKey::MARKER));
+    $marker = storage_path(GenerateInstanceKey::MARKER);
+    $marked = File::exists($marker);
+    touch($marker);
 
     $download = tempnam(sys_get_temp_dir(), 'vito-export-');
     $archive = null;
@@ -51,6 +53,9 @@ test('export archives the active environment file as .env', function () {
         app()->loadEnvironmentFrom('.env');
         File::deleteDirectory($root);
         File::delete($download);
+        if (! $marked) {
+            File::delete($marker);
+        }
     }
 });
 

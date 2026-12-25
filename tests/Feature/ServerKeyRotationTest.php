@@ -17,6 +17,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 use phpseclib3\Crypt\RSA;
 
@@ -67,10 +68,19 @@ function createCustomServer(array $input = []): array
 
 beforeEach(function () {
     $this->rotate = app(RotateServerKey::class);
+    $this->originalStoragePath = storage_path();
+    $this->root = sys_get_temp_dir().'/vito-key-rotation-'.Str::random(8);
+    File::makeDirectory($this->root.'/app', 0755, true);
+    foreach ([config('core.ssh_private_key_name'), config('core.ssh_public_key_name')] as $name) {
+        File::copy(storage_path($name), $this->root.'/'.$name);
+    }
+    app()->useStoragePath($this->root);
 });
 
 afterEach(function () {
     Server::query()->each(fn (Server $server) => File::delete(array_filter($server->sshKey(), fn (string $path): bool => str_starts_with($path, '/'))));
+    app()->useStoragePath($this->originalStoragePath);
+    File::deleteDirectory($this->root);
 });
 
 test('a new custom server gets its own key and drops the shared one', function () {
