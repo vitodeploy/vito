@@ -128,6 +128,10 @@ Vito provides a simple interface to link users to databases. You can simply link
 :::info
 Before version 4.4.0, a link in MySQL or MariaDB to a database with `_` in its name, such as `my_app`, also gave access to databases
 with another character in that place, such as `my-app`. To limit an existing database user, link it to its databases again.
+
+You can't link users of an application environment by hand. [Detach](../applications/resources.md#detach) the database from the
+environment, attach it again with the same alias, and redeploy. Your data stays, but the application can't reach the database until
+the redeploy is done.
 :::
 
 ## Sync database users
