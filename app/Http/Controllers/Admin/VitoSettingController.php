@@ -125,11 +125,7 @@ class VitoSettingController extends Controller
             }
             File::move($extractPath.'/ssh-public.key', storage_path('ssh-public.key'));
             File::move($extractPath.'/ssh-private.pem', storage_path('ssh-private.pem'));
-            if (File::exists($extractPath.'/'.basename(GenerateInstanceKey::MARKER))) {
-                touch(storage_path(GenerateInstanceKey::MARKER));
-            } else {
-                File::delete(storage_path(GenerateInstanceKey::MARKER));
-            }
+            app(GenerateInstanceKey::class)->restoreMarker(File::exists($extractPath.'/'.basename(GenerateInstanceKey::MARKER)));
             if (File::exists($extractPath.'/key-pairs')) {
                 move_directory($extractPath.'/key-pairs', storage_path('app/key-pairs'));
             }

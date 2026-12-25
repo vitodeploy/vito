@@ -55,6 +55,14 @@ class GenerateInstanceKey
         $this->locked($this->replace(...));
     }
 
+    /**
+     * An imported key brings its own record. Without one, "ensure" checks again whether the key has to be replaced.
+     */
+    public function restoreMarker(bool $present): void
+    {
+        $present ? $this->mark() : File::delete(storage_path(self::MARKER));
+    }
+
     private function isPair(): bool
     {
         $publicKey = $this->publicKeyOfPrivateKey();
