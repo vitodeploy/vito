@@ -5,13 +5,20 @@ import { useForm, usePage } from '@inertiajs/react';
 import { FormEvent, useState } from 'react';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { LoaderCircleIcon } from 'lucide-react';
+import { LoaderCircleIcon, TriangleAlertIcon } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Form, FormField, FormFields } from '@/components/ui/form';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import InputError from '@/components/ui/input-error';
 import DatabaseSelect from '@/pages/databases/components/database-select';
 import ServerSelect from '@/pages/servers/components/server-select';
+
+const restoreUsers: Record<string, string> = {
+  mysql: 'MySQL root user',
+  mariadb: 'MariaDB root user',
+  postgresql: 'PostgreSQL superuser',
+};
 
 export default function RestoreBackup({
   open,
@@ -29,6 +36,7 @@ export default function RestoreBackup({
   const [targetServerId, setTargetServerId] = useState(backup.server_id);
   const [targetServerName, setTargetServerName] = useState<string | undefined>(sourceServerName);
   const sshUser = page.props.server?.ssh_user;
+  const restoreUser = file.database_engine ? restoreUsers[file.database_engine] : undefined;
   const defaultOwner = sshUser ? `${sshUser}:${sshUser}` : '';
 
   const form = useForm({
@@ -90,6 +98,15 @@ export default function RestoreBackup({
                   />
                   <InputError message={form.errors.database} />
                 </FormField>
+                {restoreUser && targetServerId !== backup.server_id && (
+                  <Alert>
+                    <TriangleAlertIcon className="text-warning" />
+                    <AlertDescription>
+                      This backup comes from another server. Everything in the file runs as the {restoreUser} of the target server, so only continue
+                      if you trust the server the backup comes from.
+                    </AlertDescription>
+                  </Alert>
+                )}
               </>
             )}
             {backup.type === 'file' && (

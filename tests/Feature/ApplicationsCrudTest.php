@@ -142,7 +142,8 @@ test('applications authorize source control ownership before contacting its prov
     $application = Application::factory()->create(['project_id' => $this->user->current_project_id]);
 
     $this->json($update ? 'PUT' : 'POST', $update ? route('applications.update', $application) : route('applications.store'), $this->applicationInput)
-        ->assertForbidden();
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['source_control_id' => 'The selected source control id is invalid.']);
 
     Http::assertNothingSent();
 })->with([false, true]);

@@ -6,7 +6,7 @@ else
     echo "Using gzip (pigz not installed, install pigz for faster parallel compression)"
 fi
 START=$SECONDS
-sudo DEBIAN_FRONTEND=noninteractive mysqldump --single-transaction --quick --no-tablespaces -u root "$1" | $GZIP > "$2"
+sudo DEBIAN_FRONTEND=noninteractive mysqldump --single-transaction --quick --no-tablespaces -u root -- "$1" | $GZIP > "$2"
 STATUS=$?
 echo "Backup completed in $((SECONDS - START))s"
 exit $STATUS' _ {!! escapeshellarg($database) !!} {!! escapeshellarg($path) !!}; then

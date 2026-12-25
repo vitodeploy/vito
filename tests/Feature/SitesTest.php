@@ -166,6 +166,17 @@ test('blank sites discard disabled source control input', function (?bool $enabl
     Http::assertNothingSent();
 })->with([false, null]);
 
+test('creating a site without a source control asks for one', function () {
+    $this->actingAs($this->user)->post(route('sites.store', ['server' => $this->server]), [
+        'type' => Blank::id(),
+        'domain' => 'no-source.example.com',
+        'port' => 3000,
+        'user' => 'nosource',
+        'use_source_control' => true,
+        'source_control' => '',
+    ])->assertSessionHasErrors(['source_control' => 'The source control field is required.', 'repository']);
+});
+
 test('site source selection uses the actor rather than the server creator', function (string $operation, string $scope) {
     SSH::fake();
     Http::fake(['*/keys' => Http::response(['id' => 1], 201), '*' => Http::response()]);
@@ -202,11 +213,7 @@ test('site source selection uses the actor rather than the server creator', func
         ]), ['source_control' => $sourceControl->id]);
 
     if (in_array($scope, ['creator', 'foreign-project'])) {
-        if ($scope === 'creator') {
-            $response->assertForbidden();
-        } else {
-            $response->assertSessionHasErrors('source_control');
-        }
+        $response->assertSessionHasErrors(['source_control' => 'The selected source control is invalid.']);
         $this->assertDatabaseHas('sites', ['id' => $this->site->id, 'source_control_id' => $originalSource]);
         $this->assertDatabaseMissing('sites', ['domain' => 'actor-source.example.com']);
         Http::assertNothingSent();

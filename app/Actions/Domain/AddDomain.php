@@ -20,7 +20,7 @@ class AddDomain
      */
     public function add(User $user, Project $project, array $input): Domain
     {
-        $this->validate($input);
+        $this->validate($user, $input);
 
         $dnsProvider = DNSProvider::findOrFail($input['dns_provider_id']);
 
@@ -59,12 +59,12 @@ class AddDomain
         }
     }
 
-    private function validate(array $input): void
+    private function validate(User $user, array $input): void
     {
         $rules = [
             'dns_provider_id' => [
                 'required',
-                'exists:dns_providers,id',
+                Rule::exists('dns_providers', 'id')->where('user_id', $user->id),
             ],
             'provider_domain_id' => [
                 'required',
@@ -75,7 +75,7 @@ class AddDomain
             ],
         ];
 
-        Validator::make($input, $rules)->validate();
+        Validator::make($input, $rules)->stopOnFirstFailure()->validate();
     }
 
     private function authorize(User $user, DNSProvider $dnsProvider): void

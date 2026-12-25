@@ -10,7 +10,9 @@ use App\Models\DatabaseUser;
 use App\Models\Server;
 use App\Services\Database\Mysql;
 use App\Services\Database\Postgresql;
+use App\Support\Sql;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia;
@@ -59,7 +61,7 @@ test('create database with a hyphen in the name', function () {
         'status' => DatabaseStatus::READY,
     ]);
 
-    SSH::assertExecutedContains('CREATE DATABASE IF NOT EXISTS \`my-database\`');
+    SSH::assertExecutedContains('CREATE DATABASE IF NOT EXISTS `my-database`');
 });
 
 test('create database with user', function () {
@@ -179,7 +181,7 @@ test('delete database with a hyphen in the name', function () {
         'id' => $database->id,
     ]);
 
-    SSH::assertExecutedContains('DROP DATABASE IF EXISTS \`my-database\`');
+    SSH::assertExecutedContains('DROP DATABASE IF EXISTS `my-database`');
 });
 
 test('delete database keeps linked user databases a list', function () {
@@ -356,3 +358,75 @@ test('mysql install refuses a different apt candidate before touching an existin
         ->and(strpos($rendered, 'apt-cache policy mysql-server'))->toBeLessThan(strpos($rendered, 'sudo systemctl stop mysql'))
         ->and(strpos($rendered, 'sudo systemctl stop mysql'))->toBeLessThan(strpos($rendered, 'apt-get purge -y mysql-server'));
 })->with(['8.4', '9.7']);
+
+test('database scripts never contain a name the shell could read', function (string $engine, string $name) {
+    $data = [
+        ...array_fill_keys(['name', 'username', 'host', 'newHost', 'owner', 'database', 'charset', 'collation', 'password', 'newPassword'], $name),
+        'path' => '/tmp/backup',
+        'version' => '16',
+        'permission' => 'write',
+    ];
+
+    $scripts = collect(File::files(resource_path("views/ssh/services/database/$engine")))
+        ->map(fn (SplFileInfo $file): string => $file->getBasename('.blade.php'))
+        ->reject(fn (string $script): bool => preg_match('/^(get-|install|uninstall|reconcile|.*-networking)/', $script) === 1);
+
+    expect($scripts)->toContain('create', 'create-user', 'update-user', 'delete-user', 'delete', 'backup', 'restore');
+
+    foreach ($scripts as $script) {
+        $rendered = (string) view("ssh.services.database.$engine.$script", $script === 'create' && $engine === 'postgresql' ? [...$data, 'charset' => 'UTF8', 'collation' => 'C'] : $data);
+        $unquoted = str_replace([escapeshellarg($name), escapeshellarg(Sql::postgresConnection($name))], '', $rendered);
+
+        expect($unquoted)->not->toContain($name, e($name));
+    }
+})->with(['mysql', 'mariadb', 'postgresql'])->with(['x$(touch /tmp/x)', 'x`touch /tmp/x`', 'x";touch /tmp/x;"', "x';touch /tmp/x;'", '--all-databases']);
+
+test('database scripts quote names for sql', function (string $engine, string $drop, string $dropUser) {
+    $ssh = SSH::fake();
+    $name = 'a`b"c\'d\\e';
+
+    foreach ([['delete', ['name' => $name]], ['delete-user', ['username' => $name, 'host' => '%']]] as [$script, $data]) {
+        $ssh->exec(view("ssh.services.database.$engine.$script", $data));
+    }
+
+    SSH::assertExecutedContains($drop);
+    SSH::assertExecutedContains($dropUser);
+})->with([
+    'mysql' => ['mysql', 'DROP DATABASE IF EXISTS `a``b"c\'d\\e`;', "DROP USER IF EXISTS 'a`b\"c''d\\\\e'@'%';"],
+    'mariadb' => ['mariadb', 'DROP DATABASE IF EXISTS `a``b"c\'d\\e`;', "DROP USER IF EXISTS 'a`b\"c''d\\\\e'@'%';"],
+    'postgresql' => ['postgresql', 'DROP DATABASE IF EXISTS "a`b""c\'d\\e";', 'DROP USER "a`b""c\'d\\e";'],
+]);
+
+test('sync keeps unusual names and never lists names with control characters', function () {
+    $this->actingAs($this->user);
+
+    SSH::fake("database_name\tcharset\tcollation\nmy shop.v2\tutf8mb4\tutf8mb4_general_ci");
+    $this->patch(route('databases.sync', $this->server))->assertSessionDoesntHaveErrors();
+
+    expect($this->server->databases()->pluck('name')->all())->toBe(['my shop.v2']);
+
+    foreach (['mysql', 'mariadb', 'postgresql'] as $engine) {
+        foreach (['get-db-list', 'get-users-list'] as $script) {
+            expect((string) view("ssh.services.database.$engine.$script"))->toContain('[[:cntrl:]');
+        }
+    }
+});
+
+test('the owner of a postgresql database is quoted in privilege changes', function () {
+    $script = (string) view('ssh.services.database.postgresql.reconcile', [
+        'database' => 'shop',
+        'version' => '17',
+        'users' => [['username' => 'app', 'permission' => 'admin', 'owner' => null]],
+        'grantCreators' => ['postgres'],
+        'revokeCreators' => ['postgres'],
+        'scrubUsers' => ['app'],
+    ]);
+
+    expect($script)->toContain("SELECT replace(pg_catalog.pg_get_userbyid(d.datdba), '\\\"', '\\\"\\\"')");
+});
+
+test('mysql and mariadb restores only run sql', function (string $engine) {
+    $script = (string) view("ssh.services.database.$engine.restore", ['database' => 'app', 'path' => '/tmp/x.sql.gz']);
+
+    expect($script)->toContain($engine.' --binary-mode -u root');
+})->with(['mysql', 'mariadb']);

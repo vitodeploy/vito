@@ -126,11 +126,7 @@ test('api site source selection uses the token actor rather than the server crea
     ]);
 
     if (in_array($scope, ['creator', 'foreign-project'])) {
-        if ($scope === 'creator') {
-            $response->assertForbidden();
-        } else {
-            $response->assertUnprocessable()->assertJsonValidationErrors('source_control');
-        }
+        $response->assertUnprocessable()->assertJsonValidationErrors(['source_control' => 'The selected source control is invalid.']);
         $this->assertDatabaseMissing('sites', ['domain' => 'actor-source.example.com']);
         Http::assertNothingSent();
         Queue::assertNothingPushed();

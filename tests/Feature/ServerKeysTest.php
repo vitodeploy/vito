@@ -3,6 +3,7 @@
 use App\Enums\SshKeyStatus;
 use App\Facades\SSH;
 use App\Models\SshKey;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia;
 
@@ -181,4 +182,22 @@ test('a key without valid key material is not detached from the server', functio
         'server_id' => $this->server->id,
         'ssh_key_id' => $sshKey->id,
     ]);
+});
+
+test('a key can only be removed from a server it is on', function () {
+    $ssh = SSH::fake();
+    $sshKey = SshKey::factory()->create([
+        'user_id' => User::factory(),
+        'public_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDrGW6u1UNcrPWNloh/cTUAhAQcxtPHquUT4d7MkGfwI colleague',
+    ]);
+    $this->actingAs($this->user);
+    $url = route('server-ssh-keys.destroy', ['server' => $this->server, 'sshKey' => $sshKey]);
+
+    $this->delete($url)->assertNotFound();
+    expect($ssh->getExecutedCommands())->toBe([]);
+
+    $this->server->sshKeys()->attach($sshKey, ['status' => SshKeyStatus::ADDED, 'user' => $this->server->getSshUser()]);
+
+    $this->delete($url)->assertRedirect()->assertSessionDoesntHaveErrors();
+    $this->assertDatabaseMissing('server_ssh_keys', ['ssh_key_id' => $sshKey->id]);
 });

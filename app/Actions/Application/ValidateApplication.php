@@ -51,7 +51,7 @@ class ValidateApplication
     public function provider(Project $project, array $input, User $actor): SupportsApplications
     {
         Validator::make($input, [
-            'source_control_id' => ['integer', ...SourceControl::repositoryValidationRules($project->id)],
+            'source_control_id' => ['integer', ...SourceControl::repositoryValidationRules($project->id, $actor)],
             'repository' => ['required', 'string', 'max:255', 'not_regex:~(?:\A|/)\.{1,2}(?:/|\z)~'],
         ])->validate();
 

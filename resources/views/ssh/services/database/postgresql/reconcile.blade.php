@@ -2,7 +2,7 @@ DB_NAME='{{ $database }}'
 DB_VERSION='{{ $version }}'
 DB_MAJOR=${DB_VERSION%%.*}
 
-DB_OWNER=$(sudo -u postgres psql -d "$DB_NAME" -tAc "SELECT pg_catalog.pg_get_userbyid(d.datdba) FROM pg_catalog.pg_database d WHERE d.datname = '$DB_NAME';")
+DB_OWNER=$(sudo -u postgres psql -d "$DB_NAME" -tAc "SELECT replace(pg_catalog.pg_get_userbyid(d.datdba), '\"', '\"\"') FROM pg_catalog.pg_database d WHERE d.datname = '$DB_NAME';")
 
 @foreach ($scrubUsers as $scrubUser)
 if sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname = '{{ $scrubUser }}'" | grep -q 1; then

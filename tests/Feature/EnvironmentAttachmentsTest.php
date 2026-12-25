@@ -98,7 +98,7 @@ test('failed new database provisioning retains durable intent and can retry or d
         $this->assertSoftDeleted('databases', ['id' => $attachment->attachable_id]);
     } else {
         app(SyncEnvironmentResourceAccess::class)->sync($attachment);
-        SSH::assertExecutedContains("WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'new_data')");
+        SSH::assertExecutedContains("WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = convert_from(decode('".base64_encode('new_data')."', 'base64'), 'UTF8'))");
         $this->assertDatabaseHas('databases', ['id' => $attachment->attachable_id, 'status' => 'ready']);
     }
 })->with([false, true]);

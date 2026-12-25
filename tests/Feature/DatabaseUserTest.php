@@ -11,6 +11,7 @@ use App\Services\Database\Mysql;
 use App\Services\Database\Postgresql;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 
 uses(RefreshDatabase::class);
@@ -374,6 +375,39 @@ test('update database user permission', function () {
     expect($databaseUser->permission)->toEqual(DatabaseUserPermission::READ);
 });
 
+test('a user with a database that vito does not know keeps its grants', function (array $input) {
+    $this->actingAs($this->user);
+
+    SSH::fake();
+
+    Database::factory()->create(['server_id' => $this->server, 'name' => 'my_db']);
+
+    $databaseUser = DatabaseUser::factory()->create([
+        'server_id' => $this->server,
+        'host' => 'localhost',
+        'permission' => 'admin',
+        'databases' => ['my_db', 'tenant_%', 'my\\\\_db'],
+    ]);
+    $attributes = $databaseUser->refresh()->getAttributes();
+
+    $this->put(route('database-users.update', [
+        'server' => $this->server,
+        'databaseUser' => $databaseUser,
+    ]), ['password' => 'new_password', ...$input])
+        ->assertSessionHasErrors(['permission' => 'Vito does not know these databases of the user: tenant_%, my\\\\_db. Sync the databases and the database users, or link the user to its databases again.']);
+
+    expect($databaseUser->refresh()->getAttributes())->toBe($attributes)
+        ->and(SSH::getExecutedCommands())->toBe([]);
+
+    $this->put(route('database-users.update', [
+        'server' => $this->server,
+        'databaseUser' => $databaseUser,
+    ]), ['password' => 'new_password', 'permission' => 'admin'])->assertSessionDoesntHaveErrors();
+})->with([
+    'permission' => [['permission' => 'read']],
+    'host' => [['permission' => 'admin', 'remote' => true, 'host' => '%']],
+]);
+
 test('sync database users creates rows per host for mysql', function () {
     $this->actingAs($this->user);
 
@@ -381,12 +415,15 @@ test('sync database users creates rows per host for mysql', function () {
         "User\tHost\tPrivileges",
         "app\tlocalhost\tappdb",
         "app\t127.0.0.1\tappdb,devdb",
+        "monitor\tlocalhost\tsys,performance_schema",
     ]);
 
     SSH::fake($mysqlFakeOutput);
 
     $this->patch(route('database-users.sync', ['server' => $this->server]))
         ->assertSessionDoesntHaveErrors();
+
+    expect(DatabaseUser::query()->where('username', 'monitor')->sole()->databases)->toBe([]);
 
     $this->assertDatabaseHas('database_users', [
         'server_id' => $this->server->id,
@@ -857,8 +894,32 @@ test('mysql link quotes a database name with a hyphen', function () {
         'databaseUser' => $databaseUser,
     ]), ['databases' => ['my-database']])->assertSessionDoesntHaveErrors();
 
-    SSH::assertExecutedContains('REVOKE ALL PRIVILEGES ON \`my-database\`.*');
-    SSH::assertExecutedContains('GRANT ALL PRIVILEGES ON \`my-database\`.*');
+    SSH::assertExecutedContains('REVOKE ALL PRIVILEGES ON `my-database`.*');
+    SSH::assertExecutedContains('GRANT ALL PRIVILEGES ON `my-database`.*');
+});
+
+test('a grant covers only the named database and replaces a wider one', function (string $engine, string $name, string $pattern) {
+    $ssh = SSH::fake();
+
+    $ssh->exec(view("ssh.services.database.$engine.link", ['username' => 'app', 'host' => 'localhost', 'database' => $name]));
+
+    SSH::assertExecutedContains("REVOKE ALL PRIVILEGES ON `$name`.*");
+    SSH::assertExecutedContains("REVOKE ALL PRIVILEGES ON `$pattern`.*");
+    SSH::assertExecutedContains("GRANT ALL PRIVILEGES ON `$pattern`.*");
+})->with(['mysql', 'mariadb'])->with([
+    ['my_db', 'my\\_db'],
+    ['50%\\x', '50\\%\\\\x'],
+    'longer than the engine allows' => [str_repeat('a_', 31).'%', str_repeat('a_', 31).'\\%'],
+]);
+
+test('mysql gets the plain name with partial revokes and the escaped one without', function () {
+    $script = (string) view('ssh.services.database.mysql.link', ['username' => 'app', 'host' => 'localhost', 'database' => 'my_db']);
+    $plain = base64_encode("GRANT ALL PRIVILEGES ON `my_db`.* TO 'app'@'localhost';");
+    $escaped = base64_encode("GRANT ALL PRIVILEGES ON `my\\_db`.* TO 'app'@'localhost';");
+    [$with, $without] = explode('elif', Str::after($script, "SHOW GLOBAL VARIABLES LIKE 'partial_revokes'\" | grep -qw ON; then"));
+
+    expect($with)->toContain($plain)->not->toContain($escaped)
+        ->and($without)->toContain($escaped)->not->toContain($plain);
 });
 
 function vitoPestFeatureDatabaseUserTestUsePostgresql(): void

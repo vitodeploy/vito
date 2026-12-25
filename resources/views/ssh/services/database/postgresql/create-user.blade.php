@@ -9,4 +9,4 @@ if ! echo {{ base64_encode($sql) }} | base64 -d | sudo -u postgres psql -v ON_ER
     echo 'VITO_SSH_ERROR' && exit 1
 fi
 
-echo "User {{ $username }} created"
+echo "User created"

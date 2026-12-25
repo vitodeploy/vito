@@ -162,7 +162,7 @@ class SSHFake extends SSH
         }
         $executed = false;
         foreach ($this->commands as $executedCommand) {
-            if (str($executedCommand)->contains($command)) {
+            if (str($this->withDecodedInput($executedCommand))->contains($command)) {
                 $executed = true;
                 break;
             }
@@ -178,13 +178,21 @@ class SSHFake extends SSH
     {
         $matches = array_filter(
             $this->commands,
-            fn (string|View $executedCommand): bool => str((string) $executedCommand)->contains($command)
+            fn (string|View $executedCommand): bool => str($this->withDecodedInput($executedCommand))->contains($command)
         );
 
         Assert::assertEmpty(
             $matches,
             $message ?: "The command '{$command}' should not be executed, but it was found in: ".implode(', ', $matches)
         );
+    }
+
+    private function withDecodedInput(string|View $command): string
+    {
+        return str($command)->matchAll('~echo ([A-Za-z0-9+/=]+) \| base64 -d~')
+            ->map(fn (string $input): string => base64_decode($input))
+            ->prepend((string) $command)
+            ->implode("\n");
     }
 
     public function assertFileUploaded(string $toPath, ?string $content = null): void

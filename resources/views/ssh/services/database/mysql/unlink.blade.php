@@ -1,4 +1,5 @@
-sudo mysql -e "REVOKE ALL PRIVILEGES, GRANT OPTION FROM '{{ $username }}'@'{{ $host }}'" 2>/dev/null || true
+@php($account = \App\Support\Sql::literal($username).'@'.\App\Support\Sql::literal($host))
+echo {{ base64_encode('REVOKE ALL PRIVILEGES, GRANT OPTION FROM '.$account.';') }} | base64 -d | sudo mysql --binary-mode 2>/dev/null || true
 
 if ! sudo mysql -e "FLUSH PRIVILEGES"; then
     echo 'VITO_SSH_ERROR' && exit 1
