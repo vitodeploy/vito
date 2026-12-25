@@ -374,6 +374,39 @@ test('update database user permission', function () {
     expect($databaseUser->permission)->toEqual(DatabaseUserPermission::READ);
 });
 
+test('a user with a database that vito does not know keeps its grants', function (array $input) {
+    $this->actingAs($this->user);
+
+    SSH::fake();
+
+    Database::factory()->create(['server_id' => $this->server, 'name' => 'my_db']);
+
+    $databaseUser = DatabaseUser::factory()->create([
+        'server_id' => $this->server,
+        'host' => 'localhost',
+        'permission' => 'admin',
+        'databases' => ['my_db', 'tenant_%', 'my\\\\_db'],
+    ]);
+    $attributes = $databaseUser->refresh()->getAttributes();
+
+    $this->put(route('database-users.update', [
+        'server' => $this->server,
+        'databaseUser' => $databaseUser,
+    ]), ['password' => 'new_password', ...$input])
+        ->assertSessionHasErrors(['permission' => 'Vito does not know these databases of the user: tenant_%, my\\\\_db. Sync the databases and the database users, or link the user to its databases again.']);
+
+    expect($databaseUser->refresh()->getAttributes())->toBe($attributes)
+        ->and(SSH::getExecutedCommands())->toBe([]);
+
+    $this->put(route('database-users.update', [
+        'server' => $this->server,
+        'databaseUser' => $databaseUser,
+    ]), ['password' => 'new_password', 'permission' => 'admin'])->assertSessionDoesntHaveErrors();
+})->with([
+    'permission' => [['permission' => 'read']],
+    'host' => [['permission' => 'admin', 'remote' => true, 'host' => '%']],
+]);
+
 test('sync database users creates rows per host for mysql', function () {
     $this->actingAs($this->user);
 
@@ -381,12 +414,15 @@ test('sync database users creates rows per host for mysql', function () {
         "User\tHost\tPrivileges",
         "app\tlocalhost\tappdb",
         "app\t127.0.0.1\tappdb,devdb",
+        "monitor\tlocalhost\tsys,performance_schema",
     ]);
 
     SSH::fake($mysqlFakeOutput);
 
     $this->patch(route('database-users.sync', ['server' => $this->server]))
         ->assertSessionDoesntHaveErrors();
+
+    expect(DatabaseUser::query()->where('username', 'monitor')->sole()->databases)->toBe([]);
 
     $this->assertDatabaseHas('database_users', [
         'server_id' => $this->server->id,

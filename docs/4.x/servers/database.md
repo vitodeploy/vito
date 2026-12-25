@@ -138,6 +138,9 @@ command line.
 Vito allows you to sync the database users that are created manually on the server with the Vito's database management
 system.
 
+In MySQL and MariaDB, a user can have access to databases by a pattern, such as `tenant_%`. Vito shows the pattern, but can't
+change the permission or host of this user until you link it to databases. After that, it has access to only those databases.
+
 ## Backup
 
 Backups are explained [Here](./backups.md#database-backups)
