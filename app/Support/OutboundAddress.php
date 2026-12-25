@@ -46,6 +46,10 @@ class OutboundAddress
             throw AddressNotAllowed::because(__('The address must be a full http or https URL without a user name.'));
         }
 
+        if (! Cidr::isValidAddress($host) && preg_match('/(^|\.)(0x[0-9a-f]*|\d+)\.?$/i', $host) === 1) {
+            throw AddressNotAllowed::because(__('Write the IP address in its normal form.'));
+        }
+
         $port = $parts['port'] ?? ($scheme === 'https' ? 443 : 80);
         $addresses = $this->resolve($host, $port, $this->usesProxy($scheme));
 

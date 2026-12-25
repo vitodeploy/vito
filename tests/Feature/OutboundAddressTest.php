@@ -211,6 +211,17 @@ test('a name that only the configured proxy can resolve is left to the proxy', f
     }
 });
 
+test('an ip address in another notation is not left to the proxy', function (string $host) {
+    $this->app->instance(HostResolver::class, new HostResolverFake([$host => []]));
+    $_SERVER['HTTP_PROXY'] = 'http://proxy.example.com:3128';
+
+    try {
+        expect(addressError($this->member, 'http://'.$host.':3000'))->toBe('Write the IP address in its normal form.');
+    } finally {
+        unset($_SERVER['HTTP_PROXY']);
+    }
+})->with(['0x7f000001', '0X7F000001', '0x7f.0x0.0x0.0x1', '0x7f.1', '0x7f000001.', '0xa9fea9fe', '2130706433']);
+
 test('git urls cannot carry a query, a fragment or a user name', function (string $provider, string $url) {
     Http::fake();
 
