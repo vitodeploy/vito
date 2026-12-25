@@ -17,7 +17,7 @@ What you see when an address is refused:
 - **Scheduled backups keep running**, because your servers upload them. Downloading one in Vito, and changing the
   connection settings of the storage provider, shows the reason.
 - **Sites keep deploying**, without the commit details. The repository and branch lists show the reason. Deployments of
-  application environments fail with the reason.
+  a specific commit and of application environments fail with the reason.
 - **Notifications are not sent.** The channel shows a warning with the reason in the list of notification channels.
 - **Proxmox**: creating a server shows the reason. Existing servers keep running. If you delete one in Vito, its VM stays on
   Proxmox and Vito notifies you, as for every failed deletion.
