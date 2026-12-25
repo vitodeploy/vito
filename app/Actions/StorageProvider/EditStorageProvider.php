@@ -2,6 +2,7 @@
 
 namespace App\Actions\StorageProvider;
 
+use App\Exceptions\AddressNotAllowed;
 use App\Models\StorageProvider;
 use App\StorageProviders\StorageProvider as StorageProviderContract;
 use Illuminate\Support\Facades\Log;
@@ -62,6 +63,8 @@ class EditStorageProvider
     {
         try {
             $connected = $provider->connect($credentials);
+        } catch (AddressNotAllowed $e) {
+            throw $e;
         } catch (Throwable $e) {
             Log::error('Failed to verify storage provider credentials', [
                 'storage_provider_id' => $storageProvider->id,

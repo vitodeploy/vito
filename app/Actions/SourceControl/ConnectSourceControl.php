@@ -4,6 +4,7 @@ namespace App\Actions\SourceControl;
 
 use App\Models\SourceControl;
 use App\Models\User;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -40,8 +41,10 @@ class ConnectSourceControl
                 throw $e;
             }
 
+            Log::error('Failed to connect the source control', ['provider' => $sourceControl->provider, 'error' => $e->getMessage()]);
+
             throw ValidationException::withMessages([
-                'provider' => $e->getMessage(),
+                'provider' => __('Cannot connect to :provider or invalid credentials!', ['provider' => $sourceControl->provider]),
             ]);
         }
 

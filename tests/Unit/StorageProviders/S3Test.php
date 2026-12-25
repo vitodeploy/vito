@@ -11,10 +11,9 @@ use Aws\Result;
 use Aws\S3\Exception\S3Exception;
 use Aws\S3\S3Client;
 use GuzzleHttp\Promise\FulfilledPromise;
-use GuzzleHttp\Psr7\NoSeekStream;
 use GuzzleHttp\Psr7\Response;
-use GuzzleHttp\Psr7\Utils;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Arr;
 use Psr\Http\Message\RequestInterface;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
@@ -156,13 +155,14 @@ test('S3 downloads use streaming and the same normalized key as uploads', functi
         'path' => '/home/vito/example.com',
     ]);
     $file = BackupFile::factory()->create(['backup_id' => $backup->id, 'name' => 'archive']);
-    $body = Utils::streamFor('s3 archive');
+    $object = ['Bucket' => 'bucket', 'Key' => 'back_ups/example.com/archive.tar.gz'];
     $client = Mockery::mock(S3Client::class);
-    $client->shouldReceive('getObject')->once()->with([
-        'Bucket' => 'bucket',
-        'Key' => 'back_ups/example.com/archive.tar.gz',
-        '@http' => ['stream' => true],
-    ])->andReturn(new Result(['Body' => $body, 'ContentLength' => 10]));
+    $client->shouldReceive('headObject')->once()->with($object)->andReturn(new Result(['ContentLength' => 10]));
+    $client->shouldReceive('getObject')->once()->withArgs(function (array $arguments) use ($object): bool {
+        fwrite($arguments['@http']['sink'], 's3 archive');
+
+        return Arr::except($arguments, ['@http', '@retries']) === $object;
+    });
     $provider = Mockery::mock(S3::class, [$storage])->makePartial();
     $provider->shouldReceive('getClient')->once()->andReturn($client);
 
@@ -175,7 +175,6 @@ test('S3 downloads use streaming and the same normalized key as uploads', functi
     } finally {
         ob_end_clean();
     }
-    expect($body->isReadable())->toBeFalse();
 });
 
 test('S3 download failures distinguish missing archives from provider errors', function (int $status) {
@@ -188,7 +187,7 @@ test('S3 download failures distinguish missing archives from provider errors', f
     ]);
     $file = BackupFile::factory()->create(['backup_id' => $backup->id]);
     $client = Mockery::mock(S3Client::class);
-    $client->shouldReceive('getObject')->once()->andThrow(new S3Exception('Failed', new Command('GetObject'), [
+    $client->shouldReceive('headObject')->once()->andThrow(new S3Exception('Failed', new Command('HeadObject'), [
         'response' => new Response($status),
     ]));
     $provider = Mockery::mock(S3::class, [$storage])->makePartial();
@@ -197,7 +196,7 @@ test('S3 download failures distinguish missing archives from provider errors', f
     expect(fn () => $provider->download($file))->toThrow($status === 404 ? NotFoundHttpException::class : S3Exception::class);
 })->with([404, 403, 503]);
 
-test('S3 downloads preserve non-seekable streaming and endpoint addressing', function (string $endpoint, string $authority, string $path) {
+test('S3 downloads stream to the output and preserve endpoint addressing', function (string $endpoint, string $authority, string $path) {
     $storage = StorageProviderModel::factory()->create([
         'provider' => S3::id(),
         'credentials' => ['key' => 'key', 'secret' => 'secret', 'region' => 'us-east-1', 'bucket' => 'bucket', 'path' => '/backups', 'api_url' => $endpoint],
@@ -219,14 +218,15 @@ test('S3 downloads preserve non-seekable streaming and endpoint addressing', fun
         }
     };
     $provider->httpHandler = static function (RequestInterface $request, array $options) use ($authority, $path): FulfilledPromise {
-        expect($options['stream'])->toBeTrue()
+        expect($options['stream'] ?? false)->toBeFalse()
             ->and($request->getUri()->getAuthority())->toBe($authority)
             ->and($request->getUri()->getPath())->toBe($path);
 
-        return new FulfilledPromise(new Response(200, [
-            'Content-Length' => '7',
-            'x-amz-checksum-sha256' => base64_encode(hash('sha256', 'archive', true)),
-        ], new NoSeekStream(Utils::streamFor('archive'))));
+        if (isset($options['sink'])) {
+            fwrite($options['sink'], 'archive');
+        }
+
+        return new FulfilledPromise(new Response(200, ['Content-Length' => '7']));
     };
 
     $download = $provider->download($file);

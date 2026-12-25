@@ -9,6 +9,7 @@ use App\Enums\RedirectStatus;
 use App\Enums\SiteStatus;
 use App\Enums\SslStatus;
 use App\Enums\WorkerStatus;
+use App\Exceptions\AddressNotAllowed;
 use App\Exceptions\SourceControlIsNotConnected;
 use App\Exceptions\SSHError;
 use App\Helpers\SiteShellEnvironment;
@@ -668,8 +669,16 @@ class Site extends AbstractModel
      */
     public function disableAutoDeployment(): void
     {
-        if (! $this->sourceControl?->getRepo($this->repository)) {
-            throw new SourceControlIsNotConnected($this->source_control);
+        try {
+            if (! $this->sourceControl?->getRepo($this->repository)) {
+                throw new SourceControlIsNotConnected($this->source_control);
+            }
+        } catch (AddressNotAllowed $e) {
+            Log::warning('Auto deployment is turned off without contacting the source control.', [
+                'site_id' => $this->id,
+                'hook_id' => $this->gitHook?->hook_id,
+                'error' => $e->getMessage(),
+            ]);
         }
 
         $this->gitHook?->destroyHook();

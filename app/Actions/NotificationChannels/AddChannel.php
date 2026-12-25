@@ -6,6 +6,7 @@ use App\Models\NotificationChannel;
 use App\Models\User;
 use App\NotificationChannels\Email;
 use Exception;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -32,8 +33,6 @@ class AddChannel
 
         try {
             if (! $channel->provider()->connect()) {
-                $channel->delete();
-
                 if ($channel->provider === Email::id()) {
                     throw ValidationException::withMessages([
                         'email' => __('Could not connect! Make sure you configured `.env` file correctly.'),
@@ -44,11 +43,16 @@ class AddChannel
                     'provider' => __('Could not connect'),
                 ]);
             }
-        } catch (Exception $e) {
+        } catch (ValidationException $e) {
             $channel->delete();
 
+            throw $e;
+        } catch (Exception $e) {
+            $channel->delete();
+            Log::error('Failed to connect the notification channel', ['provider' => $channel->provider, 'error' => $e::class]);
+
             throw ValidationException::withMessages([
-                'provider' => $e->getMessage(),
+                'provider' => __('Could not connect'),
             ]);
         }
 

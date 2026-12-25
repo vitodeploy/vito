@@ -54,6 +54,9 @@ return [
         explode(',', (string) env('RESTRICTED_IP_ADDRESSES', ''))
     )))),
 
+    'allow_private_networks' => (bool) env('ALLOW_PRIVATE_NETWORKS', false),
+    'allowed_local_addresses' => array_values(array_filter(array_map('trim', explode(',', (string) env('ALLOWED_LOCAL_ADDRESSES', ''))))),
+
     'ssl_types' => [
         SslType::CSR->value,
         SslType::CUSTOM->value,

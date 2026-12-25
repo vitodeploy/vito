@@ -2,6 +2,7 @@
 
 namespace App\Support\Testing;
 
+use phpseclib3\Exception\UnableToConnectException;
 use PHPUnit\Framework\Assert;
 
 class SFTPFake
@@ -11,11 +12,19 @@ class SFTPFake
      */
     protected array $connections = [];
 
+    /**
+     * @var array<string>
+     */
+    public array $unreachable = [];
+
+    public bool $loginSucceeds = true;
+
     public function connect(string $host, int $port, string $username, string $password): bool
     {
         $this->connections[] = ['host' => $host, 'port' => $port, 'username' => $username];
+        throw_if(in_array($host, $this->unreachable, true), UnableToConnectException::class);
 
-        return true;
+        return $this->loginSucceeds;
     }
 
     public function assertConnected(string $host): void

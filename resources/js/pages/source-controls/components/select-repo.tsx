@@ -4,6 +4,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { RefreshCw } from 'lucide-react';
 import { Combobox } from '@/components/ui/combobox';
+import { toast } from 'sonner';
 
 interface SelectRepoProps {
   sourceControlId: string;
@@ -30,8 +31,17 @@ export default function SelectRepo({ sourceControlId, value, onValueChange, plac
     setGettingRepos(true);
 
     try {
-      const response = await fetch(`/settings/source-controls/${encodeURIComponent(sourceControlId)}/repos${useCache ? '' : '/nocache'}`);
+      const response = await fetch(`/settings/source-controls/${encodeURIComponent(sourceControlId)}/repos${useCache ? '' : '/nocache'}`, {
+        headers: { Accept: 'application/json' },
+      });
       const data = await response.json();
+
+      if (!response.ok) {
+        toast.error(data.message || 'Failed to fetch repositories', { id: 'source-control-fetch' });
+
+        return;
+      }
+
       setRepos(data);
 
       if (data.length > 0 && !data.includes(value)) {

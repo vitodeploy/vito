@@ -28,6 +28,12 @@ description: "Security risks to flag: auth, sensitive data, SSH safety, data int
 - SSH scripts for remote servers are stored as Blade templates in `resources/views/ssh/`.
 - Use `SSH::fake()` in tests — never make real SSH connections.
 
+## Requests to Addresses a User Chose
+
+- Connections to an address a user chose must go through `App\Support\OutboundAddress` (`httpOptions()` / `resolve()`) or the helpers built on it: `selfHostedClient()`, `outboundAddress()` and `postToWebhook()`. `tests/Arch/ExtensionPointsTest.php` checks this for every provider.
+- Stored values can be older than the rules of the form. Check everything that becomes part of the address when the request is made, not only when it is saved.
+- Deleting or turning something off must still work when the address is refused (`AddressNotAllowed`).
+
 ## Data Integrity
 
 - Wrap multi-step mutations in database transactions. Especially critical for operations that delete-then-recreate (e.g., syncing DNS records) — a failure mid-loop must not leave partial state.

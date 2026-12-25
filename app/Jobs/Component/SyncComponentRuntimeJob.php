@@ -26,6 +26,6 @@ class SyncComponentRuntimeJob implements ShouldQueue
 
     public function failed(Exception $e): void
     {
-        app(InstallComponent::class)->failed($this->componentId);
+        app(InstallComponent::class)->failed($this->componentId, $e);
     }
 }
