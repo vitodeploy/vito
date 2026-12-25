@@ -11,6 +11,7 @@ use App\Services\Database\Mysql;
 use App\Services\Database\Postgresql;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 
 uses(RefreshDatabase::class);
@@ -911,13 +912,14 @@ test('a grant covers only the named database and replaces a wider one', function
     'longer than the engine allows' => [str_repeat('a_', 31).'%', str_repeat('a_', 31).'\\%'],
 ]);
 
-test('mysql with partial revokes gets the plain name', function () {
-    $ssh = SSH::fake();
+test('mysql gets the plain name with partial revokes and the escaped one without', function () {
+    $script = (string) view('ssh.services.database.mysql.link', ['username' => 'app', 'host' => 'localhost', 'database' => 'my_db']);
+    $plain = base64_encode("GRANT ALL PRIVILEGES ON `my_db`.* TO 'app'@'localhost';");
+    $escaped = base64_encode("GRANT ALL PRIVILEGES ON `my\\_db`.* TO 'app'@'localhost';");
+    [$with, $without] = explode('elif', Str::after($script, "SHOW GLOBAL VARIABLES LIKE 'partial_revokes'\" | grep -qw ON; then"));
 
-    $ssh->exec(view('ssh.services.database.mysql.link', ['username' => 'app', 'host' => 'localhost', 'database' => 'my_db']));
-
-    SSH::assertExecutedContains("SHOW GLOBAL VARIABLES LIKE 'partial_revokes'");
-    SSH::assertExecutedContains('GRANT ALL PRIVILEGES ON `my_db`.*');
+    expect($with)->toContain($plain)->not->toContain($escaped)
+        ->and($without)->toContain($escaped)->not->toContain($plain);
 });
 
 function vitoPestFeatureDatabaseUserTestUsePostgresql(): void
