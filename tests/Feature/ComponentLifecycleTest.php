@@ -18,6 +18,7 @@ use App\Actions\SourceControl\SetupDeployKey;
 use App\DTOs\ToolingTargetDTO;
 use App\Enums\ComponentStatus;
 use App\Events\SocketEvent;
+use App\Exceptions\AddressNotAllowed;
 use App\Exceptions\FailedToDeployGitKey;
 use App\Facades\SSH;
 use App\Jobs\Application\DeleteApplicationJob;
@@ -83,6 +84,37 @@ test('a component can be deleted while the address of its source control is refu
     Http::assertNothingSent();
     $this->assertDatabaseMissing('components', ['id' => $this->component->id]);
 })->with(['gitlab', 'gitea'])->with(['known key' => true, 'unknown key' => false]);
+
+test('a refused source control keeps the record of the old key until it can be removed', function () {
+    app(InstallComponent::class)->install($this->component->id);
+    $oldRepository = $this->application->repository;
+    $this->application->sourceControl->update(['provider' => 'gitlab', 'url' => 'http://10.0.0.7/']);
+    $this->application->update(['repository' => 'other/repository']);
+    Http::swap(new Factory);
+    Http::fake(fn ($request) => Http::response(['id' => 456], $request->method() === 'POST' ? 201 : 204));
+
+    expect(fn () => app(SyncComponentDeployKeys::class)->sync($this->component->fresh()))->toThrow(AddressNotAllowed::class);
+    Http::assertNothingSent();
+    $this->assertDatabaseHas('components', ['id' => $this->component->id, 'deploy_key_id' => '123', 'deploy_key_repository' => $oldRepository]);
+
+    config(['core.allow_private_networks' => true]);
+    app(SyncComponentDeployKeys::class)->sync($this->component->fresh());
+
+    Http::assertSent(fn ($request) => $request->method() === 'DELETE' && str_ends_with($request->url(), urlencode($oldRepository).'/deploy_keys/123'));
+    $this->assertDatabaseHas('components', ['id' => $this->component->id, 'deploy_key_id' => '456', 'deploy_key_repository' => 'other/repository']);
+});
+
+test('a component moves to another source control while the old one is refused', function () {
+    app(InstallComponent::class)->install($this->component->id);
+    $this->application->sourceControl->update(['provider' => 'gitlab', 'url' => 'http://10.0.0.7/']);
+    $source = SourceControl::factory()->github()->create(['project_id' => $this->server->project_id]);
+    $this->application->update(['source_control_id' => $source->id]);
+
+    app(SyncComponentDeployKeys::class)->sync($this->component->fresh());
+
+    Http::assertNotSent(fn ($request) => str_contains($request->url(), '10.0.0.7'));
+    $this->assertDatabaseHas('components', ['id' => $this->component->id, 'deploy_key_id' => '123', 'deploy_key_source_control_id' => $source->id]);
+});
 
 test('component key cleanup retains custody after source reassignment', function () {
     app(InstallComponent::class)->install($this->component->id);

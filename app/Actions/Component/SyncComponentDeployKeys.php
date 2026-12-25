@@ -61,7 +61,7 @@ class SyncComponentDeployKeys
                 return;
             }
         } else {
-            $this->remove($component);
+            $this->remove($component, $component->deploy_key_source_control_id !== $sourceControl->id);
         }
 
         if ($sourceControl->isGithubApp()) {
@@ -93,12 +93,16 @@ class SyncComponentDeployKeys
         $component->save();
     }
 
-    public function remove(Component $component): void
+    /**
+     * With "leaveRefused", a key at a source control that Vito may not contact stays there and only the record goes.
+     */
+    public function remove(Component $component, bool $leaveRefused = true): void
     {
         if ($component->deploy_key_id !== null || $component->deploy_key_source_control_id !== null) {
             try {
                 $this->removeProviderKey($component->deploy_key_source_control_id, $component->deploy_key_repository, $component->deploy_key_id, $component->ssh_key);
             } catch (AddressNotAllowed $e) {
+                throw_unless($leaveRefused, $e);
                 Log::warning('A component deploy key stays at the source control because Vito may not contact it.', [
                     'component_id' => $component->id,
                     'source_control_id' => $component->deploy_key_source_control_id,
