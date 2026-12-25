@@ -14,6 +14,11 @@ use RuntimeException;
 
 abstract class AbstractStorageProvider implements StorageProviderContract
 {
+    /**
+     * After this time no further address of a host is tried, so that a name with many addresses can't hold a PHP worker.
+     */
+    protected const int FALLBACK_SECONDS = 20;
+
     public function __construct(protected StorageProvider $storageProvider) {}
 
     public static function editFields(): array

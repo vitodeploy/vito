@@ -152,10 +152,12 @@ class FTP extends AbstractStorageProvider
     private function connection(array $credentials): bool|Connection
     {
         $port = (int) $credentials['port'];
+        $addresses = $this->outboundAddress()->resolve($credentials['host'], $port);
+        $deadline = now()->addSeconds(self::FALLBACK_SECONDS);
 
-        foreach ($this->outboundAddress()->resolve($credentials['host'], $port) as $address) {
+        foreach ($addresses as $address) {
             $connection = FTPFacade::connect($address, $port, (bool) $credentials['ssl']);
-            if ($connection) {
+            if ($connection || now()->gte($deadline)) {
                 return $connection;
             }
         }

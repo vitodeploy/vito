@@ -484,6 +484,20 @@ test('ftp and sftp try the next checked address when one does not answer', funct
     expect($response->status())->toBe($connected ? 302 : 422);
 })->with([['ftp', FTP::class], ['sftp', SFTP::class]])->with([[['10.0.0.7'], true], [['10.0.0.7', 'fd12::7'], false]]);
 
+test('ftp and sftp stop trying addresses after a while', function (string $provider, string $facade, int $seconds, int $expected) {
+    $addresses = array_map(fn (int $number): string => '10.0.0.'.$number, range(1, 50));
+    $this->app->instance(HostResolver::class, new HostResolverFake(['files.example.com' => $addresses]));
+    $facade::shouldReceive('connect')->times($expected)->andReturnUsing(function () use ($provider, $seconds): bool {
+        $this->travel($seconds)->seconds();
+
+        return $provider === 'ftp' ? false : throw new UnableToConnectException;
+    });
+
+    $this->actingAs($this->user)
+        ->postJson(route('storage-providers.store'), connectionInput($provider, 'http://files.example.com:2121'))
+        ->assertUnprocessable();
+})->with([['ftp', FTP::class, 5, 4], ['sftp', SFTP::class, 10, 2]]);
+
 test('a wrong sftp password is sent once', function () {
     $this->app->instance(HostResolver::class, new HostResolverFake(['files.example.com' => ['10.0.0.7', 'fd12::7']]));
     $fake = SFTP::fake();

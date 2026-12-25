@@ -119,12 +119,16 @@ class SFTP extends AbstractStorageProvider
     {
         $port = (int) $credentials['port'];
         $addresses = $this->outboundAddress()->resolve($credentials['host'], $port);
+        $deadline = now()->addSeconds(self::FALLBACK_SECONDS);
 
         foreach ($addresses as $address) {
             try {
                 return $connect($address, $port, $credentials['username'], $credentials['password']);
             } catch (UnableToConnectException $e) {
                 $failure = $e;
+                if (now()->gte($deadline)) {
+                    break;
+                }
             }
         }
 
