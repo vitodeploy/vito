@@ -209,7 +209,7 @@ find /home/vito/vito -type f -exec chmod 644 {} \;
 cd /home/vito/vito && git config core.fileMode false
 cd /home/vito/vito
 if [[ "${VITO_CHANNEL}" == "release" ]]; then
-  VITO_TAG=$(git tag -l --merged ${VITO_VERSION} --sort=-v:refname | head -n 1)
+  VITO_TAG=$(git -c versionsort.suffix=- tag -l --merged ${VITO_VERSION} --sort=-v:refname | head -n 1)
 
   if [[ -n "${VITO_TAG}" ]]; then
     git checkout ${VITO_TAG}
@@ -225,11 +225,7 @@ php artisan key:generate
 php artisan storage:link
 php artisan migrate --force
 printf '%s' "${V_ADMIN_PASSWORD}" | php artisan user:create Vito "${V_ADMIN_EMAIL}" --password-stdin
-openssl genpkey -algorithm RSA -out /home/vito/vito/storage/ssh-private.pem
-chmod 600 /home/vito/vito/storage/ssh-private.pem
-ssh-keygen -y -f /home/vito/vito/storage/ssh-private.pem > /home/vito/vito/storage/ssh-public.key
-chown -R vito:vito /home/vito/vito/storage/ssh-private.pem
-chown -R vito:vito /home/vito/vito/storage/ssh-public.key
+php artisan ssh-key:generate
 
 php artisan optimize
 

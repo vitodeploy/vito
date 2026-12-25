@@ -43,6 +43,14 @@ You can see a command like bellow, make sure to run it as the `root` user on you
 mkdir -p /root/.ssh && touch /root/.ssh/authorized_keys && echo 'ssh-rsa XXXXXXXXXXXXXXXXXXXXXX' >> /root/.ssh/authorized_keys
 ```
 
+Vito uses this key only for the first login. While it adds the server, it creates a key pair for this server alone and removes the
+instance's key again.
+
+:::info
+- A machine that Vito already set up cannot be added a second time. Reinstall its operating system first.
+- The IP address and port together can only be used by one server in your Vito instance. Several servers behind one public IP address work if each has its own port.
+:::
+
 ### Fill in the form
 
 If you've selected a cloud server provider, you will need to fill in the form with the required information like region, plan etc.

@@ -39,6 +39,11 @@ class BackupFilePolicy
         return $this->hasWriteAccess($user, $server->project) && $server->isReady();
     }
 
+    public function download(User $user, BackupFile $backupFile): bool
+    {
+        return $this->update($user, $backupFile);
+    }
+
     public function delete(User $user, BackupFile $backupFile): bool
     {
         $server = $backupFile->backup->server;

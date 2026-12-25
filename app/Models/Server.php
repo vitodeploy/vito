@@ -31,6 +31,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Filesystem\FilesystemAdapter;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -182,12 +183,7 @@ class Server extends AbstractModel
             if ($server->deleteFromProvider) {
                 $server->provider()->delete();
             }
-            if (File::exists($server->sshKey()['public_key_path'])) {
-                File::delete($server->sshKey()['public_key_path']);
-            }
-            if (File::exists($server->sshKey()['private_key_path'])) {
-                File::delete($server->sshKey()['private_key_path']);
-            }
+            $server->deleteSshKeyFiles();
         });
     }
 
@@ -665,7 +661,7 @@ class Server extends AbstractModel
     }
 
     /**
-     * @return array<string, string>
+     * @return array{public_key: string, public_key_path: string, private_key_path: string, next_public_key_path: string, next_private_key_path: string, previous_public_key_path: string}
      */
     public function sshKey(): array
     {
@@ -676,7 +672,15 @@ class Server extends AbstractModel
             'public_key' => str(Storage::disk(config('core.key_pairs_disk'))->get($this->id.'.pub'))->replace("\n", '')->toString(),
             'public_key_path' => $storageDisk->path($this->id.'.pub'),
             'private_key_path' => $storageDisk->path((string) $this->id),
+            'next_public_key_path' => $storageDisk->path($this->id.'.new.pub'),
+            'next_private_key_path' => $storageDisk->path($this->id.'.new'),
+            'previous_public_key_path' => $storageDisk->path($this->id.'.old.pub'),
         ];
+    }
+
+    public function deleteSshKeyFiles(): void
+    {
+        File::delete(array_values(Arr::except($this->sshKey(), 'public_key')));
     }
 
     public function checkConnection(): self

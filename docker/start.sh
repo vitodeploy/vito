@@ -3,7 +3,6 @@
 INIT_FLAG="/var/www/html/storage/.INIT_ENV"
 NAME=${NAME:-"vito"}
 EMAIL=${EMAIL:-"vito@vitodeploy.com"}
-PASSWORD=${PASSWORD:-"password"}
 
 check_length() {
   local key=$1
@@ -34,10 +33,6 @@ fi
 if [ ! -f "$INIT_FLAG" ]; then
   echo "Initializing..."
 
-  openssl genpkey -algorithm RSA -out /var/www/html/storage/ssh-private.pem
-  chmod 600 /var/www/html/storage/ssh-private.pem
-  ssh-keygen -y -f /var/www/html/storage/ssh-private.pem >/var/www/html/storage/ssh-public.key
-
   touch /var/www/html/storage/database.sqlite
 
   touch "$INIT_FLAG"
@@ -52,9 +47,10 @@ service nginx start
 
 gosu www-data php /var/www/html/artisan migrate --force
 gosu www-data php /var/www/html/artisan optimize:clear
+gosu www-data php /var/www/html/artisan ssh-key:generate --upgrade
 gosu www-data php /var/www/html/artisan optimize
 
-printf '%s' "$PASSWORD" | gosu www-data php /var/www/html/artisan user:create "$NAME" "$EMAIL" --password-stdin
+printf '%s' "$PASSWORD" | gosu www-data php /var/www/html/artisan user:create-first "$NAME" "$EMAIL"
 
 cron
 

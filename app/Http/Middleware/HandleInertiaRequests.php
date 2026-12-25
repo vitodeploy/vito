@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Actions\Bootstrap\GetBootstrap;
+use App\Actions\Server\RotateServerKey;
 use App\Http\Resources\ApplicationResource;
 use App\Http\Resources\EnvironmentResource;
 use App\Http\Resources\EnvironmentSummaryResource;
@@ -124,6 +125,10 @@ class HandleInertiaRequests extends Middleware
         if ($user && $currentProject && $request->is('applications', 'applications/*') && $user->can('viewAny', [Application::class, $currentProject])) {
             $data['projectApplications'] = fn () => Application::query()->where('project_id', $currentProject->id)->orderBy('name')->get(['id', 'name'])
                 ->map(fn (Application $item): array => ['id' => $item->id, 'name' => $item->name]);
+        }
+
+        if ($user?->can('viewKeyRotation', Server::class)) {
+            $data['servers_needing_key_attention'] = fn (): int => app(RotateServerKey::class)->countNeedingAttention();
         }
 
         return [

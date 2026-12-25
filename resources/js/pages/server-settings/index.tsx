@@ -12,6 +12,7 @@ import ServerStatus from '@/pages/servers/components/status';
 import DateTime from '@/components/date-time';
 import CopyableBadge from '@/components/copyable-badge';
 import { Input } from '@/components/ui/input';
+import InputError from '@/components/ui/input-error';
 import React, { useState } from 'react';
 import DeleteServer from '@/pages/servers/components/delete-server';
 import TransferServer from '@/pages/servers/components/transfer-server';
@@ -87,6 +88,7 @@ export default function Databases() {
                   onClick={() => {
                     setEditMode(undefined);
                     form.reset();
+                    form.clearErrors();
                   }}
                 >
                   Cancel
@@ -95,6 +97,7 @@ export default function Databases() {
             </div>
           </CardHeader>
           <CardContent className="bg-background">
+            {form.hasErrors && <InputError className="p-4" message={Object.values(form.errors).join(' ')} />}
             <div className="flex items-center justify-between p-4">
               <span>ID</span>
               <span className="text-muted-foreground">{page.props.server.id}</span>
