@@ -174,6 +174,7 @@ export interface SharedData {
   environment?: Environment;
   csrf_token: string;
   bootstrap_version: string;
+  servers_needing_key_attention?: number;
   flash?: {
     status: string;
     success: string;

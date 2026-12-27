@@ -5,6 +5,7 @@ namespace App\Actions\ServerIp;
 use App\Actions\Network\CheckEnvironmentResourceNetwork;
 use App\Actions\Network\CheckLoadBalancerNetwork;
 use App\Actions\Network\ResyncServerEndpoint;
+use App\Actions\Server\CheckServerAddress;
 use App\DTOs\SocketEventDTO;
 use App\Enums\IpAddressFamily;
 use App\Enums\IpAddressStatus;
@@ -13,6 +14,7 @@ use App\Events\SocketEvent;
 use App\Jobs\ServerIp\PersistServerIpsJob;
 use App\Models\Server;
 use App\Models\ServerIpAddress;
+use App\Models\User;
 use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -63,10 +65,17 @@ class ManageServerIp
         }
     }
 
-    public function setPrimary(ServerIpAddress $address): void
+    /**
+     * @throws ValidationException
+     */
+    public function setPrimary(ServerIpAddress $address, ?User $editor = null): void
     {
         $server = $address->server;
         $endpointChanged = $address->type !== IpAddressType::PRIVATE && $server->ip !== $address->ip;
+
+        if ($endpointChanged) {
+            app(CheckServerAddress::class)->ensureCanMove($server, $address->ip, $server->port, $editor);
+        }
 
         DB::transaction(function () use ($server, $address): void {
             if ($address->type === IpAddressType::PRIVATE) {

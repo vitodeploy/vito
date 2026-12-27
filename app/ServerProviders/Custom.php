@@ -3,11 +3,9 @@
 namespace App\ServerProviders;
 
 use App\Exceptions\ServerProviderError;
+use App\Exceptions\SSHError;
+use App\Models\Server;
 use App\ValidationRules\RestrictedIPAddressesRule;
-use Illuminate\Filesystem\FilesystemAdapter;
-use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Validation\Rule;
 use Throwable;
 
 class Custom extends AbstractProvider
@@ -23,7 +21,6 @@ class Custom extends AbstractProvider
             'ip' => [
                 'required',
                 'ip',
-                Rule::unique('servers', 'ip'),
                 new RestrictedIPAddressesRule,
             ],
             'port' => [
@@ -65,29 +62,56 @@ class Custom extends AbstractProvider
         return [];
     }
 
+    /**
+     * The comment that marks a key as the server's own.
+     */
+    public static function keyComment(Server $server): string
+    {
+        return 'vito-server-'.$server->id;
+    }
+
+    public function generateKeyPair(): void
+    {
+        $this->server->deleteSshKeyFiles();
+        parent::generateKeyPair();
+        $key = $this->server->sshKey();
+        generate_public_key($key['private_key_path'], $key['public_key_path'], self::keyComment($this->server));
+    }
+
+    /**
+     * @throws ServerProviderError
+     * @throws SSHError
+     */
     public function create(): void
     {
-        /** @var FilesystemAdapter $storageDisk */
-        $storageDisk = Storage::disk(config('core.key_pairs_disk'));
-        File::copy(
-            storage_path(config('core.ssh_private_key_name')),
-            $storageDisk->path((string) $this->server->id)
-        );
-        File::copy(
-            storage_path(config('core.ssh_public_key_name')),
-            $storageDisk->path($this->server->id.'.pub')
-        );
+        $this->generateKeyPair();
+
+        $ssh = $this->server->ssh('root')->usingKey(storage_path(config('core.ssh_private_key_name')));
+        $sharedKey = $ssh->publicKey();
+
+        try {
+            $ssh->connect();
+        } catch (Throwable) {
+            throw new ServerProviderError('Cannot connect to server. Reload the page and make sure you have copied the public key it shows.');
+        }
+
+        $output = $ssh->exec(view('ssh.os.check-unmanaged', ['user' => config('core.ssh_user')]));
+        if (str_contains($output, 'vito_managed_host')) {
+            throw new ServerProviderError('You cannot perform this action on Vito\'s server itself.');
+        }
+        if (str_contains($output, 'vito_managed_server')) {
+            throw new ServerProviderError('This server was already set up by Vito. Reinstall its operating system to add it again.');
+        }
+
+        $ssh->exec(view('ssh.os.deploy-ssh-key', ['key' => $this->server->sshKey()['public_key']]));
 
         try {
             $this->server->ssh('root')->connect();
         } catch (Throwable) {
-            throw new ServerProviderError('Cannot connect to server, make sure you have copied the public key.');
+            throw new ServerProviderError('Cannot connect to server with its own SSH key.');
         }
 
-        $output = $this->server->ssh('root')->exec('id -u vito >/dev/null 2>&1 && test -f /home/vito/vito/artisan && echo "vito_managed_host" || echo "ok"');
-        if (str_contains($output, 'vito_managed_host')) {
-            throw new ServerProviderError('You cannot perform this action on Vito\'s server itself.');
-        }
+        $this->server->os()->deleteSSHKey($sharedKey, 'root');
     }
 
     public function isRunning(): bool

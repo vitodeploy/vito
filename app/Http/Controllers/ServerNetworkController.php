@@ -69,7 +69,7 @@ class ServerNetworkController extends Controller
 
         $this->authorize('update', $serverIpAddress);
 
-        app(ManageServerIp::class)->setPrimary($serverIpAddress);
+        app(ManageServerIp::class)->setPrimary($serverIpAddress, user());
 
         return back()->with('success', 'Primary IP address updated.');
     }

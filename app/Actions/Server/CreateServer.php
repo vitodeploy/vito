@@ -29,6 +29,10 @@ class CreateServer
     {
         $this->validate($project, $input);
 
+        if ($input['provider'] == Custom::id()) {
+            app(CheckServerAddress::class)->ensureFree($input['ip'], (int) $input['port']);
+        }
+
         if ($input['provider'] != 'custom' && isset($input['server_provider'])) {
             $provider = ServerProvider::query()->findOrFail($input['server_provider']);
             if ($creator->cannot('view', $provider)) {
@@ -130,7 +134,7 @@ class CreateServer
             'port' => [
                 Rule::when(fn (): bool => isset($input['provider']) && $input['provider'] == Custom::id(), [
                     'required',
-                    'numeric',
+                    'integer',
                     'min:1',
                     'max:65535',
                 ]),

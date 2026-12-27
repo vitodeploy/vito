@@ -30,7 +30,7 @@ class ServerSettingController extends Controller
     {
         $this->authorize('update', $server);
 
-        app(EditServer::class)->edit($server, $request->input());
+        app(EditServer::class)->edit($server, $request->input(), user());
 
         return back()->with('success', 'Changes saved successfully.');
     }

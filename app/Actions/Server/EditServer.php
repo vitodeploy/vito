@@ -4,6 +4,7 @@ namespace App\Actions\Server;
 
 use App\Actions\Network\ResyncServerEndpoint;
 use App\Models\Server;
+use App\Models\User;
 use App\ValidationRules\RestrictedIPAddressesRule;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -11,16 +12,20 @@ use Illuminate\Validation\ValidationException;
 
 class EditServer
 {
-    public function __construct(private ResyncServerEndpoint $resync) {}
+    public function __construct(
+        private ResyncServerEndpoint $resync,
+        private CheckServerAddress $checkAddress,
+    ) {}
 
     /**
      * @param  array<string, mixed>  $input
      *
      * @throws ValidationException
      */
-    public function edit(Server $server, array $input): Server
+    public function edit(Server $server, array $input, ?User $editor = null): Server
     {
         $this->validate($server, $input);
+        $this->checkAddress->ensureCanMove($server, $input['ip'] ?? $server->ip, (int) ($input['port'] ?? $server->port), $editor);
 
         $checkConnection = false;
         $ipChanged = false;
@@ -68,7 +73,6 @@ class EditServer
                 'string',
                 'ip',
                 new RestrictedIPAddressesRule,
-                Rule::unique('servers')->where('project_id', $server->project_id)->ignore($server->id),
             ],
             'local_ip' => [
                 'nullable',

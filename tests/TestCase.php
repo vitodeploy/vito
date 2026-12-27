@@ -2,6 +2,7 @@
 
 namespace Tests;
 
+use App\Actions\Server\RotateServerKey;
 use App\Enums\ServiceStatus;
 use App\Models\NotificationChannel;
 use App\Models\Redirect;
@@ -93,7 +94,7 @@ abstract class TestCase extends BaseTestCase
         ]);
 
         $keys = $this->server->sshKey();
-        if (! File::exists($keys['public_key_path']) || ! File::exists($keys['private_key_path'])) {
+        if (! File::exists($keys['public_key_path']) || ! File::exists($keys['private_key_path']) || app(RotateServerKey::class)->isPending($this->server)) {
             $this->server->provider()->generateKeyPair();
         }
 

@@ -19,7 +19,6 @@ docker run -v vito_storage:/var/www/html/storage \
     -e APP_KEY=your_32_character_app_key  \
     -e NAME=admin_name \
     -e EMAIL=admin_email \
-    -e PASSWORD=admin_password \
     -e APP_URL=http://your-vito-url \
     -e WS_BROADCAST_SECRET=your_websocket_secret \
     -p 80:80 vitodeploy/vito:latest
@@ -41,6 +40,24 @@ In order to make sure the app works properly, Make sure you also set the `APP_UR
 Some features like Vito Logs works only if you set the `APP_URL` correctly. Otherwise, it will show you an unauthorized error on the logs page.
 :::
 
+### First admin
+
+When Vito starts for the first time, it creates an admin with a random password and prints the password once in the log of the container:
+
+```sh
+docker logs <container>
+```
+
+To choose the password yourself, set `PASSWORD` before the first start. Vito does not accept the value `password` and creates a random one
+instead.
+
+Once a user exists, Vito never creates another one at start and ignores `NAME`, `EMAIL` and `PASSWORD`. If you lost the password, add another
+admin by hand. The command asks for the password:
+
+```sh
+docker exec -it -u www-data <container> php artisan user:create admin_name admin_email
+```
+
 ### Docker Compose
 
 ```yaml
@@ -54,7 +71,6 @@ services:
       APP_KEY: 'your-32-character-app-key'
       NAME: 'vito'
       EMAIL: 'vito@example.com'
-      PASSWORD: 'password'
       APP_URL: 'http://localhost:8000' # Change this to your Vito URL
       WS_BROADCAST_SECRET: 'your-websocket-secret' # Optional, recommended for production
     volumes:
@@ -85,11 +101,11 @@ Images up to and including `4.4.0-beta-1` are amd64 only. For arm based architec
 
 `APP_URL`: The URL of your Vito instance, by default is `http://localhost`
 
-`NAME`: Your account's name
+`NAME`: The name of the first admin, by default `vito`
 
-`EMAIL`: Your account's email for login
+`EMAIL`: The email the first admin logs in with, by default `vito@vitodeploy.com`
 
-`PASSWORD`: Your account's password for login (You can change it after login)
+`PASSWORD`: The password of the first admin. If it is not set, Vito creates a random one, see [First admin](#first-admin)
 
 `APP_URL`: The URL of your Vito instance, It is required for some features like Vito Logs to work properly.
 
@@ -172,15 +188,10 @@ VitoDeploy is a Laravel project which means you can follow [Laravel Documentatio
 here we will recommend only one way.
 
 VitoDeploy uses OpenSSL keys to connect to your servers so you can manage them, Every Vito instance should have its own
-public and private key to do so. With the following command, you can generate a key pair.
-
-If you're using Mac or Linux, You can run it on your terminal. If you're using Windows, You can run it on the app
-container after booting up the app via Laravel Sail.
+public and private key to do so. With the following command, you can generate a key pair after you installed the dependencies.
 
 ```sh
-openssl genpkey -algorithm RSA -out /PATH_TO_VITO/storage/ssh-private.pem
-chmod 600 /PATH_TO_VITO/storage/ssh-private.pem
-ssh-keygen -y -f /PATH_TO_VITO/storage/ssh-private.pem > /PATH_TO_VITO/storage/ssh-public.key
+php artisan ssh-key:generate
 ```
 
 ### Laravel Sail

@@ -2,31 +2,33 @@
 
 namespace App\Console\Commands;
 
+use App\Actions\Server\GenerateInstanceKey;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
 
 class GenerateKeysCommand extends Command
 {
-    protected $signature = 'ssh-key:generate {--force}';
+    protected $signature = 'ssh-key:generate
+        {--force : Replace the existing keys}
+        {--upgrade : Replace the existing keys once if they were created before version 4.4.0}';
 
     protected $description = 'Generate keys';
 
-    public function handle(): void
+    public function handle(GenerateInstanceKey $instanceKey): void
     {
-        $privateKeyPath = storage_path('ssh-private.pem');
-        $publicKeyPath = storage_path('ssh-public.key');
+        if ($this->option('upgrade')) {
+            $this->info($instanceKey->ensure() ? 'Keys generated successfully.' : 'Keys are up to date.');
 
-        if (File::exists($privateKeyPath) && File::exists($publicKeyPath) && ! $this->option('force')) {
+            return;
+        }
+
+        if (File::exists(storage_path(config('core.ssh_private_key_name'))) && ! $this->option('force')) {
             $this->error('Keys already exist. Use --force to overwrite.');
 
             return;
         }
 
-        exec('openssl genpkey -algorithm RSA -out '.$privateKeyPath);
-        exec('chmod 600 '.$privateKeyPath);
-        exec('ssh-keygen -y -f '.$privateKeyPath.' > '.$publicKeyPath);
-        exec('chown -R '.get_current_user().':'.get_current_user().' '.$privateKeyPath);
-        exec('chown -R '.get_current_user().':'.get_current_user().' '.$publicKeyPath);
+        $instanceKey->generate();
 
         $this->info('Keys generated successfully.');
     }

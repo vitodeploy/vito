@@ -13,6 +13,7 @@ import { useBootstrapStore } from '@/stores/bootstrap-store';
 import { Button } from '@/components/ui/button';
 import { AlertCircleIcon } from 'lucide-react';
 import DialogHost from '@/components/dialogs/dialog-host';
+import ServerKeyBanner from '@/components/server-key-banner';
 
 export default function Layout({
   children,
@@ -93,6 +94,7 @@ export default function Layout({
                 </div>
               ) : bootstrapConfigsLoaded ? (
                 <>
+                  <ServerKeyBanner />
                   {children}
                   <DialogHost />
                 </>
