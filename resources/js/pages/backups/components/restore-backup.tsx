@@ -100,7 +100,7 @@ export default function RestoreBackup({
                 </FormField>
                 {restoreUser && targetServerId !== backup.server_id && (
                   <Alert>
-                    <TriangleAlertIcon className="text-warning" />
+                    <TriangleAlertIcon className="text-warning!" />
                     <AlertDescription>
                       This backup comes from another server. Everything in the file runs as the {restoreUser} of the target server, so only continue
                       if you trust the server the backup comes from.

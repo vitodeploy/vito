@@ -430,3 +430,9 @@ test('mysql and mariadb restores only run sql', function (string $engine) {
 
     expect($script)->toContain($engine.' --binary-mode -u root');
 })->with(['mysql', 'mariadb']);
+
+test('mariadb restores drop the sandbox line that some clients refuse in binary mode', function () {
+    $script = (string) view('ssh.services.database.mariadb.restore', ['database' => 'app', 'path' => '/tmp/x.sql.gz']);
+
+    expect($script)->toContain('gunzip -c "$2" | LC_ALL=C sed "1{/^\/\*M\{0,1\}!999999.- enable the sandbox mode/d}" | sudo');
+});

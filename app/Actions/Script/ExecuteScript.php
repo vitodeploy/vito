@@ -69,14 +69,6 @@ class ExecuteScript
             ],
         ];
 
-        foreach ($script->getVariables() as $variable) {
-            $rules[$variable] = [
-                'required',
-                'string',
-                'max:255',
-            ];
-        }
-
-        Validator::make($input, $rules)->validate();
+        Validator::make($input, $rules + array_fill_keys($script->getVariables(), ['required', 'string', 'max:255']))->validate();
     }
 }
