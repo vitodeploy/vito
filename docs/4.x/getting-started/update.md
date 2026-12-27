@@ -18,6 +18,8 @@ What you see when an address is refused:
   connection settings of the storage provider, shows the reason.
 - **Sites keep deploying**, without the commit details. The repository and branch lists show the reason. Deployments of
   a specific commit and of application environments fail with the reason.
+- **Deploy keys and webhooks stay at a refused source control** when you delete a component, move a site or an application
+  to another source control or turn off auto deployment. Remove them there by hand.
 - **Notifications are not sent.** The channel shows a warning with the reason in the list of notification channels.
 - **Proxmox**: creating a server shows the reason. Existing servers keep running. If you delete one in Vito, its VM stays on
   Proxmox and Vito notifies you, as for every failed deletion.
