@@ -9,6 +9,6 @@ START=$SECONDS
 sudo -u postgres pg_dump --clean --if-exists --no-owner --no-privileges -d "$1" | $GZIP > "$2"
 STATUS=$?
 echo "Backup completed in $((SECONDS - START))s"
-exit $STATUS' _ {!! escapeshellarg($database) !!} {!! escapeshellarg($path) !!}; then
+exit $STATUS' _ {!! escapeshellarg(\App\Support\Sql::postgresConnection($database)) !!} {!! escapeshellarg($path) !!}; then
     echo 'VITO_SSH_ERROR' && exit 1
 fi

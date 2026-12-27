@@ -23,6 +23,12 @@ class SearchController extends Controller
 
         $query = $request->input('query');
 
+        $inOwnProjects = function (Builder $query): void {
+            if (! user()->isAdmin()) {
+                $query->whereIn('projects.id', user()->allProjects()->select('projects.id'));
+            }
+        };
+
         $projects = DB::table('projects')
             ->select(
                 DB::raw('projects.id as id'),
@@ -30,13 +36,7 @@ class SearchController extends Controller
                 DB::raw('projects.name as label'),
                 DB::raw('"project" as type')
             )
-            ->where(function (Builder $query) {
-                if (! user()->isAdmin()) {
-                    $query
-                        ->join('user_project', 'projects.id', '=', 'user_project.project_id')
-                        ->where('user_project.user_id', user()->id);
-                }
-            })
+            ->where($inOwnProjects)
             ->where('projects.name', 'like', "%{$query}%");
 
         $servers = DB::table('servers')
@@ -47,13 +47,7 @@ class SearchController extends Controller
                 DB::raw('"server" as type')
             )
             ->join('projects', 'servers.project_id', '=', 'projects.id')
-            ->where(function (Builder $query) {
-                if (! user()->isAdmin()) {
-                    $query
-                        ->join('user_project', 'projects.id', '=', 'user_project.project_id')
-                        ->where('user_project.user_id', user()->id);
-                }
-            })
+            ->where($inOwnProjects)
             ->where('servers.name', 'like', "%{$query}%");
 
         $sites = DB::table('sites')
@@ -65,13 +59,7 @@ class SearchController extends Controller
             )
             ->join('servers', 'sites.server_id', '=', 'servers.id')
             ->join('projects', 'servers.project_id', '=', 'projects.id')
-            ->where(function (Builder $query) {
-                if (! user()->isAdmin()) {
-                    $query
-                        ->join('user_project', 'projects.id', '=', 'user_project.project_id')
-                        ->where('user_project.user_id', user()->id);
-                }
-            })
+            ->where($inOwnProjects)
             ->where('sites.domain', 'like', "%{$query}%");
 
         $results = $projects

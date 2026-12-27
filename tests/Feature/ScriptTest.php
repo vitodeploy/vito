@@ -6,6 +6,7 @@ use App\Models\Script;
 use App\Models\ScriptExecution;
 use App\Models\Server;
 use App\Models\Site;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia;
 
@@ -220,3 +221,39 @@ test('script variables are substituted once and oversized expansions are rejecte
         ->assertSessionHasErrors('variables');
     $this->assertDatabaseMissing('script_executions', ['script_id' => $huge->id]);
 });
+
+test('executing a script answers the same for missing and inaccessible servers', function () {
+    $user = User::factory()->create(['is_admin' => false]);
+    $user->ensureHasDefaultProject();
+    $script = Script::factory()->create(['user_id' => $user->id, 'content' => 'id']);
+    $this->actingAs($user->refresh());
+
+    $answers = array_map(
+        fn (array $input): string => $this->postJson(route('scripts.execute', $script), $input)->assertUnprocessable()->getContent(),
+        [
+            ['server' => 999999, 'user' => 'root'],
+            ['server' => $this->server->id, 'user' => 'root'],
+            ['server' => 999999, 'user' => $this->server->getSshUser()],
+            ['server' => $this->server->id, 'user' => $this->server->getSshUser()],
+        ],
+    );
+
+    expect($answers[1])->toBe($answers[0])->and($answers[3])->toBe($answers[2]);
+    $this->postJson(route('scripts.execute', $script), ['server' => false, 'user' => 'root'])->assertJsonValidationErrors('server');
+    $this->assertDatabaseCount('script_executions', 0);
+});
+
+test('script variables named server and user keep the rules of the selection', function (string $type) {
+    SSH::fake();
+    $this->actingAs($this->user);
+    $script = Script::factory()->create(['user_id' => $this->user->id, 'content' => 'echo "${server}-${user}-${1}"']);
+    $input = ['server' => $this->server->id, 'user' => 'root', '1' => 'x'];
+    settype($input['server'], $type);
+
+    $this->postJson(route('scripts.execute', $script), ['server' => '999999'] + $input)->assertJsonValidationErrors('server');
+    $this->postJson(route('scripts.execute', $script), ['user' => 'nobody'] + $input)->assertJsonValidationErrors('user');
+    $this->assertDatabaseCount('script_executions', 0);
+
+    $this->postJson(route('scripts.execute', $script), $input)->assertSessionDoesntHaveErrors();
+    SSH::assertExecutedContains("echo \"{$this->server->id}-root-x\"");
+})->with(['string', 'integer']);

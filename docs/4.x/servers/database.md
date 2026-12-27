@@ -125,6 +125,15 @@ Vito provides a simple interface to link users to databases. You can simply link
   <img src="../images/servers/server-database-users-link.light.webp" alt="Linking a database user to databases" width="512" height="216" loading="lazy" />
 </picture>
 
+:::info
+Before version 4.4.0, a link in MySQL or MariaDB to a database with `_` in its name, such as `my_app`, also gave access to databases
+with another character in that place, such as `my-app`. To limit an existing database user, link it to its databases again.
+
+You can't link users of an application environment by hand. [Detach](../applications/resources.md#detach) the database from the
+environment, attach it again with the same alias, and redeploy. Your data stays, but the application can't reach the database until
+the redeploy is done.
+:::
+
 ## Sync database users
 
 Sometimes you might need to create a database user manually on the server, or you might have created a user using the
@@ -132,6 +141,9 @@ command line.
 
 Vito allows you to sync the database users that are created manually on the server with the Vito's database management
 system.
+
+In MySQL and MariaDB, a user can have access to databases by a pattern, such as `tenant_%`. Vito shows the pattern, but can't
+change the permission or host of this user until you link it to databases. After that, it has access to only those databases.
 
 ## Backup
 

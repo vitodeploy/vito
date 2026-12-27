@@ -26,7 +26,7 @@ class SyncDatabaseUsers
     {
         $users = $handler->getUsers();
         foreach ($users as $user) {
-            $databases = $user[2] != 'NULL' ? explode(',', $user[2]) : [];
+            $databases = in_array($user[2], ['', 'NULL'], true) ? [] : explode(',', $user[2]);
 
             $query = $server->databaseUsers()->where('username', $user[0]);
 

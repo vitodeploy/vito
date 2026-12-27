@@ -10,6 +10,7 @@ import { Form, FormField, FormFields } from '@/components/ui/form';
 import { Label } from '@/components/ui/label';
 import InputError from '@/components/ui/input-error';
 import { MultiSelect } from '@/components/multi-select';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 
 export default function LinkDatabaseUserDialog({
   open,
@@ -23,10 +24,12 @@ export default function LinkDatabaseUserDialog({
   const page = usePage<{
     databases: Database[];
   }>();
+  const isKnown = (name: string) => page.props.databases.some((database) => database.name === name);
+  const unknownDatabases = databaseUser.databases.filter((name) => name && !isKnown(name));
   const form = useForm<{
     databases: string[];
   }>({
-    databases: databaseUser.databases,
+    databases: databaseUser.databases.filter(isKnown),
   });
 
   const databases = page.props.databases.map((database) => ({
@@ -50,6 +53,13 @@ export default function LinkDatabaseUserDialog({
         </DialogHeader>
         <Form id="link-database-user" onSubmit={submit} className="p-4">
           <FormFields>
+            {unknownDatabases.length > 0 && (
+              <Alert>
+                <AlertDescription>
+                  This user also has access to {unknownDatabases.join(', ')}, which Vito does not know as a database. Saving removes that access.
+                </AlertDescription>
+              </Alert>
+            )}
             <FormField>
               <Label htmlFor="databases">Databases</Label>
               <MultiSelect

@@ -27,7 +27,7 @@ class CreateServer
      */
     public function create(User $creator, Project $project, array $input): Server
     {
-        $this->validate($project, $input);
+        $this->validate($creator, $project, $input);
 
         if ($input['provider'] == Custom::id()) {
             app(CheckServerAddress::class)->ensureFree($input['ip'], (int) $input['port']);
@@ -96,7 +96,7 @@ class CreateServer
         return $debianUser ?? $provider['default_user'] ?? 'root';
     }
 
-    private function validate(Project $project, array $input): void
+    private function validate(User $creator, Project $project, array $input): void
     {
         $rules = [
             'provider' => [
@@ -118,7 +118,7 @@ class CreateServer
             'server_provider' => [
                 Rule::when(fn (): bool => isset($input['provider']) && $input['provider'] != Custom::id(), [
                     'required',
-                    Rule::exists('server_providers', 'id')->where(function (Builder $query) use ($project): void {
+                    Rule::exists('server_providers', 'id')->where('user_id', $creator->id)->where(function (Builder $query) use ($project): void {
                         $query->where('project_id', $project->id)
                             ->orWhereNull('project_id');
                     }),

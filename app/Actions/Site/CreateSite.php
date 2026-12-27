@@ -48,7 +48,7 @@ class CreateSite
     {
         $input = $this->lockRuntimeVersionsToExistingUser($server, $input);
 
-        $this->validate($server, $input);
+        $this->validate($server, $input, $actor);
 
         $lock = $server->isolatedUserLock($input['user']);
         try {
@@ -157,8 +157,15 @@ class CreateSite
         return $site;
     }
 
-    private function validate(Server $server, array $input): void
+    private function validate(Server $server, array $input, User $actor): void
     {
+        $typeRules = $this->typeRules($server, $input);
+        if (isset($typeRules['source_control'])) {
+            Validator::make($input, [
+                'source_control' => ['nullable', Rule::exists('source_controls', 'id')->where('user_id', $actor->id)],
+            ])->validate();
+        }
+
         $rules = [
             'type' => [
                 'required',
@@ -187,7 +194,7 @@ class CreateSite
             ],
         ];
 
-        Validator::make($input, array_merge($rules, $this->typeRules($server, $input)))->validate();
+        Validator::make($input, array_merge($rules, $typeRules))->validate();
 
         app(AssertHostAvailable::class)->assert($server, $input['domain'], 'domain');
         foreach ($input['aliases'] ?? [] as $index => $alias) {

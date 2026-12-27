@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Exists;
 
 /**
  * @property string $provider
@@ -75,15 +76,15 @@ class SourceControl extends AbstractModel
     /**
      * @return array<int, mixed>
      */
-    public static function siteValidationRules(Server $server): array
+    public static function siteValidationRules(Server $server, ?User $actor = null): array
     {
-        return self::repositoryValidationRules($server->project_id);
+        return self::repositoryValidationRules($server->project_id, $actor);
     }
 
     /**
      * @return array<int, mixed>
      */
-    public static function repositoryValidationRules(int $projectId): array
+    public static function repositoryValidationRules(int $projectId, ?User $actor = null): array
     {
         /** @var array<string, array<string, mixed>> $providers */
         $providers = config('source-control.providers', []);
@@ -98,6 +99,7 @@ class SourceControl extends AbstractModel
             Rule::exists('source_controls', 'id')
                 ->whereIn('provider', $usableProviders)
                 ->withoutTrashed()
+                ->when($actor, fn (Exists $rule, User $actor): Exists => $rule->where('user_id', $actor->id))
                 ->where(function ($query) use ($projectId): void {
                     $query->where('project_id', $projectId)->orWhereNull('project_id');
                 }),
