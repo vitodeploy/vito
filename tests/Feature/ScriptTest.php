@@ -243,11 +243,12 @@ test('executing a script answers the same for missing and inaccessible servers',
     $this->assertDatabaseCount('script_executions', 0);
 });
 
-test('script variables named server and user keep the rules of the selection', function () {
+test('script variables named server and user keep the rules of the selection', function (string $type) {
     SSH::fake();
     $this->actingAs($this->user);
     $script = Script::factory()->create(['user_id' => $this->user->id, 'content' => 'echo "${server}-${user}-${1}"']);
-    $input = ['server' => (string) $this->server->id, 'user' => 'root', '1' => 'x'];
+    $input = ['server' => $this->server->id, 'user' => 'root', '1' => 'x'];
+    settype($input['server'], $type);
 
     $this->postJson(route('scripts.execute', $script), ['server' => '999999'] + $input)->assertJsonValidationErrors('server');
     $this->postJson(route('scripts.execute', $script), ['user' => 'nobody'] + $input)->assertJsonValidationErrors('user');
@@ -255,4 +256,4 @@ test('script variables named server and user keep the rules of the selection', f
 
     $this->postJson(route('scripts.execute', $script), $input)->assertSessionDoesntHaveErrors();
     SSH::assertExecutedContains("echo \"{$this->server->id}-root-x\"");
-});
+})->with(['string', 'integer']);

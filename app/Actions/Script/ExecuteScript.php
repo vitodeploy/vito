@@ -29,7 +29,7 @@ class ExecuteScript
         $variables = [];
         foreach ($script->getVariables() as $variable) {
             if (array_key_exists($variable, $input)) {
-                $variables[$variable] = $input[$variable] ?? '';
+                $variables[$variable] = (string) $input[$variable];
             }
         }
 
