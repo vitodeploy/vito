@@ -34,12 +34,12 @@ test('a start creates nobody when a user exists', function () {
 test('a new instance uses the chosen password and does not print it', function () {
     User::query()->delete();
 
-    $output = createFirstAdmin('chosen-password');
+    $output = createFirstAdmin(" chosen-password \n");
 
     $user = User::query()->sole();
     expect($user->email)->toBe('jane@example.com')
         ->and($user->is_admin)->toBeTrue()
-        ->and(Hash::check('chosen-password', $user->password))->toBeTrue()
+        ->and(Hash::check(' chosen-password ', $user->password))->toBeTrue()
         ->and($output)->not->toContain('chosen-password');
 });
 
@@ -51,4 +51,4 @@ test('a new instance without a safe password gets a random one and prints it', f
     $user = User::query()->sole();
     expect(Hash::check($matches[1], $user->password))->toBeTrue()
         ->and(Hash::check($password, $user->password))->toBeFalse();
-})->with(['', 'password', "password\n"]);
+})->with(['', ' ', 'password', "password\n"]);

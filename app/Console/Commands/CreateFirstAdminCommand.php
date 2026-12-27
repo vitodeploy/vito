@@ -22,8 +22,8 @@ class CreateFirstAdminCommand extends Command
         }
 
         $stream = $this->input instanceof StreamableInputInterface ? $this->input->getStream() : null;
-        $password = trim((string) stream_get_contents($stream ?? STDIN));
-        $isRandom = in_array($password, ['', 'password'], true);
+        $password = rtrim((string) stream_get_contents($stream ?? STDIN), "\r\n");
+        $isRandom = in_array(trim($password), ['', 'password'], true);
 
         if ($isRandom) {
             $password = Str::password(20, symbols: false);
