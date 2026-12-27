@@ -97,7 +97,12 @@ export default function Databases() {
             </div>
           </CardHeader>
           <CardContent className="bg-background">
-            {form.hasErrors && <InputError className="p-4" message={Object.values(form.errors).join(' ')} />}
+            {form.hasErrors && (
+              <>
+                <InputError className="p-4" message={Object.values(form.errors).join(' ')} />
+                <Separator />
+              </>
+            )}
             <div className="flex items-center justify-between p-4">
               <span>ID</span>
               <span className="text-muted-foreground">{page.props.server.id}</span>

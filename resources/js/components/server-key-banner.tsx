@@ -1,6 +1,7 @@
 import { usePage } from '@inertiajs/react';
 import { SharedData } from '@/types';
 import { WarningsBlock } from '@/components/banners';
+import Container from '@/components/container';
 
 export default function ServerKeyBanner() {
   const count = usePage<SharedData>().props.servers_needing_key_attention ?? 0;
@@ -8,7 +9,7 @@ export default function ServerKeyBanner() {
   if (count === 0) return null;
 
   return (
-    <div className="px-4 pt-4">
+    <Container className="max-w-5xl pb-0">
       <WarningsBlock
         items={[
           {
@@ -23,6 +24,6 @@ export default function ServerKeyBanner() {
           },
         ]}
       />
-    </div>
+    </Container>
   );
 }
