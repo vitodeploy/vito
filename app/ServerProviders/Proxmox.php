@@ -2,11 +2,13 @@
 
 namespace App\ServerProviders;
 
+use App\Exceptions\AddressNotAllowed;
 use App\Exceptions\CouldNotConnectToProvider;
 use App\Exceptions\ServerProviderError;
 use App\Facades\Notifier;
 use App\Notifications\FailedToDeleteServerFromProvider;
 use App\Support\Cidr;
+use App\Support\OutboundAddress;
 use App\ValidationRules\RestrictedIPAddressesRule;
 use Closure;
 use Exception;
@@ -243,6 +245,8 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
         try {
             /** @var array{maxcpu?: int, maxmem?: int}|null $node */
             $node = collect($this->request('GET', '/nodes'))->firstWhere('node', $region);
+        } catch (AddressNotAllowed $e) {
+            throw $e;
         } catch (Exception) {
             $node = null;
         }
@@ -270,6 +274,8 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
                 ->mapWithKeys(fn (array $node): array => [$node['node'] => $node['node']])
                 ->sort()
                 ->all();
+        } catch (AddressNotAllowed $e) {
+            throw $e;
         } catch (Exception) {
             return [];
         }
@@ -623,7 +629,10 @@ class Proxmox extends AbstractProvider implements HasEditableCredentials
         $response = Http::withHeaders([
             'Authorization' => 'PVEAPIToken='.$credentials['token_id'].'='.$credentials['token_secret'],
         ])
-            ->withOptions(['verify' => filter_var($credentials['verify_ssl'] ?? true, FILTER_VALIDATE_BOOLEAN)])
+            ->withOptions([
+                'verify' => filter_var($credentials['verify_ssl'] ?? true, FILTER_VALIDATE_BOOLEAN),
+                ...(new OutboundAddress($this->serverProvider->user))->httpOptions(self::baseUrl((string) $credentials['api_url'])),
+            ])
             ->acceptJson()
             ->asForm()
             ->timeout(30)

@@ -28,6 +28,8 @@ class FTP
 
     public function passive(Connection $connection, bool $passive): bool
     {
+        ftp_set_option($connection, FTP_USEPASVADDRESS, false);
+
         return ftp_pasv($connection, $passive);
     }
 

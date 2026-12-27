@@ -2,13 +2,14 @@
 
 namespace App\SourceControlProviders;
 
+use App\Exceptions\AddressNotAllowed;
 use App\Exceptions\FailedToDeployGitHook;
 use App\Exceptions\FailedToDeployGitKey;
 use App\Exceptions\FailedToDestroyGitHook;
 use Exception;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -42,6 +43,7 @@ class Gitlab extends AbstractSourceControlProvider implements SupportsApplicatio
                 'nullable',
                 'url:http,https',
                 'ends_with:/',
+                'not_regex:/[?#@]/',
             ],
             'ssh_port' => $this->sshPortRules(),
         ];
@@ -99,8 +101,10 @@ class Gitlab extends AbstractSourceControlProvider implements SupportsApplicatio
     public function connect(): bool
     {
         try {
-            $res = Http::withToken($this->data()['token'])
+            $res = $this->client()
                 ->get($this->getApiUrl().'/version');
+        } catch (AddressNotAllowed $e) {
+            throw $e;
         } catch (Exception) {
             return false;
         }
@@ -114,7 +118,7 @@ class Gitlab extends AbstractSourceControlProvider implements SupportsApplicatio
     public function getRepo(string $repo): mixed
     {
         $repository = $repo !== '' && $repo !== '0' ? urlencode($repo) : null;
-        $res = Http::withToken($this->data()['token'])
+        $res = $this->client()
             ->get($this->getApiUrl().'/projects/'.$repository.'/repository/commits');
 
         $this->handleResponseErrors($res, $repo);
@@ -124,7 +128,7 @@ class Gitlab extends AbstractSourceControlProvider implements SupportsApplicatio
 
     public function getDefaultBranch(string $repo): ?string
     {
-        $res = Http::withToken($this->data()['token'])->get($this->getApiUrl().'/projects/'.urlencode($repo));
+        $res = $this->client()->get($this->getApiUrl().'/projects/'.urlencode($repo));
         $this->handleResponseErrors($res, $repo);
         $branch = $res->json('default_branch');
 
@@ -133,7 +137,7 @@ class Gitlab extends AbstractSourceControlProvider implements SupportsApplicatio
 
     public function getFileContents(string $repo, string $branch, string $path): ?string
     {
-        $res = Http::withToken($this->data()['token'])
+        $res = $this->client()
             ->get($this->getApiUrl().'/projects/'.urlencode($repo).'/repository/files/'.urlencode($path).'/raw', ['ref' => $branch]);
 
         return $this->repositoryFile($res, $repo);
@@ -153,7 +157,7 @@ class Gitlab extends AbstractSourceControlProvider implements SupportsApplicatio
     {
         $repository = urlencode($repo);
         try {
-            $response = Http::withToken($this->data()['token'])->post(
+            $response = $this->client()->post(
                 $this->getApiUrl().'/projects/'.$repository.'/hooks',
                 [
                     'description' => 'deploy',
@@ -171,6 +175,8 @@ class Gitlab extends AbstractSourceControlProvider implements SupportsApplicatio
                     'confidential_issues_events' => false,
                 ]
             );
+        } catch (AddressNotAllowed $e) {
+            throw $e;
         } catch (Exception $e) {
             throw new FailedToDeployGitHook($e->getMessage());
         }
@@ -192,9 +198,11 @@ class Gitlab extends AbstractSourceControlProvider implements SupportsApplicatio
     {
         $repository = urlencode($repo);
         try {
-            $response = Http::withToken($this->data()['token'])->delete(
+            $response = $this->client()->delete(
                 $this->getApiUrl().'/projects/'.$repository.'/hooks/'.$hookId
             );
+        } catch (AddressNotAllowed $e) {
+            throw $e;
         } catch (Exception $e) {
             throw new FailedToDestroyGitHook($e->getMessage());
         }
@@ -210,7 +218,7 @@ class Gitlab extends AbstractSourceControlProvider implements SupportsApplicatio
     public function getLastCommit(string $repo, string $branch): ?array
     {
         $repository = urlencode($repo);
-        $res = Http::withToken($this->data()['token'])
+        $res = $this->client()
             ->get($this->getApiUrl().'/projects/'.$repository.'/repository/commits', ['ref_name' => $branch]);
 
         $this->handleResponseErrors($res, $repo);
@@ -247,7 +255,7 @@ class Gitlab extends AbstractSourceControlProvider implements SupportsApplicatio
     private function registerKey(string $title, string $repo, string $key, bool $readOnly): string
     {
         return $this->registerDeployKey(
-            fn () => Http::withToken($this->data()['token']),
+            $this->client(...),
             $this->getApiUrl().'/projects/'.urlencode($repo).'/deploy_keys',
             ['title' => $title, 'key' => $key, 'can_push' => ! $readOnly],
         );
@@ -255,23 +263,30 @@ class Gitlab extends AbstractSourceControlProvider implements SupportsApplicatio
 
     public function findDeployKey(string $repo, string $key): ?string
     {
-        return $this->lookupDeployKey(fn () => Http::withToken($this->data()['token']), $this->getApiUrl().'/projects/'.urlencode($repo).'/deploy_keys', $key);
+        return $this->lookupDeployKey($this->client(...), $this->getApiUrl().'/projects/'.urlencode($repo).'/deploy_keys', $key);
     }
 
     public function deleteDeployKey(string $keyId, string $repo): void
     {
         try {
             $repository = urlencode($repo);
-            $response = Http::withToken($this->data()['token'])->delete(
+            $response = $this->client()->delete(
                 $this->getApiUrl().'/projects/'.$repository.'/deploy_keys/'.$keyId
             );
 
             if (! $response->successful() && $response->status() !== 404) {
                 throw new \RuntimeException('Deploy key removal was rejected by the source control.');
             }
+        } catch (AddressNotAllowed $e) {
+            throw $e;
         } catch (Throwable) {
             throw new \RuntimeException('Unable to remove the source-control deploy key.');
         }
+    }
+
+    private function client(): PendingRequest
+    {
+        return $this->selfHostedClient($this->getApiUrl());
     }
 
     public function getApiUrl(): string
@@ -300,6 +315,8 @@ class Gitlab extends AbstractSourceControlProvider implements SupportsApplicatio
 
             return $repoNames;
 
+        } catch (AddressNotAllowed $e) {
+            throw $e;
         } catch (Throwable $e) {
             Log::error('Failed to fetch GitLab repositories', [
                 'error' => $e->getMessage(),
@@ -328,6 +345,8 @@ class Gitlab extends AbstractSourceControlProvider implements SupportsApplicatio
 
             return $branchNames;
 
+        } catch (AddressNotAllowed $e) {
+            throw $e;
         } catch (Throwable $e) {
             Log::error('Failed to fetch GitLab branches', [
                 'repo' => $repo,
@@ -350,7 +369,7 @@ class Gitlab extends AbstractSourceControlProvider implements SupportsApplicatio
 
         while ($hasMore) {
             $params['page'] = $page;
-            $response = Http::withToken($this->data()['token'])
+            $response = $this->client()
                 ->get($this->getApiUrl().$endpoint, $params);
 
             if (! $response->successful()) {

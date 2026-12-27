@@ -18,6 +18,8 @@ use App\Services\PHP\PHP;
 use App\Services\ProcessManager\Supervisor;
 use App\Services\Redis\Redis;
 use App\Services\Webserver\Nginx;
+use App\Support\HostResolver;
+use App\Support\Testing\HostResolverFake;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\ParallelTesting;
@@ -47,6 +49,7 @@ abstract class TestCase extends BaseTestCase
 
         $this->withoutVite();
         Sleep::fake();
+        $this->app->instance(HostResolver::class, new HostResolverFake);
         config()->set('queue.connections.ssh.driver', 'sync');
         config()->set('queue.connections.default.driver', 'sync');
         config()->set('filesystems.disks.key-pairs.root', storage_path('app/key-pairs-test'.$this->parallelToken()));

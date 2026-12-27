@@ -4,7 +4,6 @@ namespace App\NotificationChannels;
 
 use App\Models\NotificationChannel;
 use App\Notifications\NotificationInterface;
-use Illuminate\Support\Facades\Http;
 
 class Discord extends AbstractNotificationChannel
 {
@@ -60,7 +59,7 @@ class Discord extends AbstractNotificationChannel
 
     private function checkConnection(string $subject, string $text): bool
     {
-        $connect = Http::post($this->data()['webhook_url'], [
+        $connect = $this->postToWebhook([
             'content' => '*'.$subject.'*'."\n".$text,
         ]);
 
@@ -71,8 +70,7 @@ class Discord extends AbstractNotificationChannel
     {
         /** @var NotificationChannel $notifiable */
         $this->notificationChannel = $notifiable;
-        $data = $this->notificationChannel->data;
-        Http::post($data['webhook_url'], [
+        $this->postToWebhook([
             'content' => $notification->toSlack($notifiable),
         ]);
     }

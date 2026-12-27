@@ -7,10 +7,12 @@ use App\Enums\ApplicationStatus;
 use App\Enums\ComponentStatus;
 use App\Enums\ComponentType;
 use App\Enums\EnvironmentStatus;
+use App\Exceptions\AddressNotAllowed;
 use App\Models\Application;
 use App\Models\Component;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
+use Throwable;
 
 class InstallComponent
 {
@@ -83,7 +85,7 @@ class InstallComponent
         app(BroadcastComponentUpdate::class)->broadcast($component);
     }
 
-    public function failed(int $componentId): void
+    public function failed(int $componentId, ?Throwable $e = null): void
     {
         $component = Component::query()->find($componentId);
         if (! $component || in_array($component->status, [ComponentStatus::DELETING, ComponentStatus::DELETION_FAILED], true)) {
@@ -91,7 +93,7 @@ class InstallComponent
         }
 
         $component->status = ComponentStatus::INSTALLATION_FAILED;
-        $component->last_error = 'Component installation failed. Check server connectivity, required services and repository access, then retry.';
+        $component->last_error = $e instanceof AddressNotAllowed ? $e->getMessage() : 'Component installation failed. Check server connectivity, required services and repository access, then retry.';
         $component->save();
         app(BroadcastComponentUpdate::class)->broadcast($component);
     }

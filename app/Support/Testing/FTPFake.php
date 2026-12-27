@@ -17,11 +17,16 @@ class FTPFake
      */
     protected array $logins = [];
 
+    /**
+     * @var array<string>
+     */
+    public array $unreachable = [];
+
     public function connect(string $host, string $port, bool $ssl = false): bool|Connection
     {
         $this->connections[] = ['host' => $host, 'port' => $port, 'ssl' => $ssl];
 
-        return true;
+        return ! in_array($host, $this->unreachable, true);
     }
 
     public function login(string $username, string $password, bool|Connection $connection): bool

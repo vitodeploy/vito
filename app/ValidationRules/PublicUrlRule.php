@@ -3,6 +3,8 @@
 namespace App\ValidationRules;
 
 use App\Support\Cidr;
+use App\Support\HostResolver;
+use App\Support\OutboundAddress;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 
@@ -15,6 +17,7 @@ class PublicUrlRule implements ValidationRule
 {
     private const NON_PUBLIC_BLOCKS = [
         '100.64.0.0/10',
+        '168.63.129.16/32',
         '192.0.0.0/24',
         '192.0.2.0/24',
         '198.18.0.0/15',
@@ -39,7 +42,8 @@ class PublicUrlRule implements ValidationRule
         $parts = is_string($value) ? parse_url($value) : false;
         $host = is_array($parts) ? trim($parts['host'] ?? '', '[]') : '';
         $addresses = $this->addresses($host);
-        $public = array_filter($addresses, self::isPublic(...));
+        $port = is_array($parts) ? $parts['port'] ?? (strtolower($parts['scheme'] ?? '') === 'https' ? 443 : 80) : 0;
+        $public = array_filter($addresses, fn (string $ip): bool => self::isPublic($ip) && ! $this->isRefusedLocally($ip, $port));
 
         if ($addresses === [] || count($public) !== count($addresses)) {
             $fail('The :attribute must resolve to a public IP address.')->translate();
@@ -48,7 +52,6 @@ class PublicUrlRule implements ValidationRule
         }
 
         if (! Cidr::isValidAddress($host)) {
-            $port = $parts['port'] ?? (strtolower($parts['scheme'] ?? '') === 'https' ? 443 : 80);
             $this->pin = $host.':'.$port.':'.implode(',', array_map(fn (string $ip): string => Cidr::isV6($ip) ? '['.$ip.']' : $ip, $addresses));
         }
     }
@@ -66,6 +69,17 @@ class PublicUrlRule implements ValidationRule
         }
 
         return true;
+    }
+
+    /**
+     * Requests to a public address of the Vito host itself pass its firewall.
+     */
+    private function isRefusedLocally(string $ip, int $port): bool
+    {
+        $ip = Cidr::network($ip);
+
+        return (in_array($ip, app(HostResolver::class)->ownAddresses(), true) || RestrictedIPAddressesRule::isRestricted($ip))
+            && ! OutboundAddress::isListed($ip, $port);
     }
 
     /**
@@ -95,9 +109,6 @@ class PublicUrlRule implements ValidationRule
             return [$host];
         }
 
-        $v4 = gethostbynamel($host) ?: [];
-        $v6 = array_column(@dns_get_record($host, DNS_AAAA) ?: [], 'ipv6');
-
-        return array_values(array_unique([...$v4, ...$v6]));
+        return app(HostResolver::class)->addresses($host);
     }
 }

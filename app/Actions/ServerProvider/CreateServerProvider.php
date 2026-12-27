@@ -25,7 +25,7 @@ class CreateServerProvider
     {
         $this->validate($input);
 
-        $provider = self::getProvider($input['provider']);
+        $provider = self::getProvider($input['provider'], $user);
 
         try {
             $provider->connect($input);
@@ -57,11 +57,11 @@ class CreateServerProvider
         return $serverProvider;
     }
 
-    private static function getProvider(string $name): ServerProviderContract
+    private static function getProvider(string $name, ?User $user = null): ServerProviderContract
     {
         $providerClass = config('server-provider.providers.'.$name.'.handler');
         /** @var ServerProviderContract $provider */
-        $provider = new $providerClass(new ServerProvider, new Server);
+        $provider = new $providerClass((new ServerProvider)->user()->associate($user), new Server);
 
         return $provider;
     }

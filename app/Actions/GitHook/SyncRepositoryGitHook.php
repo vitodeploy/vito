@@ -2,6 +2,7 @@
 
 namespace App\Actions\GitHook;
 
+use App\Exceptions\AddressNotAllowed;
 use App\Jobs\GitHook\SyncRepositoryGitHookJob;
 use App\Models\Application;
 use App\Models\Environment;
@@ -10,6 +11,7 @@ use App\Models\Project;
 use App\Models\SourceControl;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 class SyncRepositoryGitHook
@@ -24,8 +26,12 @@ class SyncRepositoryGitHook
             $needed = app(TriggerRepositoryAutoDeploy::class)->matching($sourceControl->id, $repository)->exists();
             if (! $needed) {
                 if ($hook) {
-                    if ($hook->hook_id) {
-                        $sourceControl->provider()->destroyHook($repository, $hook->hook_id);
+                    try {
+                        if ($hook->hook_id) {
+                            $sourceControl->provider()->destroyHook($repository, $hook->hook_id);
+                        }
+                    } catch (AddressNotAllowed $e) {
+                        Log::warning('Failed to destroy git hook', ['error' => $e->getMessage()]);
                     }
                     $hook->delete();
                 }

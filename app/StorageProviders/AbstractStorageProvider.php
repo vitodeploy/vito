@@ -6,6 +6,7 @@ use App\Helpers\SSH;
 use App\Models\BackupFile;
 use App\Models\StorageProvider;
 use App\StorageProviders\StorageProvider as StorageProviderContract;
+use App\Support\OutboundAddress;
 use Closure;
 use Illuminate\Validation\ValidationException;
 use Psr\Http\Message\StreamInterface;
@@ -13,6 +14,11 @@ use RuntimeException;
 
 abstract class AbstractStorageProvider implements StorageProviderContract
 {
+    /**
+     * After this time no further address of a host is tried, so that a name with many addresses can't hold a PHP worker.
+     */
+    protected const int FALLBACK_SECONDS = 20;
+
     public function __construct(protected StorageProvider $storageProvider) {}
 
     public static function editFields(): array
@@ -21,6 +27,11 @@ abstract class AbstractStorageProvider implements StorageProviderContract
     }
 
     public function forgetCachedState(): void {}
+
+    protected function outboundAddress(): OutboundAddress
+    {
+        return new OutboundAddress($this->storageProvider->user);
+    }
 
     public function download(BackupFile $backupFile): array
     {

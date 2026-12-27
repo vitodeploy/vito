@@ -2,13 +2,14 @@
 
 namespace App\SourceControlProviders;
 
+use App\Exceptions\AddressNotAllowed;
 use App\Exceptions\FailedToDeployGitHook;
 use App\Exceptions\FailedToDeployGitKey;
 use App\Exceptions\FailedToDestroyGitHook;
 use Exception;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -37,6 +38,7 @@ class Gitea extends AbstractSourceControlProvider implements SupportsApplication
                 'nullable',
                 'url:http,https',
                 'ends_with:/',
+                'not_regex:/[?#@]/',
             ],
             'ssh_port' => $this->sshPortRules(),
         ];
@@ -94,8 +96,10 @@ class Gitea extends AbstractSourceControlProvider implements SupportsApplication
     public function connect(): bool
     {
         try {
-            $res = Http::withToken($this->data()['token'])
+            $res = $this->client()
                 ->get($this->getApiUrl().'/repos/search');
+        } catch (AddressNotAllowed $e) {
+            throw $e;
         } catch (Exception) {
             return false;
         }
@@ -108,7 +112,7 @@ class Gitea extends AbstractSourceControlProvider implements SupportsApplication
      */
     public function getRepo(string $repo): mixed
     {
-        $res = Http::withToken($this->data()['token'])
+        $res = $this->client()
             ->get($this->getApiUrl().'/repos/'.$repo);
 
         $this->handleResponseErrors($res, $repo);
@@ -118,7 +122,7 @@ class Gitea extends AbstractSourceControlProvider implements SupportsApplication
 
     public function getFileContents(string $repo, string $branch, string $path): ?string
     {
-        $res = Http::withToken($this->data()['token'])->get($this->getApiUrl().'/repos/'.$repo.'/raw/'.$path, ['ref' => $branch]);
+        $res = $this->client()->get($this->getApiUrl().'/repos/'.$repo.'/raw/'.$path, ['ref' => $branch]);
 
         return $this->repositoryFile($res, $repo);
     }
@@ -136,7 +140,7 @@ class Gitea extends AbstractSourceControlProvider implements SupportsApplication
     public function deployHook(string $repo, array $events, string $secret): array
     {
         try {
-            $response = Http::withToken($this->data()['token'])->post(
+            $response = $this->client()->post(
                 $this->getApiUrl().'/repos/'.$repo.'/hooks',
                 [
                     'active' => true,
@@ -151,6 +155,8 @@ class Gitea extends AbstractSourceControlProvider implements SupportsApplication
                     'authorization_header' => $secret,
                 ]
             );
+        } catch (AddressNotAllowed $e) {
+            throw $e;
         } catch (Exception $e) {
             throw new FailedToDeployGitHook($e->getMessage());
         }
@@ -171,9 +177,11 @@ class Gitea extends AbstractSourceControlProvider implements SupportsApplication
     public function destroyHook(string $repo, string $hookId): void
     {
         try {
-            $response = Http::withToken($this->data()['token'])->delete(
+            $response = $this->client()->delete(
                 $this->getApiUrl().'/repos/'.$repo.'/hooks/'.$hookId
             );
+        } catch (AddressNotAllowed $e) {
+            throw $e;
         } catch (Exception $e) {
             throw new FailedToDestroyGitHook($e->getMessage());
         }
@@ -188,7 +196,7 @@ class Gitea extends AbstractSourceControlProvider implements SupportsApplication
      */
     public function getLastCommit(string $repo, string $branch): ?array
     {
-        $res = Http::withToken($this->data()['token'])
+        $res = $this->client()
             ->get($this->getApiUrl().'/repos/'.$repo.'/commits', ['sha' => $branch]);
 
         $this->handleResponseErrors($res, $repo);
@@ -220,7 +228,7 @@ class Gitea extends AbstractSourceControlProvider implements SupportsApplication
     public function deployKey(string $title, string $repo, string $key): string
     {
         return $this->registerDeployKey(
-            fn () => Http::withToken($this->data()['token']),
+            $this->client(...),
             $this->getApiUrl().'/repos/'.$repo.'/keys',
             ['title' => $title, 'key' => $key, 'read_only' => true], pageSizeParameter: 'limit',
         );
@@ -228,22 +236,29 @@ class Gitea extends AbstractSourceControlProvider implements SupportsApplication
 
     public function findDeployKey(string $repo, string $key): ?string
     {
-        return $this->lookupDeployKey(fn () => Http::withToken($this->data()['token']), $this->getApiUrl().'/repos/'.$repo.'/keys', $key, pageSizeParameter: 'limit');
+        return $this->lookupDeployKey($this->client(...), $this->getApiUrl().'/repos/'.$repo.'/keys', $key, pageSizeParameter: 'limit');
     }
 
     public function deleteDeployKey(string $keyId, string $repo): void
     {
         try {
-            $response = Http::withToken($this->data()['token'])->delete(
+            $response = $this->client()->delete(
                 $this->getApiUrl().'/repos/'.$repo.'/keys/'.$keyId
             );
 
             if (! $response->successful() && $response->status() !== 404) {
                 throw new \RuntimeException('Deploy key removal was rejected by the source control.');
             }
+        } catch (AddressNotAllowed $e) {
+            throw $e;
         } catch (Throwable) {
             throw new \RuntimeException('Unable to remove the source-control deploy key.');
         }
+    }
+
+    private function client(): PendingRequest
+    {
+        return $this->selfHostedClient($this->getApiUrl());
     }
 
     public function getApiUrl(): string
@@ -271,6 +286,8 @@ class Gitea extends AbstractSourceControlProvider implements SupportsApplication
 
             return $repoNames;
 
+        } catch (AddressNotAllowed $e) {
+            throw $e;
         } catch (Throwable $e) {
             Log::error('Failed to fetch Gitea repositories', [
                 'error' => $e->getMessage(),
@@ -298,6 +315,8 @@ class Gitea extends AbstractSourceControlProvider implements SupportsApplication
 
             return $branchNames;
 
+        } catch (AddressNotAllowed $e) {
+            throw $e;
         } catch (Throwable $e) {
             Log::error('Failed to fetch Gitea branches', [
                 'repo' => $repo,
@@ -320,7 +339,7 @@ class Gitea extends AbstractSourceControlProvider implements SupportsApplication
 
         while ($hasMore) {
             $params['page'] = $page;
-            $response = Http::withToken($this->data()['token'])
+            $response = $this->client()
                 ->get($this->getApiUrl().$endpoint, $params);
 
             if (! $response->successful()) {

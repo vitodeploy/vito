@@ -2,16 +2,19 @@
 
 namespace App\SourceControlProviders;
 
+use App\Exceptions\AddressNotAllowed;
 use App\Exceptions\FailedToDeployGitKey;
 use App\Exceptions\RepositoryNotFound;
 use App\Exceptions\RepositoryPermissionDenied;
 use App\Exceptions\SourceControlIsNotConnected;
 use App\Models\SourceControl;
+use App\Support\OutboundAddress;
 use Closure;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\Http;
 use Throwable;
 
 abstract class AbstractSourceControlProvider implements SourceControlProvider, SupportsRepositoryInspection
@@ -44,6 +47,19 @@ abstract class AbstractSourceControlProvider implements SourceControlProvider, S
         return [
             'token' => $this->sourceControl->provider_data['token'] ?? $token,
         ];
+    }
+
+    /**
+     * @throws AddressNotAllowed
+     */
+    protected function selfHostedClient(string $url): PendingRequest
+    {
+        if (strpbrk($url, '?#') !== false) {
+            throw AddressNotAllowed::because(__('The address must not contain a query or a fragment.'));
+        }
+
+        return Http::withToken($this->data()['token'])
+            ->withOptions((new OutboundAddress($this->sourceControl->user))->httpOptions($url));
     }
 
     /**
@@ -90,6 +106,8 @@ abstract class AbstractSourceControlProvider implements SourceControlProvider, S
 
             return $this->lookupDeployKey($client, $url, $payload['key'], $pageSizeParameter, $collectionKey)
                 ?? throw new FailedToDeployGitKey('Unable to register the source-control deploy key.');
+        } catch (AddressNotAllowed $e) {
+            throw $e;
         } catch (Throwable) {
             throw new FailedToDeployGitKey('Unable to register the source-control deploy key.');
         }
@@ -128,6 +146,8 @@ abstract class AbstractSourceControlProvider implements SourceControlProvider, S
                     return null;
                 }
             }
+        } catch (AddressNotAllowed $e) {
+            throw $e;
         } catch (Throwable) {
             throw new FailedToDeployGitKey('Unable to look up the source-control deploy key.');
         }

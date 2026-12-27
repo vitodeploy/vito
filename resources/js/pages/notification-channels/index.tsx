@@ -11,6 +11,7 @@ import { BookOpenIcon, MoreVerticalIcon } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import Edit from '@/pages/notification-channels/components/edit';
 import Delete from '@/pages/notification-channels/components/delete';
+import ErrorIndicator from '@/components/error-indicator';
 import type { InertiaTableData, Row } from '@forjedio/inertia-table-react';
 import { asRow } from '@/lib/inertia-table';
 
@@ -46,7 +47,8 @@ export default function NotificationChannels() {
           actions={(row: Row) => {
             const notificationChannel = asRow<NotificationChannel>(row, ['id', 'name', 'global']);
             return (
-              <div className="flex items-center justify-end">
+              <div className="flex items-center justify-end gap-2">
+                <ErrorIndicator error={notificationChannel.error ?? null} label={`Notification channel "${notificationChannel.name}" error`} />
                 <DropdownMenu modal={false}>
                   <DropdownMenuTrigger asChild>
                     <Button variant="ghost" className="h-8 w-8 p-0">
