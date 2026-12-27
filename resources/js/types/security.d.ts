@@ -85,6 +85,7 @@ export interface AptSourceMigration {
   from: string;
   to: string;
   label: string;
+  target?: { rekey?: { file: string; hash: string; lines: string }[] };
   packages: AptSourceMigrationPackage[];
   simulation: { ok: boolean; errors: string[] };
   target_errors: string[];

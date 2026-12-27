@@ -22,7 +22,7 @@ if ! sudo DEBIAN_FRONTEND=noninteractive apt list --upgradable < /dev/null > "$U
 fi
 echo VITO_APT_PKGS_BEGIN
 NATIVE=$(dpkg --print-architecture)
-apt-get indextargets --format '$(FILENAME) $(ARCHITECTURE) $(REPO_URI) $(RELEASE) $(COMPONENT)' 'Created-By: Packages' 2>/dev/null | sed -E 's#://[^/[:space:]]*@#://#g' | while read -r f arch uri suite component; do
+apt-get indextargets --format '$(FILENAME) $(ARCHITECTURE) $(REPO_URI) $(RELEASE) $(COMPONENT)' 'Created-By: Packages' 2>/dev/null | sed -E '{!! \App\SSH\OS\AptRepositories::REDACT !!}' | while read -r f arch uri suite component; do
   [ -n "$suite" ] || continue
   if [ -e "$f" ]; then
     echo "VITO_TARGET $uri $suite $component"

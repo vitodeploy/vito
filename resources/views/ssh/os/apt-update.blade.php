@@ -6,7 +6,7 @@ while :; do
     break
   fi
   if [ "$(date +%s)" -ge "$APT_UPDATE_DEADLINE" ]; then
-    printf '%s\n' "$APT_UPDATE" | sed -E 's#://[^/[:space:]]*@#://#g'
+    printf '%s\n' "$APT_UPDATE" | sed -E '{!! \App\SSH\OS\AptRepositories::REDACT !!}'
     echo "VITO_SSH_ERROR: apt is busy (lists lock held by another process)"
     exit 1
   fi

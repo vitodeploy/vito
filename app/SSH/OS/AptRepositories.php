@@ -10,6 +10,7 @@ use Illuminate\Support\Carbon;
 
 /**
  * @phpstan-import-type AptSource from AptSources
+ * @phpstan-import-type AptSourceRekey from AptSources
  *
  * @phpstan-type AptRepository array{file: string, format: 'list'|'sources', line: int, end_line: int, field_line: int, enabled_line: ?int, types: list<string>, uris: list<string>, uri_count?: int, suites: list<string>, components: list<string>, architectures: list<string>, signed_by: ?string, enabled: bool, owner: array{kind: 'system'|'service'|'custom'|'other', label: ?string, distro: bool}, errors: list<string>, key_error: 'expired'|'missing'|'invalid'|null}
  * @phpstan-type AptKeyring array{status: 'ok'|'missing'|'unreadable', fingerprints: list<string>, expires_at: ?string}
@@ -29,6 +30,10 @@ class AptRepositories
     public const PPA = '/\Appa:[a-z0-9][a-z0-9.+-]{0,63}\/[a-z0-9][a-z0-9.+-]{0,63}\z/';
 
     public const STALE = 'VITO_STALE';
+
+    public const REDACT = 's#://[^/[:space:]]*@#://#g; s#(://[^?[:space:]]*)[?][^[:space:]]*(/dists/[^[:space:]]*)#\1\2#g; s#(://[^?[:space:]]*)[?][^[:space:]]*#\1#g';
+
+    private const LINES = '/\A\d+:\d+( \d+:\d+)*\z/';
 
     private const SOURCES_UNREADABLE = '/^(E:|Error:).*(Malformed entry|The list of sources could not be read|Conflicting values set for option|Type .* is not known)/';
 
@@ -560,7 +565,7 @@ class AptRepositories
 
     private static function redact(string $uri): string
     {
-        return (string) preg_replace('/\A([a-z0-9+.-]+:\/\/)[^\/\s]*@/i', '$1', $uri);
+        return (string) preg_replace(['/\A([a-z0-9+.-]+:\/\/)[^\/\s]*@/i', '/\?.*\z/s'], ['$1', ''], $uri);
     }
 
     /**
@@ -596,14 +601,41 @@ class AptRepositories
             'targetFile' => $source['file'],
             'file' => escapeshellarg($repository['file']),
             'hash' => escapeshellarg($hash),
-            'copy' => $repository['file'] === '/etc/apt/sources.list' ? '"$T/etc/sources.list"' : '"$T/etc/sources.list.d/'.basename($repository['file']).'"',
-            'targetCopy' => '"$T/etc/sources.list.d/'.basename($target['file']).'"',
+            'copy' => self::copy($repository['file']),
+            'targetCopy' => self::copy($target['file']),
+            'rekey' => array_map(self::rekey(...), $target['rekey'] ?? []),
             'format' => $repository['format'],
             'line' => $repository['line'],
             'endLine' => $repository['end_line'],
             'deleteWhenEmpty' => $repository['file'] !== '/etc/apt/sources.list',
             'oldMatch' => escapeshellarg((string) preg_replace('/\A[a-z0-9+.-]+:\/\//i', '', self::normalizeUri($repository['uris'][0]))),
             'repoFilter' => escapeshellarg('Repo-URI: '.self::normalizeUri($repository['uris'][0]).'/'),
+        ];
+    }
+
+    private static function copy(string $file): string
+    {
+        return $file === '/etc/apt/sources.list' ? '"$T/etc/sources.list"' : '"$T/etc/sources.list.d/'.basename($file).'"';
+    }
+
+    /**
+     * @param  AptSourceRekey  $entry
+     * @return array{file: string, copy: string, hash: string, lines: string, deb822: int}
+     *
+     * @throws SSHCommandError
+     */
+    private static function rekey(array $entry): array
+    {
+        if (preg_match(self::FILE_PATH, $entry['file']) !== 1 || preg_match(self::HASH, $entry['hash']) !== 1 || preg_match(self::LINES, $entry['lines']) !== 1) {
+            throw new SSHCommandError('Invalid repository target.');
+        }
+
+        return [
+            'file' => escapeshellarg($entry['file']),
+            'copy' => self::copy($entry['file']),
+            'hash' => escapeshellarg($entry['hash']),
+            'lines' => escapeshellarg($entry['lines']),
+            'deb822' => (int) str_ends_with($entry['file'], '.sources'),
         ];
     }
 

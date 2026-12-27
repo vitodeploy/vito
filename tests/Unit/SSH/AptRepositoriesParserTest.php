@@ -267,7 +267,7 @@ test('detects a stale mutation', function () {
 test('the listing script runs apt non-interactively and survives repository errors', function () {
     $script = view('ssh.os.apt-repositories')->render();
 
-    expect($script)->toContain('LC_ALL=C')->toContain('head -c 65536')->toContain("sed -E 's#://[^/[:space:]]*@#://#g; s/^/|/'");
+    expect($script)->toContain('LC_ALL=C')->toContain('head -c 65536')->toContain("sed -E '".AptRepositories::REDACT."; s/^/|/'");
     collect(explode("\n", $script))
         ->filter(fn (string $line) => str_contains($line, 'apt-get '))
         ->each(fn (string $line) => expect($line)->toContain('DEBIAN_FRONTEND=noninteractive')->toContain('< /dev/null')->toContain('|| true'));
@@ -282,6 +282,35 @@ test('strips credentials from repository uris', function () {
     expect(array_column($result['repositories'], 'uris'))->toBe([['https://private.test/apt'], ['https://other.test/apt', 'https://repo.example/']])
         ->and($result['repositories'][0]['errors'])->toBe(['401  Unauthorized'])
         ->and(json_encode($result))->not->toContain('secret')->not->toContain('token@')->not->toContain('ssw0rd');
+});
+
+test('strips query strings from repository uris', function () {
+    $result = AptRepositories::parse(vitoPestUnitSshAptRepositoriesParserTestOutput([
+        '/etc/apt/sources.list.d/private.list' => 'deb https://private.test/apt?token=secret stable main',
+    ]));
+
+    expect($result['repositories'][0]['uris'])->toBe(['https://private.test/apt'])
+        ->and(json_encode($result))->not->toContain('secret');
+});
+
+test('the listing script prints only the fields the repository list needs', function () {
+    $script = view('ssh.os.apt-sources')->render();
+
+    expect($script)->toContain('if (!match($0, /^[ \\t]*(#[ \\t]*)?deb(-src)?[ \\t]+/)) { print "#"; next }')
+        ->toContain('sub(/#.*/, "", rest)')
+        ->toContain('/^(types|uris|suites|components|architectures|signed-by|enabled):/')
+        ->toContain('{ print (keep ? $0 : "#") }');
+});
+
+test('masked lines keep the line numbers of the entries', function () {
+    $result = AptRepositories::parse(vitoPestUnitSshAptRepositoriesParserTestOutput([
+        '/etc/apt/sources.list.d/a.list' => "#\n#\ndeb https://a.test/apt stable main",
+        '/etc/apt/sources.list.d/b.sources' => "#\n\n#\nTypes: deb\nURIs: https://b.test/apt\n#\n#\nSuites: stable\nComponents: main\nEnabled: no",
+    ]));
+
+    expect($result['repositories'])->toHaveCount(2)
+        ->and($result['repositories'][0]['line'])->toBe(3)
+        ->and($result['repositories'][1])->toMatchArray(['line' => 3, 'end_line' => 10, 'enabled_line' => 10, 'suites' => ['stable'], 'enabled' => false]);
 });
 
 test('maps errors to repositories with normalised uris', function () {

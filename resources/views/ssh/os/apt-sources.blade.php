@@ -1,7 +1,22 @@
 for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
   [ -f "$f" ] || continue
   echo "VITO_APT_FILE|$f|$(sudo sha256sum "$f" | cut -d' ' -f1)"
-  sudo head -c 65536 "$f" | sed -E 's#://[^/[:space:]]*@#://#g; s/^/|/'
+  case "$f" in *.sources) DEB822=1 ;; *) DEB822=0 ;; esac
+  sudo head -c 65536 "$f" | awk -v deb822="$DEB822" '
+    /^[ \t\r]*$/ { print ""; keep = 0; next }
+    deb822 == 0 {
+      if (!match($0, /^[ \t]*(#[ \t]*)?deb(-src)?[ \t]+/)) { print "#"; next }
+      head = substr($0, 1, RLENGTH); rest = substr($0, RLENGTH + 1)
+      if (match(rest, /^\[[^]]*\][ \t]+/)) { head = head substr(rest, 1, RLENGTH); rest = substr(rest, RLENGTH + 1) }
+      if (rest !~ /^[A-Za-z][A-Za-z0-9+.-]*:[^ \t]/) { print "#"; next }
+      sub(/#.*/, "", rest)
+      print head rest
+      next
+    }
+    /^[ \t]*#/ { print "#"; next }
+    !/^[ \t]/ { keep = (tolower($0) ~ /^(types|uris|suites|components|architectures|signed-by|enabled):/) }
+    { print (keep ? $0 : "#") }
+  ' | sed -E '{!! \App\SSH\OS\AptRepositories::REDACT !!}; s/^/|/'
   echo
   [ "$(sudo stat -L -c %s "$f")" -le 65536 ] || echo "VITO_APT_TRUNCATED|$f"
 done

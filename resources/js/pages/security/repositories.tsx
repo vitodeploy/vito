@@ -209,7 +209,7 @@ function MigrationCard({
         <div className="flex items-center justify-between gap-2">
           <div className="space-y-1.5">
             <CardTitle>
-              Update {migration.label} source: {migration.from} → {migration.to}
+              Update {migration.label} {migration.target?.rekey ? `signing key: ${migration.from}` : `source: ${migration.from} → ${migration.to}`}
             </CardTitle>
             <CardDescription>
               {migration.outcome === 'restore_failed'

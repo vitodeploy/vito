@@ -164,7 +164,7 @@ class ManageAptRepositories
                 throw ValidationException::withMessages(['repository' => 'Only keys of sources Vito manages can be refreshed.']);
             }
 
-            return ['source' => $this->render($server, $description['managed'], $repository, $stored['codename'] ?? null)];
+            return ['source' => AptSources::current($description['managed'], $repository)];
         });
     }
 
@@ -275,18 +275,22 @@ class ManageAptRepositories
             throw ValidationException::withMessages(['repository' => 'This entry lists more than one address. Split it into one entry per address, then update the source.']);
         }
 
-        if (in_array('deb-src', $repository['types'] ?? [], true)) {
+        $entry = AptSources::SOURCES[$description['managed']];
+        $id = AptSources::target($entry['service']);
+        $rekey = $id === $description['managed'] && AptSources::drift($id, $repository, $server->os, $stored['codename'] ?? null) === [];
+
+        if (! $rekey && in_array('deb-src', $repository['types'] ?? [], true)) {
             throw ValidationException::withMessages(['repository' => 'This entry also provides source packages (deb-src), which Vito would remove. Move deb-src to its own entry, then update the source.']);
         }
 
-        $entry = AptSources::SOURCES[$description['managed']];
-        $id = AptSources::target($entry['service']);
-        $target = $id === $description['managed']
-            ? $this->render($server, $id, $repository, $stored['codename'] ?? null)
-            : AptSources::render($id, $server->os, null, $stored['codename'] ?? null);
+        $target = match (true) {
+            $rekey => $this->rekeyTarget($stored, $id, $repository),
+            $id === $description['managed'] => $this->render($server, $id, $repository, $stored['codename'] ?? null),
+            default => AptSources::render($id, $server->os, null, $stored['codename'] ?? null),
+        };
         $uri = AptRepositories::normalizeUri($target['uri']);
 
-        $present = collect($stored['repositories'] ?? [])->contains(function (array $row) use ($keys, $server, $stored, $id, $uri, $target): bool {
+        $present = collect($stored['repositories'] ?? [])->contains(function (array $row) use ($keys, $server, $stored, $id, $uri, $target, $rekey, $repository): bool {
             $current = AptSources::describe($row, $keys, $server->os, $stored['codename'] ?? null);
 
             return $row['enabled']
@@ -294,6 +298,7 @@ class ManageAptRepositories
                 && $current['managed'] === $id
                 && $current['outdated'] === []
                 && in_array($target['suite'], $row['suites'], true)
+                && (! $rekey || array_diff($repository['components'], $row['components']) === [])
                 && collect($row['uris'])->contains(fn (string $rowUri): bool => AptRepositories::normalizeUri($rowUri) === $uri);
         });
 
@@ -302,6 +307,39 @@ class ManageAptRepositories
         }
 
         return $target;
+    }
+
+    /**
+     * @param  array<string, mixed>  $stored
+     * @param  array<string, mixed>  $repository
+     * @return AptSource
+     *
+     * @throws ValidationException
+     */
+    private function rekeyTarget(array $stored, string $id, array $repository): array
+    {
+        $rekey = [];
+
+        foreach ($this->sharing($stored, $repository['uris'][0], $repository['suites']) as $row) {
+            $file = $row['file'];
+
+            if (($row['uri_count'] ?? count($row['uris'])) > 1) {
+                throw ValidationException::withMessages(['repository' => "Another entry for this address, in {$file}, lists more than one address. Split it into one entry per address, then update the source."]);
+            }
+
+            if (in_array($file, $stored['truncated'] ?? [], true)) {
+                throw ValidationException::withMessages(['repository' => "{$file} also lists this address and is too large for Vito to read in full, so Vito does not change it. Edit it on the server instead."]);
+            }
+
+            $lines = "{$row['line']}:{$row['end_line']}";
+            $rekey[$file] = [
+                'file' => $file,
+                'hash' => $stored['files'][$file],
+                'lines' => isset($rekey[$file]) ? "{$rekey[$file]['lines']} {$lines}" : $lines,
+            ];
+        }
+
+        return [...AptSources::current($id, $repository), 'rekey' => array_values($rekey)];
     }
 
     /**
@@ -505,12 +543,23 @@ class ManageAptRepositories
      */
     private function duplicate(array $stored, string $uri, array $suites): bool
     {
+        return $this->sharing($stored, $uri, $suites) !== [];
+    }
+
+    /**
+     * @param  array<string, mixed>  $stored
+     * @param  list<string>  $suites
+     * @return list<array<string, mixed>>
+     */
+    private function sharing(array $stored, string $uri, array $suites): array
+    {
         $uri = AptRepositories::normalizeUri($uri);
 
-        return collect($stored['repositories'] ?? [])->contains(
+        return array_values(array_filter(
+            $stored['repositories'] ?? [],
             fn (array $repository): bool => array_intersect($repository['suites'], $suites) !== []
                 && collect($repository['uris'])->contains(fn (string $existing): bool => AptRepositories::normalizeUri($existing) === $uri)
-        );
+        ));
     }
 
     /**

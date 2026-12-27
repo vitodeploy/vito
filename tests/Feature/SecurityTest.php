@@ -2025,7 +2025,7 @@ test('the update check tolerates failing repositories', function () {
         ->toContain('VITO_APT_FILE|$f|')
         ->toContain('head -c 65536')
         ->toContain('echo VITO_APT_UPDATE')
-        ->toContain("sed -E 's#://[^/[:space:]]*@#://#g; s/^/|/'")
+        ->toContain("sed -E '".AptRepositories::REDACT."; s/^/|/'")
         ->not->toContain('VITO_APT_ERR');
 });
 
@@ -2467,6 +2467,21 @@ test('refresh a managed key', function () {
     Queue::assertPushed(CheckForUpdatesJob::class);
 });
 
+test('refresh the key of a mysql 8.0 source', function () {
+    Queue::fake([CheckForUpdatesJob::class]);
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    $content = 'deb [signed-by=/usr/share/keyrings/mysql-archive-keyring.gpg] http://repo.mysql.com/apt/ubuntu noble mysql-8.0';
+    $output = vitoPestFeatureSecurityTestManagedOutput(['/etc/apt/sources.list.d/mysql.list' => $content]);
+    SSH::fake($output);
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, $output);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.refresh-key', $this->server), vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/mysql.list', 1, 'http://repo.mysql.com/apt/ubuntu', $content))
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains("'/usr/share/keyrings/mysql-archive-keyring.gpg'.vito-new");
+});
+
 test('refresh key is refused for custom and other repositories', function (string $file, int $line, string $uri, string $content) {
     Queue::fake();
     vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput());
@@ -2530,6 +2545,68 @@ test('check an outdated source', function () {
     $this->get(route('security.repositories', $this->server))
         ->assertInertia(fn (AssertableInertia $page) => $page->where('migration.result', 'ready'));
 });
+
+const VITO_APT_MYSQL_CONFIG_LIST = <<<'TXT'
+# Use command 'dpkg-reconfigure mysql-apt-config' as root for modifications.
+deb [signed-by=/usr/share/keyrings/mysql-apt-config.gpg] http://repo.mysql.com/apt/ubuntu/ noble mysql-apt-config
+deb [signed-by=/usr/share/keyrings/mysql-apt-config.gpg] http://repo.mysql.com/apt/ubuntu/ noble mysql-8.4-lts
+deb [signed-by=/usr/share/keyrings/mysql-apt-config.gpg] http://repo.mysql.com/apt/ubuntu/ noble mysql-tools
+deb-src [signed-by=/usr/share/keyrings/mysql-apt-config.gpg] http://repo.mysql.com/apt/ubuntu/ noble mysql-8.4-lts
+TXT;
+
+test('a source whose only problem is its key moves every entry of that address to the trusted key', function (int $line) {
+    Queue::fake([CheckForUpdatesJob::class]);
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    $extra = "Types: deb\nURIs: http://repo.mysql.com/apt/ubuntu\nSuites: noble\nComponents: mysql-innovation\nEnabled: no";
+    $files = ['/etc/apt/sources.list.d/mysql.list' => VITO_APT_MYSQL_CONFIG_LIST, '/etc/apt/sources.list.d/extra.sources' => $extra];
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput($files, vitoPestFeatureSecurityTestKey('/usr/share/keyrings/mysql-apt-config.gpg', -24)));
+    $this->actingAs($this->user);
+    $identity = vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/mysql.list', $line, 'http://repo.mysql.com/apt/ubuntu/', VITO_APT_MYSQL_CONFIG_LIST);
+
+    SSH::fake("VITO_DRY_UPDATE\n|Hit:1 http://repo.mysql.com/apt/ubuntu noble InRelease\n\nVITO_DRY_SIM|ok\n");
+    $this->post(route('security.repositories.migrate.check', $this->server), $identity)->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains("awk -v ranges='2:2 3:3 4:4 5:5' -v key=\"\$T/target.gpg\" -v deb822=0");
+    SSH::assertExecutedContains("awk -v ranges='1:5' -v key=\"\$T/target.gpg\" -v deb822=1");
+    SSH::assertExecutedContains('sudo tee "$T/etc/sources.list.d/extra.sources"');
+    SSH::assertNotExecutedContains('sudo sed -i');
+    SSH::assertNotExecutedContains('echo VITO_DRY_NOLIST');
+    $migration = $this->server->refresh()->feature_data['apt_repositories']['migration'];
+    expect($migration['result'])->toBe('ready')
+        ->and($migration['target']['keyring'])->toBe('/usr/share/keyrings/mysql-archive-keyring.gpg')
+        ->and($migration['target']['rekey'])->toBe([
+            ['file' => '/etc/apt/sources.list.d/mysql.list', 'hash' => hash('sha256', VITO_APT_MYSQL_CONFIG_LIST), 'lines' => '2:2 3:3 4:4 5:5'],
+            ['file' => '/etc/apt/sources.list.d/extra.sources', 'hash' => hash('sha256', $extra), 'lines' => '1:5'],
+        ]);
+
+    SSH::fake(vitoPestFeatureSecurityTestManagedOutput($files));
+    $this->post(route('security.repositories.migrate', $this->server), $identity)->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains("awk -v ranges='2:2 3:3 4:4 5:5' -v key='/usr/share/keyrings/mysql-archive-keyring.gpg' -v deb822=0");
+    SSH::assertExecutedContains("elif sudo test -L '/etc/apt/sources.list.d/extra.sources'; then");
+    SSH::assertExecutedContains("!= '".hash('sha256', $extra)."' ]; then");
+    SSH::assertExecutedContains("sudo cp -a \"\$B/rekey-1\" '/etc/apt/sources.list.d/extra.sources' || RESTORED=0");
+    SSH::assertNotExecutedContains('sudo sed -i');
+})->with(['mysql-apt-config' => 2, 'mysql-8.4-lts' => 3, 'mysql-tools' => 4]);
+
+test('a source key is not replaced when another entry of that address cannot be edited', function (string $uris, bool $truncated, string $error) {
+    Queue::fake();
+    $this->server->update(['os' => OperatingSystem::UBUNTU24]);
+    vitoPestFeatureSecurityTestSeedRepositories($this->server, vitoPestFeatureSecurityTestManagedOutput([
+        '/etc/apt/sources.list.d/mysql.list' => VITO_APT_MYSQL_CONFIG_LIST,
+        '/etc/apt/sources.list.d/extra.sources' => "Types: deb\nURIs: {$uris}\nSuites: noble\nComponents: mysql-innovation",
+    ], vitoPestFeatureSecurityTestKey('/usr/share/keyrings/mysql-apt-config.gpg', -24)));
+    $stored = $this->server->refresh()->feature_data['apt_repositories'];
+    $this->server->jsonUpdate('feature_data', 'apt_repositories', [...$stored, 'truncated' => $truncated ? ['/etc/apt/sources.list.d/extra.sources'] : []]);
+    $this->actingAs($this->user);
+
+    $this->post(route('security.repositories.migrate.check', $this->server), vitoPestFeatureSecurityTestManagedIdentity('/etc/apt/sources.list.d/mysql.list', 3, 'http://repo.mysql.com/apt/ubuntu/', VITO_APT_MYSQL_CONFIG_LIST))
+        ->assertSessionHasErrors(['repository' => $error]);
+    Queue::assertNothingPushed();
+})->with([
+    'two addresses' => ['http://repo.mysql.com/apt/ubuntu https://mirror.example.com/mysql', false, 'Another entry for this address, in /etc/apt/sources.list.d/extra.sources, lists more than one address. Split it into one entry per address, then update the source.'],
+    'truncated file' => ['http://repo.mysql.com/apt/ubuntu', true, '/etc/apt/sources.list.d/extra.sources also lists this address and is too large for Vito to read in full, so Vito does not change it. Edit it on the server instead.'],
+]);
 
 test('a current source cannot be checked', function () {
     Queue::fake();

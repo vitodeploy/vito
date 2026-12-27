@@ -9,7 +9,8 @@ use Closure;
 use Illuminate\Validation\ValidationException;
 
 /**
- * @phpstan-type AptSource array{id: string, label: string, file: string, uri: string, suite: string, components: string, arch: bool, keyring: string, key_urls: list<string>, fingerprints: list<string>, match: list<string>}
+ * @phpstan-type AptSource array{id: string, label: string, file: string, uri: string, suite: string, components: string, arch: bool, keyring: string, key_urls: list<string>, fingerprints: list<string>, match: list<string>, rekey?: list<AptSourceRekey>}
+ * @phpstan-type AptSourceRekey array{file: string, hash: string, lines: string}
  * @phpstan-type AptSourceKey array{status: 'ok'|'expiring'|'expired'|'missing'|'invalid'|'unknown', days: ?int, expires_at: ?string}
  * @phpstan-type AptSourceDescription array{managed: ?string, key: AptSourceKey, refreshable: bool, outdated: list<string>}
  */
@@ -187,6 +188,35 @@ class AptSources
             'uri' => $uri,
             'suite' => $suite,
             'components' => $components,
+            'arch' => $entry['arch'],
+            'keyring' => $entry['keyring'],
+            'key_urls' => $entry['key_urls'],
+            'fingerprints' => $entry['fingerprints'],
+            'match' => $entry['match'],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $repository
+     * @return AptSource
+     *
+     * @throws SSHCommandError
+     */
+    public static function current(string $id, array $repository): array
+    {
+        $entry = self::SOURCES[$id] ?? null;
+
+        if ($entry === null || $entry['legacy']) {
+            throw new SSHCommandError('Vito does not install this repository.');
+        }
+
+        return [
+            'id' => $id,
+            'label' => $entry['label'],
+            'file' => $repository['file'],
+            'uri' => $repository['uris'][0],
+            'suite' => $repository['suites'][0] ?? '',
+            'components' => implode(' ', $repository['components']),
             'arch' => $entry['arch'],
             'keyring' => $entry['keyring'],
             'key_urls' => $entry['key_urls'],
@@ -424,6 +454,23 @@ class AptSources
             return [];
         }
 
+        $reasons = self::drift($id, $repository, $os, $codename);
+
+        $keyProblem = ($repository['key_error'] ?? null) !== null || in_array($key['status'], ['expired', 'missing'], true);
+        if (($repository['signed_by'] ?? null) !== $entry['keyring'] && $keyProblem) {
+            $reasons[] = "The signing key is {$key['status']} and is not in the keyring Vito manages.";
+        }
+
+        return $reasons;
+    }
+
+    /**
+     * @param  array<string, mixed>  $repository
+     * @return list<string>
+     */
+    public static function drift(string $id, array $repository, OperatingSystem $os, ?string $codename): array
+    {
+        $entry = self::SOURCES[$id];
         $reasons = [];
         $uris = array_map(fn (mixed $uri): string => AptRepositories::normalizeUri((string) $uri), $repository['uris'] ?? []);
         $uriPattern = self::pattern($entry['uri'], $os, true);
@@ -435,11 +482,6 @@ class AptSources
         $suites = $repository['suites'] ?? [];
         if (! in_array($suite, $suites, true)) {
             $reasons[] = 'Suite '.implode(' ', $suites)." does not match this server ({$suite}).";
-        }
-
-        $keyProblem = ($repository['key_error'] ?? null) !== null || in_array($key['status'], ['expired', 'missing'], true);
-        if (($repository['signed_by'] ?? null) !== $entry['keyring'] && $keyProblem) {
-            $reasons[] = "The signing key is {$key['status']} and is not in the keyring Vito manages.";
         }
 
         return $reasons;
