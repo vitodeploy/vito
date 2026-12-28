@@ -20,6 +20,10 @@ class SSHFake extends SSH
 
     protected bool $connectionWillFail = false;
 
+    protected ?string $keyPath = null;
+
+    protected ?string $failingKeyPath = null;
+
     protected bool $execWillFail = false;
 
     protected ?string $execWillFailContaining = null;
@@ -37,6 +41,7 @@ class SSHFake extends SSH
     public function init(Server $server, ?string $asUser = null): self
     {
         $this->connection = null;
+        $this->keyPath = null;
         $this->log = null;
         $this->asUser = null;
         $this->server = $server->refresh();
@@ -44,6 +49,18 @@ class SSHFake extends SSH
         if ($asUser && $asUser !== $server->getSshUser()) {
             $this->asUser = $asUser;
         }
+        if (is_file($server->sshKey()['private_key_path'])) {
+            parent::usingKey($server->sshKey()['private_key_path']);
+        }
+
+        return $this;
+    }
+
+    public function usingKey(string $privateKeyPath): self
+    {
+        $this->keyPath = $privateKeyPath;
+
+        parent::usingKey($privateKeyPath);
 
         return $this;
     }
@@ -51,6 +68,11 @@ class SSHFake extends SSH
     public function connectionWillFail(): void
     {
         $this->connectionWillFail = true;
+    }
+
+    public function connectionWillFailUsingKey(string $privateKeyPath): void
+    {
+        $this->failingKeyPath = $privateKeyPath;
     }
 
     public function execWillFail(?string $containing = null): void
@@ -61,7 +83,7 @@ class SSHFake extends SSH
 
     public function connect(bool $sftp = false): void
     {
-        if ($this->connectionWillFail) {
+        if ($this->connectionWillFail || ($this->failingKeyPath && $this->failingKeyPath === ($this->keyPath ?? $this->server->sshKey()['private_key_path']))) {
             throw new SSHConnectionError('Connection failed');
         }
     }
@@ -162,7 +184,7 @@ class SSHFake extends SSH
         }
         $executed = false;
         foreach ($this->commands as $executedCommand) {
-            if (str($executedCommand)->contains($command)) {
+            if (str($this->withDecodedInput($executedCommand))->contains($command)) {
                 $executed = true;
                 break;
             }
@@ -178,13 +200,21 @@ class SSHFake extends SSH
     {
         $matches = array_filter(
             $this->commands,
-            fn (string|View $executedCommand): bool => str((string) $executedCommand)->contains($command)
+            fn (string|View $executedCommand): bool => str($this->withDecodedInput($executedCommand))->contains($command)
         );
 
         Assert::assertEmpty(
             $matches,
             $message ?: "The command '{$command}' should not be executed, but it was found in: ".implode(', ', $matches)
         );
+    }
+
+    private function withDecodedInput(string|View $command): string
+    {
+        return str($command)->matchAll('~echo ([A-Za-z0-9+/=]+) \| base64 -d~')
+            ->map(fn (string $input): string => base64_decode($input))
+            ->prepend((string) $command)
+            ->implode("\n");
     }
 
     public function assertFileUploaded(string $toPath, ?string $content = null): void

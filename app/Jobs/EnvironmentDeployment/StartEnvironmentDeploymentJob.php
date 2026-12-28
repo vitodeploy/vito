@@ -34,6 +34,6 @@ class StartEnvironmentDeploymentJob implements ShouldQueue
 
     public function failed(Exception $e): void
     {
-        app(StartEnvironmentDeployment::class)->failed($this->runId);
+        app(StartEnvironmentDeployment::class)->failed($this->runId, $e);
     }
 }

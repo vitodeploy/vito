@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Server\GenerateInstanceKey;
 use Illuminate\Foundation\Http\Events\RequestHandled;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -27,6 +28,9 @@ test('export archives the active environment file as .env', function () {
     app()->useEnvironmentPath($root);
     app()->loadEnvironmentFrom('.env.production');
     $this->actingAs($this->user);
+    $marker = storage_path(GenerateInstanceKey::MARKER);
+    $marked = File::exists($marker);
+    touch($marker);
 
     $download = tempnam(sys_get_temp_dir(), 'vito-export-');
     $archive = null;
@@ -40,7 +44,8 @@ test('export archives the active environment file as .env', function () {
 
         $zip = new ZipArchive;
         $zip->open($download);
-        expect($zip->getFromName('.env'))->toBe('APP_KEY=active');
+        expect($zip->getFromName('.env'))->toBe('APP_KEY=active')
+            ->and($zip->locateName(basename(GenerateInstanceKey::MARKER)))->not->toBeFalse();
         $zip->close();
         expect(File::exists($archive))->toBeFalse();
     } finally {
@@ -48,6 +53,9 @@ test('export archives the active environment file as .env', function () {
         app()->loadEnvironmentFrom('.env');
         File::deleteDirectory($root);
         File::delete($download);
+        if (! $marked) {
+            File::delete($marker);
+        }
     }
 });
 

@@ -1,9 +1,9 @@
 <?php
 
+use App\Actions\Server\GenerateInstanceKey;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
@@ -14,10 +14,15 @@ use Symfony\Component\Process\PhpExecutableFinder;
 
 use function Illuminate\Support\php_binary;
 
-function generate_public_key(string $privateKeyPath, string $publicKeyPath): void
+function generate_public_key(string $privateKeyPath, string $publicKeyPath, ?string $comment = null): void
 {
     chmod($privateKeyPath, 0400);
-    exec("ssh-keygen -y -f {$privateKeyPath} > {$publicKeyPath}");
+    exec('ssh-keygen -y -f '.escapeshellarg($privateKeyPath).' > '.escapeshellarg($publicKeyPath));
+
+    if ($comment !== null) {
+        $key = array_slice(explode(' ', trim((string) file_get_contents($publicKeyPath))), 0, 2);
+        file_put_contents($publicKeyPath, implode(' ', [...$key, $comment])."\n");
+    }
 }
 
 /**
@@ -80,27 +85,13 @@ function convert_time_format(string $string): string
 
 function get_public_key_content(): string
 {
-    if (cache()->has('ssh_public_key_content')) {
-        return cache()->get('ssh_public_key_content');
+    $path = storage_path(config('core.ssh_public_key_name'));
+
+    if (! file_exists($path)) {
+        app(GenerateInstanceKey::class)->ensure();
     }
 
-    if (! file_exists(storage_path(config('core.ssh_public_key_name')))) {
-        Artisan::call('ssh-key:generate --force');
-    }
-
-    $content = file_get_contents(storage_path(config('core.ssh_public_key_name')));
-
-    if ($content === false) {
-        return '';
-    }
-
-    $content = str($content)
-        ->replace("\n", '')
-        ->toString();
-
-    cache()->put('ssh_public_key_content', $content, 60 * 60 * 24);
-
-    return $content;
+    return trim((string) file_get_contents($path));
 }
 
 function tail(string $filepath, int $lines = 1, int $maxBytes = 1048576): string

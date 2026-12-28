@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Exceptions\AddressNotAllowed;
 use App\Exceptions\FailedToDestroyGitHook;
 use App\Traits\HasExclusiveOwner;
 use Database\Factories\GitHookFactory;
@@ -95,7 +96,7 @@ class GitHook extends AbstractModel
             if ($this->hook_id && $this->sourceControl) {
                 $this->sourceControl->provider()->destroyHook($this->repository(), $this->hook_id);
             }
-        } catch (FailedToDestroyGitHook $e) {
+        } catch (FailedToDestroyGitHook|AddressNotAllowed $e) {
             Log::warning('Failed to destroy git hook', ['error' => $e->getMessage()]);
         } finally {
             $this->delete();

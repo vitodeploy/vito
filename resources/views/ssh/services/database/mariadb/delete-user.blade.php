@@ -1,4 +1,5 @@
-if ! sudo mariadb -e "DROP USER IF EXISTS '{{ $username }}'@'{{ $host }}'"; then
+@php($account = \App\Support\Sql::literal($username).'@'.\App\Support\Sql::literal($host))
+if ! echo {{ base64_encode('DROP USER IF EXISTS '.$account.';') }} | base64 -d | sudo mariadb --binary-mode; then
     echo 'VITO_SSH_ERROR' && exit 1
 fi
 

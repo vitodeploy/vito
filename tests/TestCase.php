@@ -2,6 +2,7 @@
 
 namespace Tests;
 
+use App\Actions\Server\RotateServerKey;
 use App\Enums\ServiceStatus;
 use App\Models\NotificationChannel;
 use App\Models\Redirect;
@@ -17,6 +18,8 @@ use App\Services\PHP\PHP;
 use App\Services\ProcessManager\Supervisor;
 use App\Services\Redis\Redis;
 use App\Services\Webserver\Nginx;
+use App\Support\HostResolver;
+use App\Support\Testing\HostResolverFake;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\ParallelTesting;
@@ -46,6 +49,7 @@ abstract class TestCase extends BaseTestCase
 
         $this->withoutVite();
         Sleep::fake();
+        $this->app->instance(HostResolver::class, new HostResolverFake);
         config()->set('queue.connections.ssh.driver', 'sync');
         config()->set('queue.connections.default.driver', 'sync');
         config()->set('filesystems.disks.key-pairs.root', storage_path('app/key-pairs-test'.$this->parallelToken()));
@@ -93,7 +97,7 @@ abstract class TestCase extends BaseTestCase
         ]);
 
         $keys = $this->server->sshKey();
-        if (! File::exists($keys['public_key_path']) || ! File::exists($keys['private_key_path'])) {
+        if (! File::exists($keys['public_key_path']) || ! File::exists($keys['private_key_path']) || app(RotateServerKey::class)->isPending($this->server)) {
             $this->server->provider()->generateKeyPair();
         }
 

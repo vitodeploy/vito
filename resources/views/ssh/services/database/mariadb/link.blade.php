@@ -4,13 +4,16 @@
         'write' => 'SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, LOCK TABLES, REFERENCES, SHOW VIEW, TRIGGER, CREATE VIEW, EXECUTE',
         default => 'ALL PRIVILEGES'
     };
+    $account = \App\Support\Sql::literal($username).'@'.\App\Support\Sql::literal($host);
+    $plain = \App\Support\Sql::identifier($database).'.*';
+    $tables = \App\Support\Sql::grantPattern($database).'.*';
 @endphp
 
-if ! sudo mariadb -e "REVOKE ALL PRIVILEGES ON \`{{ $database }}\`.* FROM '{{ $username }}'@'{{ $host }}'"; then
+if ! echo {{ base64_encode("REVOKE ALL PRIVILEGES ON {$plain} FROM {$account};\nREVOKE ALL PRIVILEGES ON {$tables} FROM {$account};") }} | base64 -d | sudo mariadb --binary-mode --force; then
     true
 fi
 
-if ! sudo mariadb -e "GRANT {{ $grants }} ON \`{{ $database }}\`.* TO '{{ $username }}'@'{{ $host }}'"; then
+if ! echo {{ base64_encode("GRANT {$grants} ON {$tables} TO {$account};") }} | base64 -d | sudo mariadb --binary-mode; then
     echo 'VITO_SSH_ERROR' && exit 1
 fi
 
@@ -18,4 +21,4 @@ if ! sudo mariadb -e "FLUSH PRIVILEGES"; then
     echo 'VITO_SSH_ERROR' && exit 1
 fi
 
-echo "Linking to {{ $database }} finished"
+echo "Command executed"

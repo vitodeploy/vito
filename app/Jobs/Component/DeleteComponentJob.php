@@ -25,6 +25,6 @@ class DeleteComponentJob implements ShouldQueue
 
     public function failed(Exception $e): void
     {
-        app(DeleteComponent::class)->failed($this->componentId);
+        app(DeleteComponent::class)->failed($this->componentId, $e);
     }
 }

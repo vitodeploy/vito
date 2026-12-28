@@ -8,7 +8,9 @@ use App\Facades\SSH;
 use App\Models\BackupFile;
 use App\Models\Server;
 use App\SSH\Storage\Storage;
+use Closure;
 use GuzzleHttp\Psr7\UriResolver;
+use phpseclib3\Exception\UnableToConnectException;
 
 class SFTP extends AbstractStorageProvider
 {
@@ -86,23 +88,12 @@ class SFTP extends AbstractStorageProvider
 
     public function connect(array $credentials): bool
     {
-        return SFTPFacade::connect(
-            $credentials['host'],
-            (int) $credentials['port'],
-            $credentials['username'],
-            $credentials['password']
-        );
+        return $this->reach($credentials, SFTPFacade::connect(...));
     }
 
     public function download(BackupFile $backupFile): array
     {
-        $credentials = $this->storageProvider->credentials;
-        $ssh = SSH::connectToSftp(
-            $credentials['host'],
-            (int) $credentials['port'],
-            $credentials['username'],
-            $credentials['password'],
-        );
+        $ssh = $this->reach($this->storageProvider->credentials, SSH::connectToSftp(...));
 
         $path = rawurldecode(UriResolver::removeDotSegments('/'.$backupFile->path()));
         $path = str_starts_with($path, '/~/') ? ltrim(substr($path, 3), '/') : '/'.ltrim($path, '/');
@@ -113,5 +104,34 @@ class SFTP extends AbstractStorageProvider
     public function ssh(Server $server): Storage
     {
         return new \App\SSH\Storage\SFTP($server, $this->storageProvider);
+    }
+
+    /**
+     * Tries the next address only when there is no connection, so that a wrong password is sent once.
+     *
+     * @template T
+     *
+     * @param  array<string, mixed>  $credentials
+     * @param  Closure(string, int, string, string): T  $connect
+     * @return T
+     */
+    private function reach(array $credentials, Closure $connect): mixed
+    {
+        $port = (int) $credentials['port'];
+        $addresses = $this->outboundAddress()->resolve($credentials['host'], $port);
+        $deadline = now()->addSeconds(self::FALLBACK_SECONDS);
+
+        foreach ($addresses as $address) {
+            try {
+                return $connect($address, $port, $credentials['username'], $credentials['password']);
+            } catch (UnableToConnectException $e) {
+                $failure = $e;
+                if (now()->gte($deadline)) {
+                    break;
+                }
+            }
+        }
+
+        throw $failure;
     }
 }

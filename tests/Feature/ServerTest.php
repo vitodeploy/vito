@@ -1424,8 +1424,7 @@ test('cannot create server with unauthorized provider', function () {
             ],
         ],
     ])
-        ->assertStatus(403)
-        ->assertSee('You do not have permission to use this server provider.');
+        ->assertSessionHasErrors(['server_provider' => 'The selected server provider is invalid.']);
 
     $this->assertDatabaseMissing('servers', [
         'name' => 'test-unauthorized-server',
@@ -1474,7 +1473,7 @@ test('cannot create server on vito server', function () {
     ]);
 });
 
-test('can create server when host has unrelated vito user', function () {
+test('can create server on a host that vito did not set up', function () {
     $this->actingAs($this->user);
 
     Storage::fake();
@@ -1482,7 +1481,7 @@ test('can create server when host has unrelated vito user', function () {
 
     $this->post(route('servers.store'), [
         'provider' => Custom::id(),
-        'name' => 'unrelated-vito-user',
+        'name' => 'fresh-host',
         'ip' => '7.7.7.7',
         'port' => '22',
         'os' => OperatingSystem::UBUNTU22->value,
@@ -1491,7 +1490,7 @@ test('can create server when host has unrelated vito user', function () {
         ->assertSessionDoesntHaveErrors();
 
     $this->assertDatabaseHas('servers', [
-        'name' => 'unrelated-vito-user',
+        'name' => 'fresh-host',
         'ip' => '7.7.7.7',
     ]);
 });
@@ -1503,4 +1502,18 @@ test('server resource falls back to the configured ssh user', function () {
     $data = (new ServerResource($this->server))->toArray(request());
 
     expect($data['ssh_user'])->toBe('deploy');
+});
+
+test('creating a server answers the same for missing and inaccessible server providers', function () {
+    $provider = ServerProvider::factory()->create(['user_id' => User::factory()->create()->id, 'provider' => Hetzner::id()]);
+    $this->actingAs($this->user);
+
+    $answers = array_map(fn (int $id): string => $this->postJson(route('servers.store'), [
+        'provider' => Hetzner::id(),
+        'name' => 'test',
+        'os' => OperatingSystem::UBUNTU24->value,
+        'server_provider' => $id,
+    ])->assertUnprocessable()->assertJsonValidationErrors('server_provider')->getContent(), [999999, $provider->id]);
+
+    expect($answers[1])->toBe($answers[0]);
 });

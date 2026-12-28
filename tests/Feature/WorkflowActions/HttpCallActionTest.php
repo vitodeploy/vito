@@ -1,6 +1,8 @@
 <?php
 
 use App\Models\Workflow;
+use App\Support\HostResolver;
+use App\Support\Testing\HostResolverFake;
 use App\ValidationRules\PublicUrlRule;
 use App\WorkflowActions\General\HttpCall;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -55,6 +57,21 @@ test('http call reaches public destinations without following redirects', functi
         ->and($output['success'])->toBeFalse();
     Http::assertSentCount(1);
 });
+
+test('http call reaches a public address of the Vito host only when it is listed', function (string $url, string $entry) {
+    Http::fake(['*' => Http::response('internal')]);
+    app()->instance(HostResolver::class, new HostResolverFake(own: ['1.1.1.1', '2606:4700::1111']));
+
+    expect(fn () => $this->action->run(['url' => $url, 'method' => 'GET']))->toThrow(ValidationException::class);
+    Http::assertNothingSent();
+
+    config(['core.allowed_local_addresses' => [$entry]]);
+
+    expect($this->action->run(['url' => $url, 'method' => 'GET'])['response_body_raw'])->toBe('internal');
+})->with([
+    ['http://1.1.1.1:9100/metrics', '1.1.1.1:9100'],
+    ['https://[2606:4700:0::1111]/', '[2606:4700::1111]:443'],
+]);
 
 test('http call allows private destinations when enabled in config', function () {
     config()->set('workflow.http_call_allow_private_networks', true);

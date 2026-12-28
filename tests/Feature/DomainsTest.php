@@ -274,7 +274,7 @@ test('user cannot create domain with dns provider from other project', function 
 
     $response = $this->post('/domains', $domainData);
 
-    $response->assertForbidden();
+    $response->assertSessionHasErrors(['dns_provider_id' => 'The selected dns provider id is invalid.']);
 });
 
 test('authenticated user can delete domain', function () {
@@ -903,7 +903,7 @@ test('user cannot create domain in other project', function () {
 
     $response = $this->post('/domains', $domainData);
 
-    $response->assertForbidden();
+    $response->assertSessionHasErrors(['dns_provider_id' => 'The selected dns provider id is invalid.']);
 });
 
 test('user cannot delete domain from other project', function () {
@@ -1199,4 +1199,17 @@ test('refresh domains updates cache for subsequent available calls', function ()
     $response->assertOk();
     expect($response->json())->toHaveCount(1);
     expect($response->json()[0]['name'])->toEqual('example.com');
+});
+
+test('adding a domain answers the same for missing and inaccessible dns providers', function () {
+    $provider = DNSProvider::factory()->create(['user_id' => User::factory()->create()->id]);
+    Domain::factory()->create(['dns_provider_id' => $provider->id, 'provider_domain_id' => 'taken']);
+    $this->actingAs($this->user);
+
+    $answers = array_map(fn (int $id): string => $this->postJson(route('domains.store'), [
+        'dns_provider_id' => $id,
+        'provider_domain_id' => 'taken',
+    ])->assertUnprocessable()->getContent(), [999999, $provider->id]);
+
+    expect($answers[1])->toBe($answers[0]);
 });

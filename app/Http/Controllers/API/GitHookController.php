@@ -25,13 +25,14 @@ class GitHookController extends Controller
     #[Any('api/git-hooks', name: 'api.git-hooks')]
     public function __invoke(Request $request): JsonResponse
     {
-        if (! $request->input('secret')) {
+        $secret = $request->input('secret');
+        if (! is_string($secret) || $secret === '') {
             abort(404);
         }
 
         /** @var GitHook $gitHook */
         $gitHook = GitHook::query()
-            ->where('secret', $request->input('secret'))
+            ->where('secret', $secret)
             ->firstOrFail();
 
         if ($gitHook->repository !== null) {

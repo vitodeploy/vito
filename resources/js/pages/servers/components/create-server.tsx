@@ -371,8 +371,13 @@ export default function CreateServer({
 
   const [regions, setRegions] = useState<{ [key: string]: string }>({});
   const fetchRegions = async (serverProvider: number) => {
-    const regions = await axios.get(`/settings/server-providers/${serverProvider}/regions`);
-    setRegions(regions.data);
+    try {
+      const regions = await axios.get(`/settings/server-providers/${serverProvider}/regions`);
+      setRegions(regions.data);
+    } catch (error) {
+      setRegions({});
+      toast.error(axios.isAxiosError(error) && error.response?.data?.message ? error.response.data.message : 'Failed to fetch regions');
+    }
   };
   const selectRegion = async (region: string) => {
     form.setData('region', region);
@@ -383,8 +388,13 @@ export default function CreateServer({
 
   const [plans, setPlans] = useState<{ [key: string]: string | PlanOption }>({});
   const fetchPlans = async (serverProvider: number, region: string) => {
-    const plans = await axios.get(`/settings/server-providers/${serverProvider}/regions/${encodeURIComponent(region)}/plans`);
-    setPlans(plans.data);
+    try {
+      const plans = await axios.get(`/settings/server-providers/${serverProvider}/regions/${encodeURIComponent(region)}/plans`);
+      setPlans(plans.data);
+    } catch (error) {
+      setPlans({});
+      toast.error(axios.isAxiosError(error) && error.response?.data?.message ? error.response.data.message : 'Failed to fetch plans');
+    }
   };
   const selectPlan = (plan: string) => {
     form.setData('plan', plan);

@@ -2,6 +2,7 @@
 
 namespace App\Actions\StorageProvider;
 
+use App\Exceptions\AddressNotAllowed;
 use App\Models\StorageProvider;
 use App\Models\User;
 use Illuminate\Support\Facades\Log;
@@ -32,6 +33,8 @@ class CreateStorageProvider
 
         try {
             $connected = $storageProvider->provider()->connect($storageProvider->credentials);
+        } catch (AddressNotAllowed $e) {
+            throw $e;
         } catch (Throwable $e) {
             Log::error('Failed to connect to storage provider', [
                 'provider' => $storageProvider->provider,

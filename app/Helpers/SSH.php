@@ -67,6 +67,19 @@ class SSH
         return $this;
     }
 
+    public function usingKey(string $privateKeyPath): self
+    {
+        $this->connection = null;
+        $this->privateKey = PublicKeyLoader::loadPrivateKey((string) file_get_contents($privateKeyPath));
+
+        return $this;
+    }
+
+    public function publicKey(): string
+    {
+        return $this->privateKey->getPublicKey()->toString('OpenSSH');
+    }
+
     private function ensureLog(?string $log, ?int $siteId = null): void
     {
         if (! $this->log instanceof ServerLog && $log && ! $this->logDisk && ! $this->logPath) {

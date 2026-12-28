@@ -24,3 +24,10 @@ test('docker start script runs artisan as the web user', function () {
         expect($line)->toContain('gosu www-data php ');
     }
 });
+
+test('docker start script has no default password', function () {
+    expect(file_get_contents(dirname(__DIR__, 2).'/docker/start.sh'))
+        ->toContain('artisan user:create-first ')
+        ->not->toMatch('/^PASSWORD=/m')
+        ->not->toContain('artisan user:create ');
+});

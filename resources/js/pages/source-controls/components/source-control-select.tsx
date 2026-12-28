@@ -30,6 +30,7 @@ export default function SourceControlSelect({
     },
     enabled: !!value,
     staleTime: 0,
+    retry: false,
   });
 
   return (
@@ -60,7 +61,7 @@ export default function SourceControlSelect({
         <p className="text-destructive flex items-center gap-1.5 text-sm" role="alert">
           <TriangleAlertIcon className="size-4 shrink-0" />
           {status.isError
-            ? 'Cannot check the connection of this source control.'
+            ? (axios.isAxiosError(status.error) && status.error.response?.data?.message) || 'Cannot check the connection of this source control.'
             : 'Cannot connect with this source control. Its access may have expired or been revoked. Connect it again, then select it here.'}
         </p>
       )}
