@@ -64,7 +64,7 @@ class CreateDatabaseUser
         if (count($links) > 0) {
             app(LinkUser::class)->link($databaseUser, [
                 'databases' => $links,
-            ], $attachment);
+            ], $attachment, checked: true);
         }
 
         return $databaseUser;

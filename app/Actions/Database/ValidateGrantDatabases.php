@@ -9,7 +9,8 @@ use Illuminate\Validation\ValidationException;
 class ValidateGrantDatabases
 {
     /**
-     * Has to run before anything changes, because linking a user removes its old access first.
+     * Has to run before anything changes, because linking a user removes its old access first. It can ask the server, so
+     * refresh a user that was read before it.
      *
      * @param  array<string>  $databases
      * @param  string  $field  The input that gets the error

@@ -1,6 +1,8 @@
 <?php
 
+use App\Actions\Database\CreateDatabase;
 use App\Actions\Database\CreateDatabaseUser;
+use App\Actions\Database\ValidateGrantDatabases;
 use App\Enums\DatabaseUserPermission;
 use App\Enums\DatabaseUserStatus;
 use App\Enums\ServiceStatus;
@@ -986,6 +988,57 @@ test('a long database name is linked when the server can grant it', function (st
     'mysql with partial revokes' => ['mysql', str_repeat('a', 63).'%', "partial_revokes\tON"],
     'mysql at the limit with an unescaped underscore' => ['mysql', str_repeat('a', 61).'_%', ''],
     'mariadb at the limit with an unescaped underscore' => ['mariadb', str_repeat('a', 61).'_%', ''],
+]);
+
+test('a change made to the user during the grant check is kept', function () {
+    $this->actingAs($this->user);
+    SSH::fake();
+    Database::factory()->create(['server_id' => $this->server, 'name' => 'app_db']);
+    $databaseUser = DatabaseUser::factory()->create(['server_id' => $this->server, 'host' => 'localhost', 'permission' => 'admin']);
+    $this->mock(ValidateGrantDatabases::class)->shouldReceive('validate')->once()
+        ->andReturnUsing(fn () => DatabaseUser::query()->whereKey($databaseUser->id)->update(['permission' => 'read']));
+
+    $this->put(route('database-users.link', ['server' => $this->server, 'databaseUser' => $databaseUser]), ['databases' => ['app_db']])
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains('GRANT SELECT, SHOW VIEW ON');
+    SSH::assertNotExecutedContains('GRANT ALL PRIVILEGES ON');
+});
+
+test('a user deleted during the grant check gets no access', function (string $route, array $input) {
+    $this->actingAs($this->user);
+    SSH::fake();
+    Database::factory()->create(['server_id' => $this->server, 'name' => 'app_db']);
+    $databaseUser = DatabaseUser::factory()->create(['server_id' => $this->server, 'host' => 'localhost', 'permission' => 'admin', 'databases' => ['app_db']]);
+    $this->mock(ValidateGrantDatabases::class)->shouldReceive('validate')->once()
+        ->andReturnUsing(fn () => DatabaseUser::query()->whereKey($databaseUser->id)->delete());
+
+    $this->put(route($route, ['server' => $this->server, 'databaseUser' => $databaseUser]), $input)->assertNotFound();
+
+    expect(SSH::getExecutedCommands())->toBeEmpty();
+})->with([
+    'link' => ['database-users.link', ['databases' => ['app_db']]],
+    'update' => ['database-users.update', ['permission' => 'read']],
+]);
+
+test('creating a database or a user checks the grant only before it changes anything', function (string $create, array $input) {
+    $this->actingAs($this->user);
+    SSH::fake();
+    $databaseUser = DatabaseUser::factory()->create(['server_id' => $this->server, 'host' => 'localhost', 'databases' => []]);
+    $this->mock(ValidateGrantDatabases::class)->shouldReceive('validate')->once()
+        ->andReturnUsing(fn () => expect(SSH::getExecutedCommands())->toBeEmpty());
+
+    if ($create === 'database') {
+        app(CreateDatabase::class)->create($this->server, [...$input, 'existing_user_id' => $databaseUser->id]);
+    } else {
+        Database::factory()->create(['server_id' => $this->server, 'name' => 'app_db']);
+        app(CreateDatabaseUser::class)->create($this->server, $input, ['app_db']);
+    }
+
+    SSH::assertExecutedContains('GRANT ALL PRIVILEGES ON');
+})->with([
+    'database' => ['database', ['name' => 'app_db', 'charset' => 'utf8mb4', 'collation' => 'utf8mb4_unicode_ci', 'user' => true]],
+    'user' => ['user', ['username' => 'app', 'password' => 'password']],
 ]);
 
 function vitoPestFeatureDatabaseUserTestUseEngine(string $engine): void

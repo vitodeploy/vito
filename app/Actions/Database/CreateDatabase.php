@@ -48,7 +48,7 @@ class CreateDatabase
         if ($existingUser) {
             $databases = $existingUser->refresh()->databases ?? [];
             $databases[] = $database->name;
-            app(LinkUser::class)->link($existingUser, ['databases' => $databases]);
+            app(LinkUser::class)->link($existingUser, ['databases' => $databases], checked: true);
             $hasCreatedUser = true;
         }
 

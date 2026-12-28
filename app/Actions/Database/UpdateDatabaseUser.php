@@ -22,6 +22,7 @@ class UpdateDatabaseUser
     {
         app(ValidateEnvironmentResource::class)->databaseUser($databaseUser);
         $this->validate($databaseUser, $input);
+        $databaseUser->refresh();
 
         $oldHost = $databaseUser->host;
         $oldPermission = $databaseUser->permission;
