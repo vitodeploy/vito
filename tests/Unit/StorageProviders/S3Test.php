@@ -259,6 +259,38 @@ test('S3 downloads work on storage that refuses HEAD', function (int $status, in
     'range ignored' => [200, ['Content-Length' => '7']],
 ]);
 
+test('S3 downloads fail when storage that refuses HEAD does not report the size', function (int $rangeStatus, array $headers) {
+    $storage = StorageProviderModel::factory()->create([
+        'provider' => S3::id(),
+        'credentials' => ['key' => 'key', 'secret' => 'secret', 'region' => 'us-east-1', 'bucket' => 'bucket', 'path' => '/backups'],
+    ]);
+    $backup = Backup::factory()->create([
+        'server_id' => $this->server->id, 'storage_id' => $storage->id, 'type' => BackupType::FILE, 'path' => '/home/vito/example.com',
+    ]);
+    $file = BackupFile::factory()->create(['backup_id' => $backup->id]);
+    $client = Mockery::mock(S3Client::class);
+    $client->shouldReceive('headObject')->once()->andThrow(new S3Exception('Failed', new Command('HeadObject'), ['response' => new Response(403)]));
+    $client->shouldReceive('getObject')->once()->andReturnUsing(function (array $arguments) use ($rangeStatus, $headers): Result {
+        $response = new Response($rangeStatus, $headers);
+
+        try {
+            $arguments['@http']['on_headers']($response);
+        } catch (RuntimeException $e) {
+            throw new S3Exception('Failed', new Command('GetObject'), ['response' => $response], $e);
+        }
+
+        return new Result(['ContentRange' => $response->getHeaderLine('Content-Range')]);
+    });
+    $provider = Mockery::mock(S3::class, [$storage])->makePartial();
+    $provider->shouldReceive('getClient')->once()->andReturn($client);
+
+    expect(fn () => $provider->download($file))->toThrow(RuntimeException::class, 'The storage provider did not report the size of the backup file.');
+})->with([
+    'unknown range size' => [206, ['Content-Range' => 'bytes 0-0/*']],
+    'no range header' => [206, []],
+    'range ignored without a length' => [200, []],
+]);
+
 test('S3 downloads stream to the output and preserve endpoint addressing', function (string $endpoint, string $authority, string $path) {
     $storage = StorageProviderModel::factory()->create([
         'provider' => S3::id(),

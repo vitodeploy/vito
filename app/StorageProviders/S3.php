@@ -225,17 +225,20 @@ class S3 extends AbstractStorageProvider
             $first = $client->getObject([...$object, 'Range' => 'bytes=0-0', '@retries' => 0, '@http' => [
                 'on_headers' => static function (ResponseInterface $response) use (&$size): void {
                     if ($response->getStatusCode() === 200) {
-                        $size = (int) $response->getHeaderLine('Content-Length');
+                        $size = $response->getHeaderLine('Content-Length');
 
                         throw new RuntimeException('The storage provider ignored the range.');
                     }
                 },
             ]]);
+            $size = Str::afterLast((string) $first['ContentRange'], '/');
         } catch (S3Exception $e) {
-            return $size ?? throw $e;
+            $size ?? throw $e;
         }
 
-        return (int) Str::afterLast($first['ContentRange'], '/');
+        throw_unless(ctype_digit($size), RuntimeException::class, 'The storage provider did not report the size of the backup file.');
+
+        return (int) $size;
     }
 
     /**
