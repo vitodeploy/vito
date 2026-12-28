@@ -1,7 +1,7 @@
 blank_issues_enabled: false
 contact_links:
   - name: 🔒 Security Vulnerability
-    url: https://github.com/vitodeploy/vito/blob/4.x/SECURITY.md
+    url: https://github.com/vitodeploy/vito/security/advisories/new
     about: Please report vulnerabilities privately, never in a public issue
   - name: 💬 Discord
     url: https://discord.gg/uZeeHZZnm5
