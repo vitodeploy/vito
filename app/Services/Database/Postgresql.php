@@ -10,6 +10,7 @@ use App\Models\DatabaseUser;
 use App\Models\Server;
 use App\Services\HasLogs;
 use App\Services\SupportsNetworking;
+use App\SSH\OS\AptSources;
 use Illuminate\Contracts\View\View;
 
 class Postgresql extends AbstractDatabase implements HasLogs, SupportsNetworking
@@ -64,6 +65,7 @@ class Postgresql extends AbstractDatabase implements HasLogs, SupportsNetworking
         return view($this->getScriptView('install'), [
             'version' => $this->service->version,
             'isDebian' => $this->service->server->os->isDebian(),
+            'aptSource' => AptSources::view($this->service->server, 'postgresql'),
         ]);
     }
 

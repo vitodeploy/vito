@@ -522,6 +522,21 @@ export const pages: ShotPage[] = [
         crop: { selector: 'main .border-info\\/40', padding: 8 },
         status: 'approved',
       },
+      {
+        id: 'server-security-repositories',
+        route: '/servers/1/security/repositories',
+        alt: 'APT repositories with owner labels, health and a failing repository',
+        crop: { selector: 'main .container' },
+        status: 'approved',
+      },
+      {
+        id: 'server-security-repositories-add',
+        route: '/servers/1/security/repositories',
+        alt: 'Form for adding an APT repository',
+        crop: { selector: '[role="dialog"]' },
+        steps: [{ click: 'main >> role=button[name="Add repository"]' }, { waitFor: '[role="dialog"]' }],
+        status: 'approved',
+      },
     ],
   },
   {

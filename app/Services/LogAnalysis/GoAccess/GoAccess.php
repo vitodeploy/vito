@@ -9,6 +9,7 @@ use App\Enums\CronjobStatus;
 use App\Exceptions\SSHError;
 use App\Models\CronJob;
 use App\Services\AbstractService;
+use App\SSH\OS\AptSources;
 use Closure;
 use Illuminate\Validation\Rule;
 
@@ -82,6 +83,7 @@ class GoAccess extends AbstractService
             ->exec(
                 view('ssh.services.log_analysis.goaccess.install', [
                     'user' => $this->service->server->getSshUser(),
+                    'aptSource' => AptSources::view($this->service->server, 'goaccess'),
                 ]),
                 'install-goaccess'
             );
@@ -92,11 +94,17 @@ class GoAccess extends AbstractService
         $this->service->server->os()->cleanup();
     }
 
+    public function deletionRules(): array
+    {
+        return ['service' => [AptSources::holdRule($this->service->server)]];
+    }
+
     /**
      * @throws SSHError
      */
     public function uninstall(): void
     {
+        AptSources::assertCanUninstall($this->service->server);
         $cron = $this->service->server->cronJobs()
             ->where('user', 'root')
             ->where('command', self::CRON_COMMAND)

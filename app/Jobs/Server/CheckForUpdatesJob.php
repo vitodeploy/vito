@@ -4,6 +4,7 @@ namespace App\Jobs\Server;
 
 use App\DTOs\SocketEventDTO;
 use App\Events\SocketEvent;
+use App\Exceptions\AptSourcesUnreadable;
 use App\Http\Resources\ServerResource;
 use App\Models\Server;
 use App\Traits\UniqueQueue;
@@ -22,13 +23,24 @@ class CheckForUpdatesJob implements ShouldQueue
     public function handle(): void
     {
         $this->run("server-{$this->server->id}-check-updates", function () {
-            $this->server->checkForUpdates();
+            try {
+                $this->server->checkForUpdates();
+            } catch (AptSourcesUnreadable $e) {
+                $this->broadcast();
 
-            SocketEvent::dispatch(new SocketEventDTO(
-                projectId: $this->server->project_id,
-                type: 'server.updated',
-                data: new ServerResource($this->server->refresh()),
-            ));
+                throw $e;
+            }
+
+            $this->broadcast();
         });
+    }
+
+    private function broadcast(): void
+    {
+        SocketEvent::dispatch(new SocketEventDTO(
+            projectId: $this->server->project_id,
+            type: 'server.updated',
+            data: new ServerResource($this->server->refresh()),
+        ));
     }
 }

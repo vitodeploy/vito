@@ -42,7 +42,8 @@ export type ServerWarning =
   | { key: 'updates_available'; count: number }
   | { key: 'reboot_required' }
   | { key: 'held_back_awaiting_approval'; count: number }
-  | { key: 'kernel_update_available'; count: number; approved: boolean };
+  | { key: 'kernel_update_available'; count: number; approved: boolean }
+  | { key: 'repository_problems'; count: number };
 
 export interface ServerFeature {
   label: string;
