@@ -4,6 +4,7 @@ namespace App\Services\NodeJS;
 
 use App\Exceptions\SSHError;
 use App\Services\AbstractService;
+use App\SSH\OS\AptSources;
 use Closure;
 use Illuminate\Validation\Rule;
 
@@ -60,6 +61,7 @@ class NodeJS extends AbstractService
                         $fail('Some components are using this NodeJS version.');
                     }
                 },
+                AptSources::holdRule($this->service->server),
             ],
         ];
     }
@@ -72,7 +74,7 @@ class NodeJS extends AbstractService
         $server = $this->service->server;
         $server->ssh()->exec(
             view('ssh.services.nodejs.install-nodejs', [
-                'version' => $this->service->version,
+                'aptSource' => AptSources::view($server, 'nodejs', $this->service->version),
             ]),
             'install-nodejs-'.$this->service->version
         );
@@ -88,6 +90,7 @@ class NodeJS extends AbstractService
         if ($this->service->server->services()->where('type', 'nodejs')->count() > 1) {
             return;
         }
+        AptSources::assertCanUninstall($this->service->server);
         $this->service->server->ssh()
             ->setLog($this->service->log)
             ->exec(

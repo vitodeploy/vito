@@ -73,7 +73,7 @@ export default function EditDatabaseUser({
                   <SelectItem value="read">Read Only</SelectItem>
                 </SelectContent>
               </Select>
-              <InputError message={form.errors.permission} />
+              <InputError className="wrap-anywhere" message={form.errors.permission} />
             </FormField>
 
             {serviceUsesHost && (

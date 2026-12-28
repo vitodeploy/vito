@@ -712,7 +712,7 @@ test('proxmox connection shows its templates only to write tokens', function (ar
         ->assertOk()
         ->assertJsonPath('editable_data', $editableData);
 })->with([
-    'write token' => [['read', 'write'], ['template_ubuntu_20' => null, 'template_ubuntu_22' => null, 'template_ubuntu_24' => 9000, 'template_ubuntu_26' => null, 'template_debian_12' => null, 'template_debian_13' => null]],
+    'write token' => [['read', 'write'], ['template_ubuntu_22' => null, 'template_ubuntu_24' => 9000, 'template_ubuntu_26' => null, 'template_debian_12' => null, 'template_debian_13' => null]],
     'read-only token' => [['read'], []],
 ]);
 

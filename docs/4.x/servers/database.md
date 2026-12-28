@@ -136,6 +136,11 @@ Creating a database and a user is not enough to use the database, You need to li
 Vito provides a simple interface to link users to databases. You can simply link a user to multiple databases in the
 `Database Users` section.
 
+MySQL and MariaDB take at most 64 characters for a database name in a grant, and each `%` and `\` in it counts twice. Vito
+refuses to link a user to a database with a longer name, which can only come from a [sync](#sync-databases). A user who
+already has such a database can't get another permission, host or new database until you link it without that one. This
+doesn't apply to MySQL with partial revokes on.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-database-users-link.dark.webp" />
   <img src="../images/servers/server-database-users-link.light.webp" alt="Linking a database user to databases" width="512" height="216" loading="lazy" />

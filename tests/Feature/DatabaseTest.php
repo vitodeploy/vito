@@ -14,6 +14,7 @@ use App\Models\ServerLog;
 use App\Models\Service;
 use App\Services\Database\Mysql;
 use App\Services\Database\Postgresql;
+use App\SSH\OS\AptSources;
 use App\Support\Sql;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
@@ -131,6 +132,31 @@ test('create database with existing user', function () {
     $databaseUser->refresh();
     expect($databaseUser->databases)->toContain('existing_db');
     expect($databaseUser->databases)->toContain('new_database');
+});
+
+test('create database keeps a change made to the existing user meanwhile', function () {
+    $this->actingAs($this->user);
+
+    SSH::fake();
+
+    foreach (['kept_db', 'removed_db'] as $name) {
+        Database::factory()->create(['server_id' => $this->server, 'name' => $name]);
+    }
+    $databaseUser = DatabaseUser::factory()->create([
+        'server_id' => $this->server,
+        'databases' => ['kept_db', 'removed_db'],
+    ]);
+    Database::created(fn () => DatabaseUser::query()->findOrFail($databaseUser->id)->update(['databases' => ['kept_db']]));
+
+    $this->post(route('databases.store', $this->server), [
+        'name' => 'new_database',
+        'charset' => 'utf8mb3',
+        'collation' => 'utf8mb3_general_ci',
+        'user' => true,
+        'existing_user_id' => $databaseUser->id,
+    ])->assertSessionDoesntHaveErrors();
+
+    expect($databaseUser->refresh()->databases)->toBe(['kept_db', 'new_database']);
 });
 
 test('see databases list', function () {
@@ -356,7 +382,7 @@ test('database deletion rejects a database from another server', function () {
 });
 
 test('mysql install refuses a different apt candidate before touching an existing installation', function (string $version) {
-    $rendered = view('ssh.services.database.mysql.install', ['version' => $version, 'isDebian' => false])->render();
+    $rendered = view('ssh.services.database.mysql.install', ['version' => $version, 'aptSource' => AptSources::view($this->server, 'mysql', $version)])->render();
 
     expect($rendered)->toContain("mysql-{$version}-lts", "    {$version}.*) ;;", "VITO_SSH_ERROR: MySQL {$version} packages are not available")
         ->and(strpos($rendered, 'apt-cache policy mysql-server'))->toBeLessThan(strpos($rendered, 'sudo systemctl stop mysql'))

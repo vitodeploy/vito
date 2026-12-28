@@ -106,7 +106,7 @@ test('create server', function () {
         'status' => ServiceStatus::READY,
     ]);
 
-    SSH::assertExecutedContains('gpg --batch --yes --dearmor -o /etc/apt/keyrings/mise-archive-keyring.gpg');
+    SSH::assertExecutedContains("'https://mise.jdx.dev/deb' 'stable' 'main' | sudo tee '/etc/apt/sources.list.d/mise.list'");
 });
 
 test('create ubuntu 26 server uses the provider image', function (string $provider, string $endpoint, string $field, int|string $image) {
@@ -378,7 +378,7 @@ test('provider that does not declare debian cannot create a debian server', func
         ->register();
 
     expect(config('server-provider.providers.plugin-provider.operating_systems'))
-        ->toBe(['ubuntu_20', 'ubuntu_22', 'ubuntu_24', 'ubuntu_26']);
+        ->toBe(['ubuntu_22', 'ubuntu_24', 'ubuntu_26']);
 
     $this->post(route('servers.store'), [
         'provider' => 'plugin-provider',

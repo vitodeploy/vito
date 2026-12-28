@@ -24,7 +24,13 @@ class UpdateDatabaseUser
         $service = $databaseUser->service ?? throw ValidationException::withMessages([
             'database_user' => __('The database service of this database user is no longer installed.'),
         ]);
+        $access = $databaseUser->only(['host', 'permission', 'databases']);
         $this->validate($databaseUser, $service, $input);
+        if ($databaseUser->refresh()->only(['host', 'permission', 'databases']) !== $access) {
+            throw ValidationException::withMessages([
+                'permission' => __('The access of this user has just changed. Try again.'),
+            ]);
+        }
 
         $oldHost = $databaseUser->host;
         $oldPermission = $databaseUser->permission;
@@ -123,6 +129,8 @@ class UpdateDatabaseUser
                 ]),
             ]);
         }
+
+        app(ValidateGrantDatabases::class)->validate($service, $databaseUser->databases ?? [], 'permission');
     }
 
     /**

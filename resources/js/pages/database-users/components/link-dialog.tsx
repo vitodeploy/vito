@@ -76,7 +76,7 @@ export default function LinkDatabaseUserDialog({
               {service && databaseServices.services.length > 1 && (
                 <p className="text-muted-foreground text-sm">Showing {databaseServices.label(service)} databases</p>
               )}
-              <InputError className="mt-2" message={form.errors.databases} />
+              <InputError className="mt-2 wrap-anywhere" message={form.errors.databases} />
             </FormField>
           </FormFields>
         </Form>

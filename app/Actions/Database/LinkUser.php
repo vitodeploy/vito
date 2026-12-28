@@ -14,10 +14,11 @@ class LinkUser
 {
     /**
      * @param  array<string, mixed>  $input
+     * @param  bool  $checked  The caller has validated the names for a grant, so nothing can refuse them half-way
      *
      * @throws ValidationException
      */
-    public function link(DatabaseUser $databaseUser, array $input, ?EnvironmentAttachment $attachment = null): DatabaseUser
+    public function link(DatabaseUser $databaseUser, array $input, ?EnvironmentAttachment $attachment = null, bool $checked = false): DatabaseUser
     {
         app(ValidateEnvironmentResource::class)->databaseUser($databaseUser, $attachment);
         $this->validate($databaseUser, $input);
@@ -34,10 +35,13 @@ class LinkUser
         if (count($input['databases']) !== $dbs) {
             throw ValidationException::withMessages(['databases' => __('Databases not found!')]);
         }
-
         $service = $databaseUser->service ?? throw ValidationException::withMessages([
             'databases' => __('The database service of this database user is no longer installed.'),
         ]);
+        if (! $checked) {
+            app(ValidateGrantDatabases::class)->validate($service, $input['databases'], 'databases');
+            $databaseUser->refresh();
+        }
 
         /** @var \App\Services\Database\Database $handler */
         $handler = $service->handler();

@@ -254,7 +254,7 @@ test('lightsail provisions the selected ubuntu image and queues installation', f
         ->and($create['ipAddressType'])->toBe('ipv4');
     Queue::assertPushed(InstallJob::class);
 })->with([
-    ['ubuntu_20', '20.04'], ['ubuntu_22', '22.04'], ['ubuntu_24', '24.04'], ['ubuntu_26', '26.04'],
+    ['ubuntu_22', '22.04'], ['ubuntu_24', '24.04'], ['ubuntu_26', '26.04'],
 ])->with([true, false]);
 
 test('lightsail rejects unsuitable blueprints before creating resources', function (array $blueprint) {
