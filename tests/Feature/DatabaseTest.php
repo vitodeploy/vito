@@ -130,6 +130,31 @@ test('create database with existing user', function () {
     expect($databaseUser->databases)->toContain('new_database');
 });
 
+test('create database keeps a change made to the existing user meanwhile', function () {
+    $this->actingAs($this->user);
+
+    SSH::fake();
+
+    foreach (['kept_db', 'removed_db'] as $name) {
+        Database::factory()->create(['server_id' => $this->server, 'name' => $name]);
+    }
+    $databaseUser = DatabaseUser::factory()->create([
+        'server_id' => $this->server,
+        'databases' => ['kept_db', 'removed_db'],
+    ]);
+    Database::created(fn () => DatabaseUser::query()->findOrFail($databaseUser->id)->update(['databases' => ['kept_db']]));
+
+    $this->post(route('databases.store', $this->server), [
+        'name' => 'new_database',
+        'charset' => 'utf8mb3',
+        'collation' => 'utf8mb3_general_ci',
+        'user' => true,
+        'existing_user_id' => $databaseUser->id,
+    ])->assertSessionDoesntHaveErrors();
+
+    expect($databaseUser->refresh()->databases)->toBe(['kept_db', 'new_database']);
+});
+
 test('see databases list', function () {
     $this->actingAs($this->user);
 
