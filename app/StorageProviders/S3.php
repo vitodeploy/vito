@@ -14,6 +14,7 @@ use Aws\S3\Exception\S3Exception;
 use Aws\S3\S3Client;
 use GuzzleHttp\Psr7\Uri;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 use RuntimeException;
@@ -183,7 +184,7 @@ class S3 extends AbstractStorageProvider
                 'Bucket' => $this->storageProvider->credentials['bucket'],
                 'Key' => $storage->prepareS3Path($backupFile->path()),
             ];
-            $size = (int) $client->headObject($object)['ContentLength'];
+            $size = $this->objectSize($client, $object);
         } catch (S3Exception $e) {
             $this->throwIfNotAllowed($e);
             abort_if($e->getStatusCode() === 404, 404, 'The backup file does not exist.');
@@ -201,6 +202,40 @@ class S3 extends AbstractStorageProvider
                 ]]);
             },
         ];
+    }
+
+    /**
+     * Some storage refuses HEAD but allows GET, so the size then comes from a request for the first byte.
+     *
+     * @param  array{Bucket: string, Key: string}  $object
+     */
+    private function objectSize(S3Client $client, array $object): int
+    {
+        try {
+            return (int) $client->headObject($object)['ContentLength'];
+        } catch (S3Exception $e) {
+            if (! in_array($e->getStatusCode(), [403, 405, 501], true)) {
+                throw $e;
+            }
+        }
+
+        $size = null;
+
+        try {
+            $first = $client->getObject([...$object, 'Range' => 'bytes=0-0', '@retries' => 0, '@http' => [
+                'on_headers' => static function (ResponseInterface $response) use (&$size): void {
+                    if ($response->getStatusCode() === 200) {
+                        $size = (int) $response->getHeaderLine('Content-Length');
+
+                        throw new RuntimeException('The storage provider ignored the range.');
+                    }
+                },
+            ]]);
+        } catch (S3Exception $e) {
+            return $size ?? throw $e;
+        }
+
+        return (int) Str::afterLast($first['ContentRange'], '/');
     }
 
     /**
