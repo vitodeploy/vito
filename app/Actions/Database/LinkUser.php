@@ -35,6 +35,7 @@ class LinkUser
         if (count($input['databases']) !== $dbs) {
             throw ValidationException::withMessages(['databases' => __('Databases not found!')]);
         }
+        app(ValidateGrantDatabases::class)->validate($databaseUser->server, $input['databases'], 'databases');
 
         /** @var Service $service */
         $service = $databaseUser->server->database();

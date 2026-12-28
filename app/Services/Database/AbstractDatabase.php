@@ -212,6 +212,11 @@ abstract class AbstractDatabase extends AbstractService implements Database
         );
     }
 
+    public function ungrantableDatabases(array $databases): array
+    {
+        return [];
+    }
+
     /**
      * @throws SSHError
      */

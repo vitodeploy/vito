@@ -24,6 +24,14 @@ interface Database extends ServiceInterface
     public function deleteUser(string $username, string $host): void;
 
     /**
+     * The databases of the list that the server would refuse to grant access to.
+     *
+     * @param  array<string>  $databases
+     * @return array<string>
+     */
+    public function ungrantableDatabases(array $databases): array;
+
+    /**
      * @param  array<string>  $databases
      */
     public function link(string $username, string $host, array $databases, string $permission = 'admin'): void;

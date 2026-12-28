@@ -5,6 +5,7 @@ namespace App\Services\Database;
 use App\DTOs\ServiceLog;
 use App\Services\HasLogs;
 use App\Services\SupportsNetworking;
+use App\Support\Sql;
 use Illuminate\Contracts\View\View;
 
 class Mariadb extends AbstractDatabase implements HasLogs, SupportsNetworking
@@ -41,6 +42,11 @@ class Mariadb extends AbstractDatabase implements HasLogs, SupportsNetworking
         return view($this->getScriptView('install'), [
             'version' => $this->service->version,
         ]);
+    }
+
+    public function ungrantableDatabases(array $databases): array
+    {
+        return Sql::tooLongToGrant($databases);
     }
 
     public function versionCommand(): ?string

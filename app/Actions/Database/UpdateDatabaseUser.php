@@ -120,6 +120,8 @@ class UpdateDatabaseUser
                 ]),
             ]);
         }
+
+        app(ValidateGrantDatabases::class)->validate($databaseUser->server, $databaseUser->databases ?? [], 'permission');
     }
 
     /**

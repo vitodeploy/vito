@@ -26,6 +26,17 @@ class Sql
     }
 
     /**
+     * The names that are too long for GRANT in MySQL and MariaDB even when "_" stays unescaped.
+     *
+     * @param  array<string>  $databases
+     * @return array<string>
+     */
+    public static function tooLongToGrant(array $databases): array
+    {
+        return array_values(array_filter($databases, fn (string $database): bool => mb_strlen(addcslashes($database, '\\%')) > 64));
+    }
+
+    /**
      * A PostgreSQL connection string, because clients read a bare name with "=" in it as one.
      */
     public static function postgresConnection(string $database): string

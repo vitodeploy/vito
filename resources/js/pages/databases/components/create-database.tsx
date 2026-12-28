@@ -184,7 +184,7 @@ export default function CreateDatabase({
                   onValueChange={(value) => form.setData('existing_user_id', value)}
                   create={true}
                 />
-                <InputError message={form.errors.existing_user_id} />
+                <InputError className="wrap-anywhere" message={form.errors.existing_user_id} />
               </FormField>
             )}
           </FormFields>
