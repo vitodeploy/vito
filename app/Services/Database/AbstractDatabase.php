@@ -4,8 +4,10 @@ namespace App\Services\Database;
 
 use App\Actions\Backup\ManageBackupFile;
 use App\Actions\Database\SyncDatabases;
+use App\Enums\BackupType;
 use App\Exceptions\ServiceInstallationFailed;
 use App\Exceptions\SSHError;
+use App\Models\Backup;
 use App\Models\BackupFile;
 use App\Models\DatabaseUser;
 use App\Models\EnvironmentAttachment;
@@ -57,7 +59,7 @@ abstract class AbstractDatabase extends AbstractService implements Database
 
     protected function isEnvironmentManagedUser(string $username, string $host): bool
     {
-        return $this->service->server->databaseUsers()->where('username', $username)->where('host', $host)
+        return $this->service->databaseUsers()->where('username', $username)->where('host', $host)
             ->whereNotNull('environment_attachment_id')->exists();
     }
 
@@ -67,13 +69,33 @@ abstract class AbstractDatabase extends AbstractService implements Database
             'type' => [
                 'required',
                 function (string $attribute, mixed $value, Closure $fail): void {
-                    $databaseExists = $this->service->server->database();
-                    if ($databaseExists) {
-                        $fail('You already have a database service on the server.');
+                    $error = static::clashError(
+                        $this->service->name,
+                        $this->service->server->databaseServices()->pluck('name')->all()
+                    );
+                    if ($error) {
+                        $fail($error);
                     }
                 },
             ],
         ];
+    }
+
+    /**
+     * @param  array<int, string>  $installedNames
+     */
+    public static function clashError(string $name, array $installedNames): ?string
+    {
+        if (in_array($name, $installedNames, true)) {
+            return config("service.services.$name.label", $name).' is already installed on this server.';
+        }
+
+        $mysqlFamily = [Mysql::id(), Mariadb::id()];
+        if (in_array($name, $mysqlFamily, true) && array_intersect($mysqlFamily, $installedNames) !== []) {
+            return 'MySQL and MariaDB cannot be installed side by side: their apt packages conflict.';
+        }
+
+        return null;
     }
 
     /**
@@ -91,7 +113,7 @@ abstract class AbstractDatabase extends AbstractService implements Database
         $this->service->validateInstall($status);
         $this->service->server->os()->cleanup();
         event('service.installed', $this->service);
-        app(SyncDatabases::class)->sync($this->service->server);
+        app(SyncDatabases::class)->sync($this->service->server, $this->service);
     }
 
     protected function installScript(): View
@@ -109,13 +131,21 @@ abstract class AbstractDatabase extends AbstractService implements Database
                     if (EnvironmentAttachment::forService($this->service)->exists()) {
                         $fail('Detach environment resources and finish cleanup before removing this service.');
                     }
-                    $hasDatabase = $this->service->server->databases()->exists();
-                    if ($hasDatabase) {
+                    if ($this->service->databases()->exists()) {
                         $fail('You have database(s) on the server.');
                     }
-                    $hasDatabaseUser = $this->service->server->databaseUsers()->exists();
-                    if ($hasDatabaseUser) {
+                    if ($this->service->databaseUsers()->exists()) {
                         $fail('You have database user(s) on the server.');
+                    }
+                    $hasBackup = Backup::query()
+                        ->where('type', BackupType::DATABASE)
+                        ->whereHas('database', fn ($query) => $query->where('service_id', $this->service->id))
+                        ->exists();
+                    if ($hasBackup) {
+                        $fail('You have database backup(s) of this service.');
+                    }
+                    if (! empty($this->service->type_data['needs_sync'] ?? null)) {
+                        $fail('Sync databases and database users before removing this service.');
                     }
                 },
             ],
@@ -145,7 +175,7 @@ abstract class AbstractDatabase extends AbstractService implements Database
                 'charset' => $charset,
                 'collation' => $collation,
                 'managed' => EnvironmentAttachment::query()->where('server_id', $this->service->server_id)
-                    ->whereHasMorph('attachable', [\App\Models\Database::class], fn ($query) => $query->where('name', $name))->exists(),
+                    ->whereHasMorph('attachable', [\App\Models\Database::class], fn ($query) => $query->where('name', $name)->where('service_id', $this->service->id))->exists(),
             ]),
             'create-database'
         );
@@ -175,7 +205,7 @@ abstract class AbstractDatabase extends AbstractService implements Database
                 'password' => $password,
                 'host' => $host,
                 'managed' => $this->isEnvironmentManagedUser($username, $host),
-                'owner' => $this->service->server->databaseUsers()->where('username', $username)->where('host', $host)->first()?->environmentAttachment?->credentials['username'] === $username,
+                'owner' => $this->service->databaseUsers()->where('username', $username)->where('host', $host)->first()?->environmentAttachment?->credentials['username'] === $username,
             ]),
             'create-user'
         );

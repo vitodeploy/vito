@@ -9,8 +9,10 @@ use App\Models\Server;
 use App\Models\ServerProvider;
 use App\Models\User;
 use App\ServerProviders\Custom;
+use App\Services\Database\AbstractDatabase;
 use App\ValidationRules\RestrictedIPAddressesRule;
 use App\ValidationRules\ServiceVersionAvailableRule;
+use Closure;
 use Exception;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Validator;
@@ -142,6 +144,23 @@ class CreateServer
             'services' => [
                 'array',
                 'nullable',
+                function (string $attribute, mixed $value, Closure $fail): void {
+                    if (! is_array($value)) {
+                        return;
+                    }
+                    $installed = [];
+                    foreach ($value as $service) {
+                        $name = is_array($service) ? ($service['name'] ?? null) : null;
+                        if (! is_string($name) || config("service.services.$name.type") !== 'database') {
+                            continue;
+                        }
+                        $error = AbstractDatabase::clashError($name, $installed);
+                        if ($error) {
+                            $fail($error);
+                        }
+                        $installed[] = $name;
+                    }
+                },
             ],
             'services.*.type' => [
                 'string',
@@ -197,6 +216,10 @@ class CreateServer
                 'version' => $service['version'],
             ]);
         }
+
+        $this->server->services()->where('type', '=', 'database')
+            ->where('id', '!=', $this->server->services()->where('type', '=', 'database')->orderBy('id')->value('id'))
+            ->update(['is_default' => 0]);
 
         $this->server->services()->where('type', '=', 'php')->update(['is_default' => 0]);
         $this->server->services()

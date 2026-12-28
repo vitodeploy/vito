@@ -1,6 +1,8 @@
 <?php
 
 use App\Actions\Database\CreateDatabase;
+use App\Actions\Database\SyncDatabases;
+use App\Actions\Database\SyncDatabaseUsers;
 use App\Enums\DatabaseStatus;
 use App\Enums\DatabaseUserStatus;
 use App\Enums\ServiceStatus;
@@ -8,6 +10,8 @@ use App\Facades\SSH;
 use App\Models\Database;
 use App\Models\DatabaseUser;
 use App\Models\Server;
+use App\Models\ServerLog;
+use App\Models\Service;
 use App\Services\Database\Mysql;
 use App\Services\Database\Postgresql;
 use App\Support\Sql;
@@ -435,4 +439,324 @@ test('mariadb restores drop the sandbox line that some clients refuse in binary 
     $script = (string) view('ssh.services.database.mariadb.restore', ['database' => 'app', 'path' => '/tmp/x.sql.gz']);
 
     expect($script)->toContain('gunzip -c "$2" | LC_ALL=C sed "1{/^\/\*M\{0,1\}!999999.- enable the sandbox mode/d}" | sudo');
+});
+
+function vitoPestFeatureDatabaseTestAddPostgresql(): Service
+{
+    return test()->server->services()->create([
+        'type' => Postgresql::type(),
+        'name' => Postgresql::id(),
+        'version' => '17',
+        'status' => ServiceStatus::READY,
+        'is_default' => 0,
+        'type_data' => [
+            'charsets' => ['UTF8' => ['default' => 'C.utf8', 'list' => ['C.utf8']]],
+            'defaultCharset' => 'UTF8',
+        ],
+    ]);
+}
+
+test('create database on a chosen database service', function () {
+    $this->actingAs($this->user);
+    $postgresql = vitoPestFeatureDatabaseTestAddPostgresql();
+    SSH::fake();
+
+    $this->post(route('databases.store', $this->server), [
+        'service_id' => $postgresql->id,
+        'name' => 'pg_app',
+        'charset' => 'UTF8',
+        'collation' => 'C.utf8',
+    ])->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains('sudo -u postgres psql');
+    SSH::assertNotExecutedContains('sudo mysql');
+    $this->assertDatabaseHas('databases', ['name' => 'pg_app', 'service_id' => $postgresql->id]);
+});
+
+test('create database without a service uses the default database service', function () {
+    $this->actingAs($this->user);
+    vitoPestFeatureDatabaseTestAddPostgresql();
+    SSH::fake();
+
+    $this->post(route('databases.store', $this->server), [
+        'name' => 'my_app',
+        'charset' => 'utf8mb4',
+        'collation' => 'utf8mb4_unicode_ci',
+    ])->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains('sudo mysql');
+    $this->assertDatabaseHas('databases', ['name' => 'my_app', 'service_id' => $this->server->database()->id]);
+});
+
+test('create database rejects a service that is not a ready database service of the server', function () {
+    $this->actingAs($this->user);
+    $postgresql = vitoPestFeatureDatabaseTestAddPostgresql();
+    $postgresql->update(['status' => ServiceStatus::STOPPED]);
+    $redis = $this->server->services()->where('name', 'redis')->firstOrFail();
+    SSH::fake();
+
+    foreach ([$postgresql->id, $redis->id] as $serviceId) {
+        $this->post(route('databases.store', $this->server), [
+            'service_id' => $serviceId,
+            'name' => 'nope',
+            'charset' => 'UTF8',
+            'collation' => 'C.utf8',
+        ])->assertSessionHasErrors('service_id');
+    }
+
+    $this->assertDatabaseMissing('databases', ['name' => 'nope']);
+});
+
+test('create database cannot link a user of another database service', function () {
+    $this->actingAs($this->user);
+    $postgresql = vitoPestFeatureDatabaseTestAddPostgresql();
+    SSH::fake();
+    $mysqlUser = DatabaseUser::factory()->create(['server_id' => $this->server->id, 'username' => 'mysql_user']);
+
+    $this->post(route('databases.store', $this->server), [
+        'service_id' => $postgresql->id,
+        'name' => 'pg_app',
+        'charset' => 'UTF8',
+        'collation' => 'C.utf8',
+        'user' => true,
+        'existing_user_id' => $mysqlUser->id,
+    ])->assertSessionHasErrors('existing_user_id');
+});
+
+test('delete database on a mixed server only runs its own engine', function () {
+    $this->actingAs($this->user);
+    $postgresql = vitoPestFeatureDatabaseTestAddPostgresql();
+    SSH::fake();
+    $database = Database::factory()->create(['server_id' => $this->server->id, 'service_id' => $postgresql->id, 'name' => 'pg_app']);
+
+    $this->delete(route('databases.destroy', ['server' => $this->server, 'database' => $database]))
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains('sudo -u postgres psql');
+    SSH::assertNotExecutedContains('sudo mysql');
+    $this->assertSoftDeleted('databases', ['id' => $database->id]);
+});
+
+test('delete database without a database service is rejected', function () {
+    $this->actingAs($this->user);
+    SSH::fake();
+    $database = Database::factory()->create(['server_id' => $this->server->id, 'service_id' => null]);
+
+    $this->delete(route('databases.destroy', ['server' => $this->server, 'database' => $database]))
+        ->assertSessionHasErrors('database');
+});
+
+test('sync assigns names across database services', function () {
+    $mysql = $this->server->database();
+    $postgresql = vitoPestFeatureDatabaseTestAddPostgresql();
+    $postgresql->update(['type_data' => [...$postgresql->type_data, 'needs_sync' => ['databases', 'users']]]);
+    $mariadb = $this->server->services()->create(['type' => 'database', 'name' => 'mariadb', 'version' => '11.4', 'status' => ServiceStatus::STOPPED, 'is_default' => 0]);
+    Database::factory()->create(['server_id' => $this->server->id, 'service_id' => $mysql->id, 'name' => 'moved']);
+    Database::factory()->create(['server_id' => $this->server->id, 'service_id' => $mysql->id, 'name' => 'both']);
+    Database::factory()->create(['server_id' => $this->server->id, 'service_id' => null, 'name' => 'orphan']);
+    Database::factory()->create(['server_id' => $this->server->id, 'service_id' => $mariadb->id, 'name' => 'stopped']);
+    Database::factory()->create(['server_id' => $this->server->id, 'service_id' => $mariadb->id, 'name' => 'clash']);
+
+    $decisions = collect(app(SyncDatabases::class)->assign($this->server, [
+        $mysql->id => ['both'],
+        $postgresql->id => ['moved', 'both', 'orphan', 'clash', 'fresh'],
+    ]))->map(fn (array $decision): string => "{$decision['type']}:{$decision['name']}:{$decision['service_id']}")->all();
+
+    expect($decisions)->toEqualCanonicalizing([
+        "update:both:{$mysql->id}",
+        "skip:both:{$postgresql->id}",
+        "reassign:moved:{$postgresql->id}",
+        "adopt:orphan:{$postgresql->id}",
+        "skip:clash:{$postgresql->id}",
+        "create:fresh:{$postgresql->id}",
+    ]);
+});
+
+test('sync does not move a database to another engine unless a service still needs its first sync', function () {
+    $mysql = $this->server->database();
+    $postgresql = vitoPestFeatureDatabaseTestAddPostgresql();
+    $database = Database::factory()->create(['server_id' => $this->server->id, 'service_id' => $mysql->id, 'name' => 'moved']);
+    $syncDatabases = app(SyncDatabases::class);
+
+    $decisions = $syncDatabases->assign($this->server, [$mysql->id => [], $postgresql->id => ['moved']]);
+    $syncDatabases->applyOwnership($this->server, 'databases', $decisions);
+
+    expect(collect($decisions)->map(fn (array $decision): string => "{$decision['type']}:{$decision['name']}:{$decision['service_id']}")->all())
+        ->toBe(["skip:moved:{$postgresql->id}"])
+        ->and($database->refresh()->service_id)->toBe($mysql->id)
+        ->and(ServerLog::query()->where('server_id', $this->server->id)->where('type', 'sync-database-name-conflict')->count())->toBe(1);
+});
+
+test('a service that only still needs its user sync does not take over databases', function () {
+    $mysql = $this->server->database();
+    $postgresql = vitoPestFeatureDatabaseTestAddPostgresql();
+    $postgresql->update(['type_data' => [...$postgresql->type_data, 'needs_sync' => ['users']]]);
+    $database = Database::factory()->create(['server_id' => $this->server->id, 'service_id' => $mysql->id, 'name' => 'moved']);
+    $syncDatabases = app(SyncDatabases::class);
+
+    $decisions = $syncDatabases->assign($this->server, [$mysql->id => [], $postgresql->id => ['moved']]);
+    $syncDatabases->applyOwnership($this->server, 'databases', $decisions);
+
+    expect(array_column($decisions, 'type'))->toBe(['skip'])
+        ->and($database->refresh()->service_id)->toBe($mysql->id)
+        ->and(ServerLog::query()->where('server_id', $this->server->id)->where('type', 'sync-database-name-conflict')->count())->toBe(1);
+});
+
+test('installing a database service only syncs that service', function () {
+    $postgresql = vitoPestFeatureDatabaseTestAddPostgresql();
+    $postgresql->update(['status' => ServiceStatus::INSTALLING]);
+    SSH::fake('');
+
+    app(SyncDatabases::class)->sync($this->server, $postgresql);
+
+    SSH::assertExecutedContains('sudo -u postgres psql');
+    SSH::assertNotExecutedContains('sudo mysql');
+});
+
+test('deleting a database keeps the same name in users of another service', function () {
+    $this->actingAs($this->user);
+    $postgresql = vitoPestFeatureDatabaseTestAddPostgresql();
+    SSH::fake();
+    $database = Database::factory()->create(['server_id' => $this->server->id, 'name' => 'shared']);
+    $mysqlUser = DatabaseUser::factory()->create(['server_id' => $this->server->id, 'databases' => ['shared']]);
+    $pgUser = DatabaseUser::factory()->create(['server_id' => $this->server->id, 'service_id' => $postgresql->id, 'databases' => ['shared'], 'host' => '']);
+
+    $this->delete(route('databases.destroy', ['server' => $this->server, 'database' => $database]))->assertSessionDoesntHaveErrors();
+
+    expect($mysqlUser->refresh()->databases)->toBe([])
+        ->and($pgUser->refresh()->databases)->toBe(['shared']);
+});
+
+test('sync never creates a row that clashes with a stopped service', function () {
+    $this->actingAs($this->user);
+    $mysql = $this->server->database();
+    $mysql->update(['status' => ServiceStatus::STOPPED]);
+    $postgresql = vitoPestFeatureDatabaseTestAddPostgresql();
+    $stopped = Database::factory()->create(['server_id' => $this->server->id, 'service_id' => $mysql->id, 'name' => 'pg_database']);
+
+    SSH::fake(<<<'EOD'
+         database_name | charset | collation
+        ---------------+---------+-------------
+         pg_database   | UTF8    | C.utf8
+         pg_other      | UTF8    | C.utf8
+        (2 rows)
+        EOD);
+
+    app(SyncDatabases::class)->sync($this->server);
+
+    expect($stopped->refresh()->service_id)->toBe($mysql->id)
+        ->and($this->server->databases()->where('name', 'pg_database')->count())->toBe(1)
+        ->and(ServerLog::query()->where('server_id', $this->server->id)->where('type', 'sync-database-name-conflict')->count())->toBe(1);
+    $this->assertDatabaseHas('databases', ['name' => 'pg_other', 'service_id' => $postgresql->id]);
+});
+
+test('sync gives synced databases the service that holds them', function () {
+    $this->actingAs($this->user);
+
+    SSH::fake("database_name\tcharset\tcollation\nsynced_db\tutf8mb4\tutf8mb4_unicode_ci");
+
+    $this->patch(route('databases.sync', $this->server))->assertSessionDoesntHaveErrors();
+
+    $this->assertDatabaseHas('databases', ['name' => 'synced_db', 'service_id' => $this->server->database()->id]);
+});
+
+test('syncing databases and users clears the needs sync flag', function () {
+    $postgresql = vitoPestFeatureDatabaseTestAddPostgresql();
+    $postgresql->update(['type_data' => [...$postgresql->type_data, 'needs_sync' => ['databases', 'users']]]);
+    SSH::fake('');
+
+    app(SyncDatabases::class)->sync($this->server);
+    expect($postgresql->refresh()->type_data['needs_sync'])->toBe(['users']);
+
+    app(SyncDatabaseUsers::class)->sync($this->server);
+    expect($postgresql->refresh()->type_data)->not->toHaveKey('needs_sync');
+});
+
+test('the needs sync flag stays while another database service is not synced', function () {
+    $this->server->database()->update(['status' => ServiceStatus::STOPPED]);
+    $postgresql = vitoPestFeatureDatabaseTestAddPostgresql();
+    $postgresql->update(['type_data' => [...$postgresql->type_data, 'needs_sync' => ['databases', 'users']]]);
+    SSH::fake('');
+
+    app(SyncDatabases::class)->sync($this->server);
+    app(SyncDatabaseUsers::class)->sync($this->server);
+
+    expect($postgresql->refresh()->type_data['needs_sync'])->toBe(['databases', 'users']);
+});
+
+test('postgresql privilege reconcile leaves out users of another database service', function () {
+    $this->actingAs($this->user);
+    $postgresql = vitoPestFeatureDatabaseTestAddPostgresql();
+    SSH::fake();
+    Database::factory()->create(['server_id' => $this->server->id, 'service_id' => $postgresql->id, 'name' => 'app']);
+    DatabaseUser::factory()->create(['server_id' => $this->server->id, 'username' => 'mysql_user', 'databases' => ['app']]);
+    $pgUser = DatabaseUser::factory()->create(['server_id' => $this->server->id, 'service_id' => $postgresql->id, 'username' => 'pg_user', 'host' => '']);
+
+    $this->put(route('database-users.link', ['server' => $this->server, 'databaseUser' => $pgUser]), ['databases' => ['app']])
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains('pg_user');
+    SSH::assertNotExecutedContains('mysql_user');
+});
+
+test('databases list shows the service column only with several database services', function () {
+    $this->actingAs($this->user);
+
+    $database = Database::factory()->create(['server_id' => $this->server]);
+
+    $this->get(route('databases', $this->server))
+        ->assertSuccessful()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('databases.columns', fn ($columns) => ! collect($columns)->contains('name', 'service'))
+            ->where('databases.data.0.service_id', $database->service_id));
+
+    $postgresql = vitoPestFeatureDatabaseTestAddPostgresql();
+    Database::factory()->create(['server_id' => $this->server, 'service_id' => $postgresql->id]);
+
+    $this->get(route('databases', $this->server))
+        ->assertSuccessful()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('databases.columns', fn ($columns) => collect($columns)->contains('name', 'service'))
+            ->where('databases.data', fn ($rows) => collect($rows)->pluck('service')->sort()->values()->all() === ['MySQL 8.4', 'PostgreSQL 17']));
+});
+
+test('databases json exposes the owning service', function () {
+    $this->actingAs($this->user);
+
+    $postgresql = vitoPestFeatureDatabaseTestAddPostgresql();
+    Database::factory()->create(['server_id' => $this->server, 'service_id' => $postgresql->id, 'name' => 'pg_app']);
+
+    $this->getJson(route('databases.json', $this->server))
+        ->assertSuccessful()
+        ->assertJsonFragment(['name' => 'pg_app', 'service_id' => $postgresql->id, 'service_name' => 'postgresql']);
+});
+
+test('database services endpoint lists every database service of the server', function () {
+    $this->actingAs($this->user);
+
+    $postgresql = vitoPestFeatureDatabaseTestAddPostgresql();
+
+    $this->getJson(route('databases.services', $this->server))
+        ->assertSuccessful()
+        ->assertJsonCount(2)
+        ->assertJsonFragment(['id' => $postgresql->id, 'name' => 'postgresql', 'uses_host' => false, 'is_default' => false])
+        ->assertJsonFragment(['name' => 'mysql', 'uses_host' => true]);
+});
+
+test('charsets and collations follow the requested database service', function () {
+    $this->actingAs($this->user);
+
+    $postgresql = vitoPestFeatureDatabaseTestAddPostgresql();
+
+    $this->getJson(route('databases.charsets', ['server' => $this->server, 'service' => $postgresql->id]))
+        ->assertSuccessful()
+        ->assertExactJson(['UTF8']);
+
+    $this->getJson(route('databases.collations', ['server' => $this->server, 'charset' => 'UTF8', 'service' => $postgresql->id]))
+        ->assertSuccessful()
+        ->assertExactJson(['default' => 'C.utf8', 'list' => ['C.utf8']]);
+
+    $this->getJson(route('databases.charsets', $this->server))
+        ->assertSuccessful()
+        ->assertExactJson(array_keys($this->server->database()->type_data['charsets']));
 });

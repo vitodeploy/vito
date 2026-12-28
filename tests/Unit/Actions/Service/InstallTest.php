@@ -121,6 +121,40 @@ test('install mysql failed', function () {
     ]);
 });
 
+test('install postgresql next to mysql', function () {
+    SSH::fake('Active: active');
+
+    $service = app(Install::class)->install($this->server, [
+        'type' => 'database',
+        'name' => 'postgresql',
+        'version' => '17',
+    ]);
+
+    expect($service->refresh()->is_default)->toBeFalse()
+        ->and($this->server->databaseServices()->count())->toBe(2)
+        ->and($this->server->database()->name)->toBe('mysql');
+});
+
+test('cannot install a clashing database service', function (string $name, string $version, string $message) {
+    SSH::fake('Active: active');
+
+    try {
+        app(Install::class)->install($this->server, [
+            'type' => 'database',
+            'name' => $name,
+            'version' => $version,
+        ]);
+        $this->fail('Expected a validation exception.');
+    } catch (ValidationException $e) {
+        expect($e->errors()['type'][0])->toBe($message);
+    }
+
+    expect($this->server->databaseServices()->count())->toBe(1);
+})->with([
+    'same engine' => ['mysql', '8.4', 'MySQL is already installed on this server.'],
+    'mysql and mariadb' => ['mariadb', '11.8', 'MySQL and MariaDB cannot be installed side by side: their apt packages conflict.'],
+]);
+
 test('install supervisor', function () {
     $this->server->processManager()->delete();
 

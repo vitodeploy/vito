@@ -111,9 +111,17 @@ class BackupFile extends AbstractModel
 
     public function restoreCompatibilityError(Database $target): ?string
     {
-        $targetServer = $target->server;
+        $service = $target->service;
+        if (! $service) {
+            return 'The selected server has no database service.';
+        }
 
-        if ($targetServer->id === $this->backup->server_id) {
+        $sourceEngine = $this->database_engine ?? $this->backup->database?->service?->name;
+        if ($sourceEngine && $sourceEngine !== $service->name) {
+            return "The backup was taken from {$sourceEngine} and cannot be restored to a {$service->name} database.";
+        }
+
+        if ($target->server_id === $this->backup->server_id) {
             return null;
         }
 
@@ -123,15 +131,6 @@ class BackupFile extends AbstractModel
 
         if (! $this->database_engine || ! $this->database_version) {
             return 'This backup file has no source database metadata and can only be restored to its original server.';
-        }
-
-        $service = $targetServer->database();
-        if (! $service) {
-            return 'The selected server has no database service.';
-        }
-
-        if ($service->name !== $this->database_engine) {
-            return "The backup was taken from {$this->database_engine} and cannot be restored to a server running {$service->name}.";
         }
 
         $targetVersion = static::normalizeVersion($service->installed_version ?: $service->version);

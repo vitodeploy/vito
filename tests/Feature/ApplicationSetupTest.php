@@ -598,3 +598,19 @@ test('laravel components get node on their path and keep it from being uninstall
     $this->site->update(['user' => $component->user]);
     expect(fn () => app(AssertToolingNotUsedByComponents::class)->assert($this->site, 'node'))->toThrow(ValidationException::class);
 });
+
+test('a chosen database service gets the application database', function () {
+    $postgresql = $this->server->services()->create([
+        'type' => 'database', 'name' => 'postgresql', 'version' => '17', 'status' => ServiceStatus::READY, 'is_default' => 0,
+        'type_data' => ['charsets' => ['UTF8' => ['default' => 'C.utf8', 'list' => ['C.utf8']]], 'defaultCharset' => 'UTF8'],
+    ]);
+
+    $this->post(route('applications.store'), [...$this->input, 'database' => true, 'database_service_id' => $postgresql->id])->assertSessionDoesntHaveErrors();
+
+    $this->assertDatabaseHas('databases', ['name' => 'shop_production', 'service_id' => $postgresql->id, 'charset' => 'UTF8', 'collation' => 'C.utf8']);
+    $server = collect(app(GetComponentOptions::class)->servers($this->server->project_id))->firstWhere('id', $this->server->id);
+    expect($server['database_services'])->toBe([
+        ['id' => $this->server->database()->id, 'name' => 'mysql', 'version' => '8.4', 'is_default' => true],
+        ['id' => $postgresql->id, 'name' => 'postgresql', 'version' => '17', 'is_default' => false],
+    ]);
+});

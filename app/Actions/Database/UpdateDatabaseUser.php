@@ -21,7 +21,10 @@ class UpdateDatabaseUser
     public function update(DatabaseUser $databaseUser, array $input): DatabaseUser
     {
         app(ValidateEnvironmentResource::class)->databaseUser($databaseUser);
-        $this->validate($databaseUser, $input);
+        $service = $databaseUser->service ?? throw ValidationException::withMessages([
+            'database_user' => __('The database service of this database user is no longer installed.'),
+        ]);
+        $this->validate($databaseUser, $service, $input);
 
         $oldHost = $databaseUser->host;
         $oldPermission = $databaseUser->permission;
@@ -43,9 +46,6 @@ class UpdateDatabaseUser
         }
 
         if ($newPassword || $newHost) {
-            /** @var Service $service */
-            $service = $databaseUser->server->database();
-
             /** @var Database $databaseHandler */
             $databaseHandler = $service->handler();
             $databaseHandler->updateUser(
@@ -59,13 +59,16 @@ class UpdateDatabaseUser
         $databaseUser->save();
 
         if ($newHost || $permissionChanged) {
-            $this->updatePermissions($databaseUser, $oldHost, $newHost);
+            $this->updatePermissions($databaseUser, $service, $oldHost, $newHost);
         }
 
         return $databaseUser;
     }
 
-    private function validate(DatabaseUser $databaseUser, array $input): void
+    /**
+     * @param  array<string, mixed>  $input
+     */
+    private function validate(DatabaseUser $databaseUser, Service $service, array $input): void
     {
         $rules = [];
 
@@ -78,7 +81,7 @@ class UpdateDatabaseUser
         }
 
         /** @var Database $handler */
-        $handler = $databaseUser->server->database()->handler();
+        $handler = $service->handler();
 
         if ($handler->usesHost()) {
             $rules['host'] = [
@@ -102,16 +105,16 @@ class UpdateDatabaseUser
         }
 
         if ($handler->usesHost() && ($newHost !== null || $input['permission'] !== $databaseUser->permission->value)) {
-            $this->validateDatabases($databaseUser);
+            $this->validateDatabases($databaseUser, $service);
         }
     }
 
     /**
      * A synced name can stand for a grant with wildcards. Granting it as a database name would take the access away.
      */
-    private function validateDatabases(DatabaseUser $databaseUser): void
+    private function validateDatabases(DatabaseUser $databaseUser, Service $service): void
     {
-        $unknown = array_diff($databaseUser->databases ?? [], $databaseUser->server->databases()->pluck('name')->all());
+        $unknown = array_diff($databaseUser->databases ?? [], $service->databases()->pluck('name')->all());
 
         if ($unknown !== []) {
             throw ValidationException::withMessages([
@@ -131,7 +134,7 @@ class UpdateDatabaseUser
             return null;
         }
 
-        $handler = $databaseUser->server->database()?->handler();
+        $handler = $databaseUser->service?->handler();
         if (! $handler instanceof Database || ! $handler->usesHost()) {
             return null;
         }
@@ -141,14 +144,11 @@ class UpdateDatabaseUser
         return $resolved !== $databaseUser->host ? $resolved : null;
     }
 
-    private function updatePermissions(DatabaseUser $databaseUser, string $oldHost, ?string $newHost): void
+    private function updatePermissions(DatabaseUser $databaseUser, Service $service, string $oldHost, ?string $newHost): void
     {
         if (count($databaseUser->databases) === 0) {
             return;
         }
-
-        /** @var Service $service */
-        $service = $databaseUser->server->database();
 
         /** @var Database $databaseHandler */
         $databaseHandler = $service->handler();

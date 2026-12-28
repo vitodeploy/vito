@@ -34,7 +34,7 @@ class SetUpEnvironment
         ]);
 
         if (($input['database'] ?? false) && $server) {
-            $this->attachDatabase($environment, $server);
+            $this->attachDatabase($environment, $server, $input['database_service_id'] ?? null);
         }
 
         $environment->refresh();
@@ -46,10 +46,11 @@ class SetUpEnvironment
         }
     }
 
-    private function attachDatabase(Environment $environment, Server $server): void
+    private function attachDatabase(Environment $environment, Server $server, mixed $serviceId): void
     {
-        $charsets = $server->database()?->type_data['charsets'] ?? [];
-        $charset = isset($charsets['utf8mb4']) ? 'utf8mb4' : ($server->database()?->type_data['defaultCharset'] ?? '');
+        $service = $server->databaseServices()->find($serviceId) ?? $server->database();
+        $charsets = $service?->type_data['charsets'] ?? [];
+        $charset = isset($charsets['utf8mb4']) ? 'utf8mb4' : ($service?->type_data['defaultCharset'] ?? '');
         $collations = $charsets[$charset] ?? [];
         $base = Str::limit(Str::slug($environment->application->name.' '.$environment->slug, '_'), 56, '') ?: 'app';
         $name = $base;
@@ -60,6 +61,7 @@ class SetUpEnvironment
         try {
             app(AttachDatabase::class)->attach($environment, [
                 'server_id' => $server->id,
+                'service_id' => $serviceId,
                 'name' => $name,
                 'charset' => $charset,
                 'collation' => $collations['default'] ?? ($collations['list'][0] ?? ''),

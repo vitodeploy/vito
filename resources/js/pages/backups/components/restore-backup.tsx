@@ -93,6 +93,7 @@ export default function RestoreBackup({
                     id="database"
                     name="database"
                     serverId={targetServerId}
+                    engines={file.database_engine ? [file.database_engine] : undefined}
                     value={form.data.database}
                     onValueChange={(value) => form.setData('database', value)}
                   />

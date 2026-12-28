@@ -6,8 +6,10 @@ use App\Actions\Database\CreateDatabase;
 use App\Actions\Database\DeleteDatabase;
 use App\Actions\Database\SyncDatabases;
 use App\Http\Resources\DatabaseResource;
+use App\Http\Resources\ServiceResource;
 use App\Models\Database;
 use App\Models\Server;
+use App\Models\Service;
 use App\Tables\Servers\DatabaseTable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -32,7 +34,9 @@ class DatabaseController extends Controller
         $this->authorize('viewAny', [Database::class, $server]);
 
         return Inertia::render('databases/index', [
-            'databases' => DatabaseTable::make($server->databases())->simplePaginate(),
+            'databases' => DatabaseTable::make($server->databases())
+                ->withService($server->databaseServices()->count() > 1)
+                ->simplePaginate(),
         ]);
     }
 
@@ -41,32 +45,37 @@ class DatabaseController extends Controller
     {
         $this->authorize('viewAny', [Database::class, $server]);
 
-        return DatabaseResource::collection($server->databases()->get());
+        return DatabaseResource::collection($server->databases()->with('service')->get());
+    }
+
+    #[Get('/services', name: 'databases.services')]
+    public function services(Server $server): ResourceCollection
+    {
+        $this->authorize('viewAny', [Database::class, $server]);
+
+        return ServiceResource::collection($server->databaseServices()->with('log')->get());
     }
 
     #[Get('/charsets', name: 'databases.charsets')]
-    public function charsets(Server $server): JsonResponse
+    public function charsets(Request $request, Server $server): JsonResponse
     {
         $this->authorize('view', $server);
 
-        $charsets = [];
-        foreach ($server->database()->type_data['charsets'] as $charset => $value) {
-            $charsets[] = $charset;
-        }
-
-        return response()->json($charsets);
+        return response()->json(array_keys($this->service($request, $server)?->type_data['charsets'] ?? []));
     }
 
     #[Get('/collations/{charset?}', name: 'databases.collations')]
-    public function collations(Server $server, ?string $charset = null): JsonResponse
+    public function collations(Request $request, Server $server, ?string $charset = null): JsonResponse
     {
         $this->authorize('view', $server);
 
+        $service = $this->service($request, $server);
+
         if (! $charset) {
-            $charset = $server->database()->type_data['defaultCharset'] ?? null;
+            $charset = $service?->type_data['defaultCharset'] ?? null;
         }
 
-        $charsets = $server->database()->type_data['charsets'] ?? [];
+        $charsets = $service?->type_data['charsets'] ?? [];
 
         return response()->json([
             'default' => data_get($charsets, $charset.'.default'),
@@ -105,5 +114,13 @@ class DatabaseController extends Controller
 
         return back()
             ->with('success', 'Database deleted successfully.');
+    }
+
+    private function service(Request $request, Server $server): ?Service
+    {
+        /** @var ?Service $service */
+        $service = $server->databaseServices()->find($request->integer('service')) ?? $server->database();
+
+        return $service;
     }
 }

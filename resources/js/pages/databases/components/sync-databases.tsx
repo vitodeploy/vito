@@ -4,10 +4,12 @@ import { Button } from '@/components/ui/button';
 import { LoaderCircleIcon, RefreshCwIcon } from 'lucide-react';
 import { useForm } from '@inertiajs/react';
 import { useState } from 'react';
+import { useDatabaseServices } from '@/hooks/use-databases';
 
 export default function SyncDatabases({ server }: { server: Server }) {
   const [open, setOpen] = useState(false);
   const form = useForm();
+  const { services } = useDatabaseServices(server.id, open);
 
   const submit = () => {
     form.patch(`/servers/${server.id}/database/sync`, {
@@ -29,7 +31,11 @@ export default function SyncDatabases({ server }: { server: Server }) {
           <DialogTitle>Sync Databases</DialogTitle>
           <DialogDescription className="sr-only">Sync databases from the server to Vito.</DialogDescription>
         </DialogHeader>
-        <p className="p-4">Are you sure you want to sync the databases from the server to Vito?</p>
+        <p className="p-4">
+          {services.length > 1
+            ? 'Are you sure you want to sync the databases of all database services from the server to Vito?'
+            : 'Are you sure you want to sync the databases from the server to Vito?'}
+        </p>
         <DialogFooter>
           <DialogTrigger asChild>
             <Button variant="outline">Cancel</Button>

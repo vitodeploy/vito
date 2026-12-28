@@ -15,7 +15,6 @@ use App\Http\Resources\BackupFileResource;
 use App\Models\Backup;
 use App\Models\BackupFile;
 use App\Models\ServerLog;
-use App\Models\Service;
 use App\Notifications\BackupFailed;
 use App\Services\Database\Database;
 use App\Traits\UniqueQueue;
@@ -23,6 +22,7 @@ use Exception;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Throwable;
 
 class RunJob implements ShouldQueue
@@ -83,8 +83,7 @@ class RunJob implements ShouldQueue
         }
 
         if ($this->backup->type === BackupType::DATABASE) {
-            /** @var Service $service */
-            $service = $this->backup->server->database();
+            $service = $this->backup->database->service ?? throw new RuntimeException('The database service of this database is no longer installed.');
             /** @var Database $databaseHandler */
             $databaseHandler = $service->handler();
             $databaseHandler->runBackup($this->file);

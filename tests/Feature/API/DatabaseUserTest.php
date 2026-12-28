@@ -4,6 +4,7 @@ use App\Enums\DatabaseUserStatus;
 use App\Facades\SSH;
 use App\Models\Database;
 use App\Models\DatabaseUser;
+use App\Models\Server;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 
@@ -131,4 +132,49 @@ test('delete database user', function () {
         'databaseUser' => $databaseUser,
     ]))
         ->assertNoContent();
+});
+
+test('create database user rejects a database service of another server', function () {
+    Sanctum::actingAs($this->user, ['read', 'write']);
+
+    SSH::fake();
+
+    $otherServer = Server::factory()->create([
+        'user_id' => $this->user->id,
+        'project_id' => $this->server->project_id,
+    ]);
+    $otherService = $this->server->database()->replicate();
+    $otherService->server_id = $otherServer->id;
+    $otherService->save();
+
+    $this->json('POST', route('api.projects.servers.database-users.create', [
+        'project' => $this->server->project,
+        'server' => $this->server,
+    ]), [
+        'username' => 'user',
+        'password' => 'password',
+        'service_id' => $otherService->id,
+    ])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors('service_id');
+});
+
+test('create database user exposes the owning service', function () {
+    Sanctum::actingAs($this->user, ['read', 'write']);
+
+    SSH::fake();
+
+    $this->json('POST', route('api.projects.servers.database-users.create', [
+        'project' => $this->server->project,
+        'server' => $this->server,
+    ]), [
+        'username' => 'user',
+        'password' => 'password',
+        'service_id' => $this->server->database()->id,
+    ])
+        ->assertSuccessful()
+        ->assertJsonFragment([
+            'username' => 'user',
+            'service_id' => $this->server->database()->id,
+        ]);
 });

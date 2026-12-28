@@ -1686,3 +1686,31 @@ test('deleting a site on a shared isolated user removes its generated ssh key an
     $this->assertDatabaseHas('sites', ['id' => $siteB->id]);
     $this->assertDatabaseHas('isolated_users', ['id' => $siteA->isolated_user_id]);
 });
+
+test('wordpress needs a mysql family database and a user of the same service', function (string $databaseOn, string $userOn, array $errors) {
+    SSH::fake();
+    Http::fake();
+    $this->actingAs($this->user);
+    $services = [
+        'mysql' => $this->server->database(),
+        'postgresql' => $this->server->services()->create(['type' => 'database', 'name' => 'postgresql', 'version' => '17', 'status' => ServiceStatus::READY, 'is_default' => 0]),
+    ];
+
+    $this->post(route('sites.store', ['server' => $this->server]), [
+        'type' => Wordpress::id(),
+        'domain' => 'example.com',
+        'php_version' => '8.2',
+        'title' => 'Example',
+        'username' => 'admin',
+        'email' => 'email@example.com',
+        'password' => 'password',
+        'database' => Database::factory()->create(['server_id' => $this->server->id, 'service_id' => $services[$databaseOn]->id])->id,
+        'database_user' => DatabaseUser::factory()->create(['server_id' => $this->server->id, 'service_id' => $services[$userOn]->id])->id,
+        'user' => 'example',
+    ])->assertSessionHasErrors($errors);
+
+    SSH::assertNotExecutedContains('wp --path');
+})->with([
+    'postgresql database' => ['postgresql', 'postgresql', ['database']],
+    'user of another service' => ['mysql', 'postgresql', ['database_user']],
+]);

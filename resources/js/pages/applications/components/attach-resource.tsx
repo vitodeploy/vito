@@ -79,8 +79,15 @@ export default function AttachResource({
       redis
         ? { service_id: data.service_id, alias: data.alias }
         : data.mode === 'existing'
-          ? { server_id: data.server_id, database_id: data.database_id, alias: data.alias }
-          : { server_id: data.server_id, name: data.name, charset: data.charset, collation: data.collation, alias: data.alias },
+          ? { server_id: data.server_id, service_id: data.service_id, database_id: data.database_id, alias: data.alias }
+          : {
+              server_id: data.server_id,
+              service_id: data.service_id,
+              name: data.name,
+              charset: data.charset,
+              collation: data.collation,
+              alias: data.alias,
+            },
     );
     form.post(`/applications/${application.id}/environments/${environment.id}/resources/${redis ? 'redis' : 'database'}`, {
       onSuccess: () => onOpenChange(false),

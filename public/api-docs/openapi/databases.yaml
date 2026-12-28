@@ -116,6 +116,10 @@ paths:
                   pattern: '^[a-zA-Z0-9_-]+$'
                   description: Database name (alphanumeric, hyphens, underscores only)
                   example: 'my_database'
+                service_id:
+                  type: integer
+                  description: ID of the database service to use. Defaults to the server's default database service
+                  example: 1
                 charset:
                   type: string
                   description: Database character set
@@ -430,6 +434,10 @@ paths:
                   pattern: '^[a-zA-Z0-9_-]+$'
                   description: Database username (alphanumeric, hyphens, underscores only)
                   example: 'db_user'
+                service_id:
+                  type: integer
+                  description: ID of the database service to use. Defaults to the server's default database service
+                  example: 1
                 password:
                   type: string
                   minLength: 6

@@ -13,6 +13,7 @@ import InputError from '@/components/ui/input-error';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import SelectBranch from '@/pages/source-controls/components/select-branch';
 import { useConfigs } from '@/stores/bootstrap-store';
+import { databaseServiceLabel } from '@/hooks/use-databases';
 import { SourceControl } from '@/types/source-control';
 import { CapabilityConfiguration, ComponentOptions, EnvironmentFormData, RuntimePreset } from '@/types/application';
 import ApplicationFields, { ApplicationFormData, usableSourceControls } from './application-fields';
@@ -29,6 +30,7 @@ type CreateApplicationForm = ApplicationFormData & {
   user: string;
   capabilities: CapabilityConfiguration[];
   database: boolean;
+  database_service_id: string;
   auto_deploy: boolean;
 };
 
@@ -73,6 +75,7 @@ export default function CreateApplication({
     user: '',
     capabilities: [],
     database: false,
+    database_service_id: '',
     auto_deploy: true,
   });
   const { setData, clearErrors } = form;
@@ -80,6 +83,12 @@ export default function CreateApplication({
   const branch = form.data.environment.branch;
   const preset = runtimes.find((runtime) => runtime.id === form.data.runtime);
   const server = servers.find((item) => String(item.id) === form.data.server_id);
+  const databaseServices = server?.database_services ?? [];
+  const multipleDatabaseServices = databaseServices.length > 1;
+  const databaseService =
+    databaseServices.find((item) => String(item.id) === form.data.database_service_id) ??
+    databaseServices.find((item) => item.is_default) ??
+    databaseServices.find((item) => item.name === server?.database);
   const detectedVersions = detected?.runtime === form.data.runtime ? detected.versions : [];
   const detectedList = detectedVersions.join(',');
   const version = form.data.environment.runtime_version;
@@ -200,7 +209,11 @@ export default function CreateApplication({
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    form.transform((data) => ({ ...data, database: data.database && !!server?.database }));
+    form.transform((data) => ({
+      ...data,
+      database: data.database && !!server?.database,
+      database_service_id: data.database && multipleDatabaseServices && databaseService ? String(databaseService.id) : '',
+    }));
     form.post('/applications', { onSuccess: () => onOpenChange(false) });
   };
 
@@ -323,17 +336,42 @@ export default function CreateApplication({
               <InputError message={form.errors.runtime} />
             </FormField>
             {server?.database ? (
-              <SwitchField
-                id="application-database"
-                label={`Create a ${configs.service.services[server.database]?.label ?? server.database} database on ${server.name}`}
-                description="Its credentials are added automatically. Vito limits the database port to attached components, so other remote clients lose access unless a firewall rule allows them."
-                checked={form.data.database}
-                onCheckedChange={(checked) => {
-                  databaseChosen.current = true;
-                  form.setData('database', checked);
-                }}
-                error={form.errors.database}
-              />
+              <>
+                <SwitchField
+                  id="application-database"
+                  label={
+                    multipleDatabaseServices
+                      ? `Create a database on ${server.name}`
+                      : `Create a ${configs.service.services[server.database]?.label ?? server.database} database on ${server.name}`
+                  }
+                  description="Its credentials are added automatically. Vito limits the database port to attached components, so other remote clients lose access unless a firewall rule allows them."
+                  checked={form.data.database}
+                  onCheckedChange={(checked) => {
+                    databaseChosen.current = true;
+                    form.setData('database', checked);
+                  }}
+                  error={form.errors.database}
+                />
+                {multipleDatabaseServices && form.data.database && (
+                  <Field id="application-database-service" label="Database service" error={form.errors.database_service_id}>
+                    <Select
+                      value={databaseService ? String(databaseService.id) : ''}
+                      onValueChange={(value) => form.setData('database_service_id', value)}
+                    >
+                      <SelectTrigger id="application-database-service">
+                        <SelectValue placeholder="Select a database service" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {databaseServices.map((item) => (
+                          <SelectItem key={item.id} value={String(item.id)}>
+                            {databaseServiceLabel(configs, item, true)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                )}
+              </>
             ) : (
               server &&
               preset?.suggests_database && (

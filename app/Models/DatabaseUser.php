@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * @property int $server_id
+ * @property ?int $service_id
  * @property ?int $environment_attachment_id
  * @property string $username
  * @property string $password
@@ -18,6 +19,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $host
  * @property DatabaseUserStatus $status
  * @property Server $server
+ * @property ?Service $service
  * @property ?EnvironmentAttachment $environmentAttachment
  */
 class DatabaseUser extends AbstractModel
@@ -27,6 +29,7 @@ class DatabaseUser extends AbstractModel
 
     protected $fillable = [
         'server_id',
+        'service_id',
         'username',
         'password',
         'databases',
@@ -37,6 +40,7 @@ class DatabaseUser extends AbstractModel
 
     protected $casts = [
         'server_id' => 'integer',
+        'service_id' => 'integer',
         'environment_attachment_id' => 'integer',
         'password' => 'encrypted',
         'databases' => 'array',
@@ -60,5 +64,13 @@ class DatabaseUser extends AbstractModel
     public function server(): BelongsTo
     {
         return $this->belongsTo(Server::class);
+    }
+
+    /**
+     * @return BelongsTo<Service, covariant $this>
+     */
+    public function service(): BelongsTo
+    {
+        return $this->belongsTo(Service::class);
     }
 }

@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Actions\Service\Manage;
 use App\Enums\ServiceStatus;
 use App\Exceptions\ServiceInstallationFailed;
+use App\Models\Database as DatabaseModel;
 use App\Services\Database\Database;
 use App\Services\Firewall\Firewall;
 use App\Services\PHP\PHP;
@@ -12,8 +13,10 @@ use App\Services\ProcessManager\ProcessManager;
 use App\Services\ServiceInterface;
 use App\Services\Webserver\Webserver;
 use Database\Factories\ServiceFactory;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
@@ -32,6 +35,8 @@ use InvalidArgumentException;
  * @property bool $is_default
  * @property Server $server
  * @property ?ServerLog $log
+ * @property Collection<int, DatabaseModel> $databases
+ * @property Collection<int, DatabaseUser> $databaseUsers
  */
 class Service extends AbstractModel
 {
@@ -79,6 +84,22 @@ class Service extends AbstractModel
     public function log(): BelongsTo
     {
         return $this->belongsTo(ServerLog::class, 'log_id');
+    }
+
+    /**
+     * @return HasMany<DatabaseModel, covariant $this>
+     */
+    public function databases(): HasMany
+    {
+        return $this->hasMany(DatabaseModel::class);
+    }
+
+    /**
+     * @return HasMany<DatabaseUser, covariant $this>
+     */
+    public function databaseUsers(): HasMany
+    {
+        return $this->hasMany(DatabaseUser::class);
     }
 
     public function hasHandler(): bool

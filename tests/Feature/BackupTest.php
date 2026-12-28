@@ -9,6 +9,7 @@ use App\Enums\BackupStatus;
 use App\Enums\BackupType;
 use App\Enums\DatabaseStatus;
 use App\Enums\ServerStatus;
+use App\Enums\ServiceStatus;
 use App\Events\SocketEvent;
 use App\Facades\Notifier;
 use App\Facades\SSH;
@@ -1491,11 +1492,10 @@ test('a plugin database that stores a backup by itself still ends in a usable ba
     $file->update(['status' => BackupFileStatus::CREATING]);
     $handler = Mockery::mock(DatabaseHandler::class);
     $handler->shouldReceive('runBackup')->once();
-    $service = Mockery::mock($file->backup->server->database())->makePartial();
+    $service = Mockery::mock($file->backup->database->service)->makePartial();
     $service->shouldReceive('handler')->andReturn($handler);
-    $server = Mockery::mock($file->backup->server)->makePartial();
-    $server->shouldReceive('database')->andReturn($service);
-    $backup = $file->backup->setRelation('server', $server);
+    $file->backup->database->setRelation('service', $service);
+    $backup = $file->backup;
 
     (new RunJob($file, $backup))->handle();
 
@@ -2458,4 +2458,40 @@ test('extract archive swaps the restore path only after preparing the restored f
     SSH::assertExecutedContains("sudo mv -T \"\$TEMP_DIR/old\" '/home/vito/example.com-restore'");
     SSH::assertExecutedContains('Failed to move existing restore path aside, the previous content may be kept at $TEMP_DIR/old');
     SSH::assertNotExecutedContains("rm -rf '/home/vito/example.com-restore'");
+});
+
+test('a mysql backup cannot be restored to a postgresql database on the same server', function () {
+    Bus::fake();
+    $this->actingAs($this->user);
+    $postgresql = $this->server->services()->create(['type' => 'database', 'name' => 'postgresql', 'version' => '17', 'status' => ServiceStatus::READY, 'is_default' => 0]);
+    $backupFile = vitoPestFeatureBackupTestDatabaseBackupFile(['database_engine' => 'mysql', 'database_version' => '8.4.0']);
+    $targetDatabase = Database::factory()->create(['server_id' => $this->server->id, 'service_id' => $postgresql->id]);
+
+    vitoPestFeatureBackupTestPostRestore($backupFile, $targetDatabase)
+        ->assertSessionHasErrors(['database' => 'The backup was taken from mysql and cannot be restored to a postgresql database.']);
+
+    Bus::assertNotDispatched(RestoreDatabaseJob::class);
+});
+
+test('a backup of a postgresql database on a mixed server runs the postgresql backup', function () {
+    Http::fake();
+    SSH::fake('17.2');
+    $postgresql = $this->server->services()->create(['type' => 'database', 'name' => 'postgresql', 'version' => '17', 'status' => ServiceStatus::READY, 'is_default' => 0]);
+    $database = Database::factory()->create(['server_id' => $this->server->id, 'service_id' => $postgresql->id]);
+    $storage = StorageProvider::factory()->create([
+        'user_id' => $this->user->id,
+        'provider' => Local::id(),
+        'credentials' => ['path' => '/home/vito/backups'],
+    ]);
+    $backup = Backup::factory()->create([
+        'server_id' => $this->server->id,
+        'database_id' => $database->id,
+        'storage_id' => $storage->id,
+    ]);
+
+    $backupFile = app(RunBackup::class)->run($backup);
+
+    SSH::assertExecutedContains('sudo -u postgres pg_dump');
+    SSH::assertNotExecutedContains('mysqldump');
+    expect($backupFile->refresh()->database_engine)->toBe('postgresql');
 });

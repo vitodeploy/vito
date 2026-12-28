@@ -6,8 +6,6 @@ use App\Actions\EnvironmentAttachment\ValidateEnvironmentResource;
 use App\Models\Database;
 use App\Models\DatabaseUser;
 use App\Models\EnvironmentAttachment;
-use App\Models\Server;
-use App\Models\Service;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -22,7 +20,7 @@ class LinkUser
     public function link(DatabaseUser $databaseUser, array $input, ?EnvironmentAttachment $attachment = null): DatabaseUser
     {
         app(ValidateEnvironmentResource::class)->databaseUser($databaseUser, $attachment);
-        $this->validate($databaseUser->server, $input);
+        $this->validate($databaseUser, $input);
 
         if (! isset($input['databases']) || ! is_array($input['databases'])) {
             $input['databases'] = [];
@@ -30,14 +28,16 @@ class LinkUser
 
         $dbs = Database::query()
             ->where('server_id', $databaseUser->server_id)
+            ->where('service_id', $databaseUser->service_id)
             ->whereIn('name', $input['databases'])
             ->count();
         if (count($input['databases']) !== $dbs) {
             throw ValidationException::withMessages(['databases' => __('Databases not found!')]);
         }
 
-        /** @var Service $service */
-        $service = $databaseUser->server->database();
+        $service = $databaseUser->service ?? throw ValidationException::withMessages([
+            'databases' => __('The database service of this database user is no longer installed.'),
+        ]);
 
         /** @var \App\Services\Database\Database $handler */
         $handler = $service->handler();
@@ -62,12 +62,17 @@ class LinkUser
         return $databaseUser;
     }
 
-    private function validate(Server $server, array $input): void
+    /**
+     * @param  array<string, mixed>  $input
+     */
+    private function validate(DatabaseUser $databaseUser, array $input): void
     {
         Validator::make($input, [
             'databases.*' => [
                 'nullable',
-                Rule::exists('databases', 'name')->where('server_id', $server->id),
+                Rule::exists('databases', 'name')
+                    ->where('server_id', $databaseUser->server_id)
+                    ->where('service_id', $databaseUser->service_id),
             ],
         ])->validate();
     }

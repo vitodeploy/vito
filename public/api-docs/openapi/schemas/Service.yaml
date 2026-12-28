@@ -60,6 +60,11 @@ properties:
   is_default:
     type: boolean
     example: true
+  uses_host:
+    type: boolean
+    nullable: true
+    description: Whether database users of this service have a host. Null for non-database services
+    example: true
   supports_networking:
     type: boolean
     description: Whether the service can be toggled between local-only and network-accessible

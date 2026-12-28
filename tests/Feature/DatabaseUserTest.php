@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Database\CreateDatabaseUser;
 use App\Enums\DatabaseUserPermission;
 use App\Enums\DatabaseUserStatus;
 use App\Enums\ServiceStatus;
@@ -7,6 +8,7 @@ use App\Facades\SSH;
 use App\Models\Database;
 use App\Models\DatabaseUser;
 use App\Models\Server;
+use App\Models\Service;
 use App\Services\Database\Mysql;
 use App\Services\Database\Postgresql;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -970,3 +972,126 @@ test('database user routes reject a user from another server', function (string 
     ['PUT', 'database-users.link'],
     ['DELETE', 'database-users.destroy'],
 ]);
+
+test('create database user on postgresql of a mixed server needs no host', function () {
+    $this->actingAs($this->user);
+    $postgresql = vitoPestFeatureDatabaseUserTestAddPostgresql();
+    SSH::fake();
+
+    $this->post(route('database-users.store', ['server' => $this->server]), [
+        'service_id' => $postgresql->id,
+        'username' => 'pg_user',
+        'password' => 'password',
+    ])->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains('sudo -u postgres psql');
+    $this->assertDatabaseHas('database_users', ['username' => 'pg_user', 'service_id' => $postgresql->id]);
+});
+
+test('a username cannot exist on two database services', function (string $existingOn, string $existingHost, string $newOn, array $input) {
+    $this->actingAs($this->user);
+    $services = ['mysql' => $this->server->database(), 'postgresql' => vitoPestFeatureDatabaseUserTestAddPostgresql()];
+    SSH::fake();
+    DatabaseUser::factory()->create(['server_id' => $this->server->id, 'service_id' => $services[$existingOn]->id, 'username' => 'app', 'host' => $existingHost]);
+
+    $this->post(route('database-users.store', ['server' => $this->server]), [
+        'service_id' => $services[$newOn]->id,
+        'username' => 'app',
+        'password' => 'password',
+        ...$input,
+    ])->assertSessionHasErrors(['username' => 'A database user with this username and host already exists.']);
+})->with([
+    'postgresql user next to mysql app@localhost' => ['mysql', 'localhost', 'postgresql', []],
+    'mysql app@% next to postgresql user' => ['postgresql', '', 'mysql', ['remote' => true, 'host' => '%']],
+]);
+
+test('a mysql user cannot be linked to a postgresql database', function () {
+    $this->actingAs($this->user);
+    $postgresql = vitoPestFeatureDatabaseUserTestAddPostgresql();
+    SSH::fake();
+    Database::factory()->create(['server_id' => $this->server->id, 'service_id' => $postgresql->id, 'name' => 'pg_app']);
+    $databaseUser = DatabaseUser::factory()->create(['server_id' => $this->server->id, 'username' => 'mysql_user']);
+
+    $this->put(route('database-users.link', ['server' => $this->server, 'databaseUser' => $databaseUser]), ['databases' => ['pg_app']])
+        ->assertSessionHasErrors('databases.0');
+
+    expect($databaseUser->refresh()->databases)->toBe([]);
+});
+
+test('delete a postgresql user on a mixed server only runs its own engine', function () {
+    $this->actingAs($this->user);
+    $postgresql = vitoPestFeatureDatabaseUserTestAddPostgresql();
+    SSH::fake();
+    $databaseUser = DatabaseUser::factory()->create(['server_id' => $this->server->id, 'service_id' => $postgresql->id, 'username' => 'pg_user', 'host' => '']);
+
+    $this->delete(route('database-users.destroy', ['server' => $this->server, 'databaseUser' => $databaseUser]))
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains('sudo -u postgres psql');
+    SSH::assertNotExecutedContains('sudo mysql');
+    $this->assertDatabaseMissing('database_users', ['id' => $databaseUser->id]);
+});
+
+test('database user actions reject a user without a database service', function () {
+    $this->actingAs($this->user);
+    SSH::fake();
+    $databaseUser = DatabaseUser::factory()->create(['server_id' => $this->server->id, 'service_id' => null]);
+
+    $this->put(route('database-users.update', ['server' => $this->server, 'databaseUser' => $databaseUser]), ['password' => 'new-password', 'permission' => 'admin'])
+        ->assertSessionHasErrors('database_user');
+    $this->delete(route('database-users.destroy', ['server' => $this->server, 'databaseUser' => $databaseUser]))
+        ->assertSessionHasErrors('database_user');
+
+    expect(SSH::getExecutedCommands())->toBeEmpty();
+});
+
+function vitoPestFeatureDatabaseUserTestAddPostgresql(): Service
+{
+    return test()->server->services()->create([
+        'type' => Postgresql::type(),
+        'name' => Postgresql::id(),
+        'version' => '17',
+        'status' => ServiceStatus::READY,
+        'is_default' => 0,
+    ]);
+}
+
+test('database users list shows the service column and a dash host for postgresql users', function () {
+    $this->actingAs($this->user);
+
+    DatabaseUser::factory()->create(['server_id' => $this->server, 'username' => 'mysql_user']);
+
+    $this->get(route('database-users', $this->server))
+        ->assertSuccessful()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('databaseUsers.columns', fn ($columns) => ! collect($columns)->contains('name', 'service')));
+
+    $postgresql = vitoPestFeatureDatabaseUserTestAddPostgresql();
+    DatabaseUser::factory()->create(['server_id' => $this->server, 'service_id' => $postgresql->id, 'username' => 'pg_user']);
+
+    $this->get(route('database-users', $this->server))
+        ->assertSuccessful()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('usesHost', true)
+            ->where('databaseUsers.columns', fn ($columns) => collect($columns)->contains('name', 'service'))
+            ->where('databaseUsers.data', function ($rows) use ($postgresql) {
+                $pg = collect($rows)->firstWhere('username', 'pg_user');
+                $mysql = collect($rows)->firstWhere('username', 'mysql_user');
+
+                return $pg['host'] === '-' && $pg['service_id'] === $postgresql->id && $pg['service'] === 'PostgreSQL 17'
+                    && $mysql['host'] === '%';
+            }));
+});
+
+test('create database user links a repeated database name once', function () {
+    SSH::fake();
+
+    Database::factory()->create(['server_id' => $this->server->id, 'name' => 'app']);
+
+    $databaseUser = app(CreateDatabaseUser::class)->create($this->server, [
+        'username' => 'repeat',
+        'password' => 'password',
+    ], ['app', 'app']);
+
+    expect($databaseUser->refresh()->databases)->toBe(['app']);
+});

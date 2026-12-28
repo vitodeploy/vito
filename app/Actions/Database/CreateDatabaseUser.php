@@ -23,16 +23,20 @@ class CreateDatabaseUser
      */
     public function create(Server $server, array $input, array $links = [], ?EnvironmentAttachment $attachment = null): DatabaseUser
     {
-        /** @var Service $service */
-        $service = $server->database();
+        $links = array_values(array_unique($links));
+        $service = app(CreateDatabase::class)->resolveService($server, $input);
         /** @var Database $databaseHandler */
         $databaseHandler = $service->handler();
         $databaseUser = $attachment?->databaseUsers()->where('username', $input['username'])
             ->when($databaseHandler->usesHost(), fn ($query) => $query->where('host', $this->resolveHost($input)))->first();
         if (! $databaseUser) {
-            $this->validate($server, $input);
+            $this->validate($server, $service, $input);
+            if ($service->databases()->whereIn('name', $links)->count() !== count($links)) {
+                throw ValidationException::withMessages(['databases' => __('Databases not found!')]);
+            }
             $databaseUser = new DatabaseUser([
                 'server_id' => $server->id,
+                'service_id' => $service->id,
                 'username' => $input['username'],
                 'password' => $input['password'],
                 'host' => $this->resolveHost($input),
@@ -69,18 +73,25 @@ class CreateDatabaseUser
         return $databaseUser;
     }
 
-    private function validate(Server $server, array $input): void
+    /**
+     * @param  array<string, mixed>  $input
+     */
+    private function validate(Server $server, Service $service, array $input): void
     {
         /** @var Database $handler */
-        $handler = $server->database()->handler();
+        $handler = $service->handler();
         $host = $this->resolveHost($input);
 
         $rules = [
             'username' => [
                 'required',
                 'alpha_dash',
-                function (string $attribute, mixed $value, Closure $fail) use ($handler, $server, $host): void {
-                    if ($handler->databaseUserExists($server, (string) $value, $host)) {
+                function (string $attribute, mixed $value, Closure $fail) use ($handler, $server, $service, $host): void {
+                    $existsOnOtherService = $server->databaseUsers()
+                        ->where('username', (string) $value)
+                        ->where('service_id', '!=', $service->id)
+                        ->exists();
+                    if ($existsOnOtherService || $handler->databaseUserExists($server, (string) $value, $host)) {
                         $fail(__('A database user with this username and host already exists.'));
                     }
                 },

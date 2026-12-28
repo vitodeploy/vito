@@ -6,6 +6,11 @@ properties:
   server_id:
     type: integer
     example: 1
+  service_id:
+    type: integer
+    nullable: true
+    description: ID of the database service that owns this database user
+    example: 1
   username:
     type: string
     example: 'db_user'
