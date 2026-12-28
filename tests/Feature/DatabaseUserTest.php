@@ -1005,6 +1005,21 @@ test('a change made to the user during the grant check is kept', function () {
     SSH::assertNotExecutedContains('GRANT ALL PRIVILEGES ON');
 });
 
+test('an update stops when the databases of the user change during the grant check', function () {
+    $this->actingAs($this->user);
+    SSH::fake();
+    Database::factory()->create(['server_id' => $this->server, 'name' => 'app_db']);
+    $databaseUser = DatabaseUser::factory()->create(['server_id' => $this->server, 'host' => 'localhost', 'permission' => 'admin', 'databases' => ['app_db']]);
+    $this->mock(ValidateGrantDatabases::class)->shouldReceive('validate')->once()
+        ->andReturnUsing(fn () => DatabaseUser::query()->findOrFail($databaseUser->id)->update(['databases' => ['app_db', 'synced%']]));
+
+    $this->put(route('database-users.update', ['server' => $this->server, 'databaseUser' => $databaseUser]), ['permission' => 'read'])
+        ->assertSessionHasErrors(['permission' => 'The databases of this user have just changed. Try again.']);
+
+    expect($databaseUser->refresh()->permission)->toBe(DatabaseUserPermission::ADMIN)
+        ->and(SSH::getExecutedCommands())->toBeEmpty();
+});
+
 test('a user deleted during the grant check gets no access', function (string $route, array $input) {
     $this->actingAs($this->user);
     SSH::fake();

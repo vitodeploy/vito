@@ -21,8 +21,13 @@ class UpdateDatabaseUser
     public function update(DatabaseUser $databaseUser, array $input): DatabaseUser
     {
         app(ValidateEnvironmentResource::class)->databaseUser($databaseUser);
+        $databases = $databaseUser->databases;
         $this->validate($databaseUser, $input);
-        $databaseUser->refresh();
+        if ($databaseUser->refresh()->databases !== $databases) {
+            throw ValidationException::withMessages([
+                'permission' => __('The databases of this user have just changed. Try again.'),
+            ]);
+        }
 
         $oldHost = $databaseUser->host;
         $oldPermission = $databaseUser->permission;
