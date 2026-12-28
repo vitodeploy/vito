@@ -22,6 +22,13 @@ class CreateDatabase
         }
         $this->validate($server, $input);
 
+        $existingUser = ! empty($input['user']) && ! empty($input['existing_user_id'])
+            ? $server->databaseUsers()->findOrFail($input['existing_user_id'])
+            : null;
+        if ($existingUser) {
+            app(ValidateGrantDatabases::class)->validate($server, $existingUser->databases ?? [], 'existing_user_id');
+        }
+
         $database = new Database([
             'server_id' => $server->id,
             'charset' => $input['charset'],
@@ -38,11 +45,10 @@ class CreateDatabase
         $this->provision($database);
 
         $hasCreatedUser = false;
-        if (isset($input['user']) && $input['user'] && isset($input['existing_user_id']) && $input['existing_user_id']) {
-            $databaseUser = $server->databaseUsers()->findOrFail($input['existing_user_id']);
-            $databases = $databaseUser->databases ?? [];
+        if ($existingUser) {
+            $databases = $existingUser->refresh()->databases ?? [];
             $databases[] = $database->name;
-            app(LinkUser::class)->link($databaseUser, ['databases' => $databases]);
+            app(LinkUser::class)->link($existingUser, ['databases' => $databases], checked: true);
             $hasCreatedUser = true;
         }
 

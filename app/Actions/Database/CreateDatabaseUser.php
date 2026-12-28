@@ -27,6 +27,7 @@ class CreateDatabaseUser
         $service = $server->database();
         /** @var Database $databaseHandler */
         $databaseHandler = $service->handler();
+        app(ValidateGrantDatabases::class)->validate($server, $links, 'databases');
         $databaseUser = $attachment?->databaseUsers()->where('username', $input['username'])
             ->when($databaseHandler->usesHost(), fn ($query) => $query->where('host', $this->resolveHost($input)))->first();
         if (! $databaseUser) {
@@ -63,7 +64,7 @@ class CreateDatabaseUser
         if (count($links) > 0) {
             app(LinkUser::class)->link($databaseUser, [
                 'databases' => $links,
-            ], $attachment);
+            ], $attachment, checked: true);
         }
 
         return $databaseUser;

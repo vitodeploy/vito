@@ -69,7 +69,7 @@ export default function LinkDatabaseUserDialog({
                 placeholder="Select database"
                 maxCount={5}
               />
-              <InputError className="mt-2" message={form.errors.databases} />
+              <InputError className="mt-2 wrap-anywhere" message={form.errors.databases} />
             </FormField>
           </FormFields>
         </Form>

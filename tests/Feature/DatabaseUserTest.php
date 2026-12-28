@@ -1,5 +1,8 @@
 <?php
 
+use App\Actions\Database\CreateDatabase;
+use App\Actions\Database\CreateDatabaseUser;
+use App\Actions\Database\ValidateGrantDatabases;
 use App\Enums\DatabaseUserPermission;
 use App\Enums\DatabaseUserStatus;
 use App\Enums\ServiceStatus;
@@ -12,6 +15,7 @@ use App\Services\Database\Postgresql;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia;
 
 uses(RefreshDatabase::class);
@@ -921,6 +925,147 @@ test('mysql gets the plain name with partial revokes and the escaped one without
     expect($with)->toContain($plain)->not->toContain($escaped)
         ->and($without)->toContain($escaped)->not->toContain($plain);
 });
+
+test('a database name too long to grant is refused before anything changes', function (string $engine, string $route) {
+    $this->actingAs($this->user);
+    vitoPestFeatureDatabaseUserTestUseEngine($engine);
+
+    SSH::fake();
+
+    $name = str_repeat('a', 63).'%';
+    Database::factory()->create(['server_id' => $this->server, 'name' => $name]);
+    $databaseUser = DatabaseUser::factory()->create([
+        'server_id' => $this->server,
+        'host' => 'localhost',
+        'permission' => 'admin',
+        'databases' => [$name],
+    ]);
+    $attributes = $databaseUser->refresh()->getAttributes();
+
+    [$method, $input, $error] = match ($route) {
+        'database-users.link' => ['put', ['databases' => [$name]], 'databases'],
+        'database-users.update' => ['put', ['permission' => 'read', 'password' => 'new_password'], 'permission'],
+        'databases.store' => ['post', ['name' => 'new_db', 'charset' => 'utf8mb4', 'collation' => 'utf8mb4_unicode_ci', 'user' => true, 'existing_user_id' => $databaseUser->id], 'existing_user_id'],
+    };
+
+    $this->$method(route($route, ['server' => $this->server, 'databaseUser' => $databaseUser]), $input)
+        ->assertSessionHasErrors([$error => "The database server can't grant access to $name. A grant takes at most 64 characters, and each % and \\ in the name counts twice. Link the user to databases without such a name."]);
+
+    expect($databaseUser->refresh()->getAttributes())->toBe($attributes)
+        ->and($this->server->databases()->where('name', 'new_db')->exists())->toBeFalse();
+    SSH::assertNotExecutedContains('REVOKE');
+    SSH::assertNotExecutedContains('CREATE DATABASE');
+    SSH::assertNotExecutedContains('ALTER USER');
+})->with(['mysql', 'mariadb'])->with(['database-users.link', 'database-users.update', 'databases.store']);
+
+test('a database user is not created for a database name too long to grant', function () {
+    SSH::fake();
+    $name = str_repeat('a', 63).'\\';
+    Database::factory()->create(['server_id' => $this->server, 'name' => $name]);
+
+    expect(fn () => app(CreateDatabaseUser::class)->create($this->server, ['username' => 'app', 'password' => 'password'], [$name]))
+        ->toThrow(ValidationException::class);
+
+    $this->assertDatabaseMissing('database_users', ['username' => 'app']);
+    SSH::assertNotExecutedContains('CREATE USER');
+});
+
+test('a long database name is linked when the server can grant it', function (string $engine, string $name, string $output) {
+    $this->actingAs($this->user);
+    vitoPestFeatureDatabaseUserTestUseEngine($engine);
+
+    SSH::fake($output);
+
+    Database::factory()->create(['server_id' => $this->server, 'name' => $name]);
+    $databaseUser = DatabaseUser::factory()->create(['server_id' => $this->server, 'host' => 'localhost']);
+
+    $this->put(route('database-users.link', ['server' => $this->server, 'databaseUser' => $databaseUser]), ['databases' => [$name]])
+        ->assertSessionDoesntHaveErrors();
+
+    expect($databaseUser->refresh()->databases)->toBe([$name]);
+    SSH::assertExecutedContains('GRANT ALL PRIVILEGES ON');
+})->with([
+    'mysql with partial revokes' => ['mysql', str_repeat('a', 63).'%', "partial_revokes\tON"],
+    'mysql at the limit with an unescaped underscore' => ['mysql', str_repeat('a', 61).'_%', ''],
+    'mariadb at the limit with an unescaped underscore' => ['mariadb', str_repeat('a', 61).'_%', ''],
+]);
+
+test('a change made to the user during the grant check is kept', function () {
+    $this->actingAs($this->user);
+    SSH::fake();
+    Database::factory()->create(['server_id' => $this->server, 'name' => 'app_db']);
+    $databaseUser = DatabaseUser::factory()->create(['server_id' => $this->server, 'host' => 'localhost', 'permission' => 'admin']);
+    $this->mock(ValidateGrantDatabases::class)->shouldReceive('validate')->once()
+        ->andReturnUsing(fn () => DatabaseUser::query()->whereKey($databaseUser->id)->update(['permission' => 'read']));
+
+    $this->put(route('database-users.link', ['server' => $this->server, 'databaseUser' => $databaseUser]), ['databases' => ['app_db']])
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains('GRANT SELECT, SHOW VIEW ON');
+    SSH::assertNotExecutedContains('GRANT ALL PRIVILEGES ON');
+});
+
+test('an update stops when the access of the user changes during the check', function (array $change) {
+    $this->actingAs($this->user);
+    SSH::fake();
+    Database::factory()->create(['server_id' => $this->server, 'name' => 'app_db']);
+    $databaseUser = DatabaseUser::factory()->create(['server_id' => $this->server, 'host' => 'localhost', 'permission' => 'admin', 'databases' => ['app_db']]);
+    $this->mock(ValidateGrantDatabases::class)->shouldReceive('validate')->once()
+        ->andReturnUsing(fn () => DatabaseUser::query()->findOrFail($databaseUser->id)->update($change));
+
+    $this->put(route('database-users.update', ['server' => $this->server, 'databaseUser' => $databaseUser]), ['permission' => 'write', 'password' => 'new_password'])
+        ->assertSessionHasErrors(['permission' => 'The access of this user has just changed. Try again.']);
+
+    expect($databaseUser->refresh()->permission->value)->toBe($change['permission'] ?? 'admin')
+        ->and($databaseUser->password)->not->toBe('new_password')
+        ->and(SSH::getExecutedCommands())->toBeEmpty();
+})->with([
+    'databases' => [['databases' => ['app_db', 'synced%']]],
+    'permission' => [['permission' => 'read']],
+    'host' => [['host' => '%']],
+]);
+
+test('a user deleted during the grant check gets no access', function (string $route, array $input) {
+    $this->actingAs($this->user);
+    SSH::fake();
+    Database::factory()->create(['server_id' => $this->server, 'name' => 'app_db']);
+    $databaseUser = DatabaseUser::factory()->create(['server_id' => $this->server, 'host' => 'localhost', 'permission' => 'admin', 'databases' => ['app_db']]);
+    $this->mock(ValidateGrantDatabases::class)->shouldReceive('validate')->once()
+        ->andReturnUsing(fn () => DatabaseUser::query()->whereKey($databaseUser->id)->delete());
+
+    $this->put(route($route, ['server' => $this->server, 'databaseUser' => $databaseUser]), $input)->assertNotFound();
+
+    expect(SSH::getExecutedCommands())->toBeEmpty();
+})->with([
+    'link' => ['database-users.link', ['databases' => ['app_db']]],
+    'update' => ['database-users.update', ['permission' => 'read']],
+]);
+
+test('creating a database or a user checks the grant only before it changes anything', function (string $create, array $input) {
+    $this->actingAs($this->user);
+    SSH::fake();
+    $databaseUser = DatabaseUser::factory()->create(['server_id' => $this->server, 'host' => 'localhost', 'databases' => []]);
+    $this->mock(ValidateGrantDatabases::class)->shouldReceive('validate')->once()
+        ->andReturnUsing(fn () => expect(SSH::getExecutedCommands())->toBeEmpty());
+
+    if ($create === 'database') {
+        app(CreateDatabase::class)->create($this->server, [...$input, 'existing_user_id' => $databaseUser->id]);
+    } else {
+        Database::factory()->create(['server_id' => $this->server, 'name' => 'app_db']);
+        app(CreateDatabaseUser::class)->create($this->server, $input, ['app_db']);
+    }
+
+    SSH::assertExecutedContains('GRANT ALL PRIVILEGES ON');
+})->with([
+    'database' => ['database', ['name' => 'app_db', 'charset' => 'utf8mb4', 'collation' => 'utf8mb4_unicode_ci', 'user' => true]],
+    'user' => ['user', ['username' => 'app', 'password' => 'password']],
+]);
+
+function vitoPestFeatureDatabaseUserTestUseEngine(string $engine): void
+{
+    test()->server->database()->update(['type' => Mysql::type(), 'name' => $engine, 'version' => $engine === 'mysql' ? '8.4' : '11.4']);
+    test()->server->refresh();
+}
 
 function vitoPestFeatureDatabaseUserTestUsePostgresql(): void
 {

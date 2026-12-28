@@ -9,16 +9,19 @@ import { Badge } from '@/components/ui/badge';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from '@/components/ui/command';
 
-const multiSelectVariants = cva('m-1 transition ease-in-out delay-150 hover:-translate-y-1 hover:scale-110 duration-300', {
-  variants: {
-    variant: {
-      inverted: 'inverted',
+const multiSelectVariants = cva(
+  'm-1 max-w-full shrink whitespace-normal wrap-anywhere transition ease-in-out delay-150 hover:-translate-y-1 hover:scale-110 duration-300',
+  {
+    variants: {
+      variant: {
+        inverted: 'inverted',
+      },
+    },
+    defaultVariants: {
+      variant: 'inverted',
     },
   },
-  defaultVariants: {
-    variant: 'inverted',
-  },
-});
+);
 
 interface MultiSelectProps extends React.ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof multiSelectVariants> {
   options: {

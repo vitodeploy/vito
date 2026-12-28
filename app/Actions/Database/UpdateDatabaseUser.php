@@ -21,7 +21,13 @@ class UpdateDatabaseUser
     public function update(DatabaseUser $databaseUser, array $input): DatabaseUser
     {
         app(ValidateEnvironmentResource::class)->databaseUser($databaseUser);
+        $access = $databaseUser->only(['host', 'permission', 'databases']);
         $this->validate($databaseUser, $input);
+        if ($databaseUser->refresh()->only(['host', 'permission', 'databases']) !== $access) {
+            throw ValidationException::withMessages([
+                'permission' => __('The access of this user has just changed. Try again.'),
+            ]);
+        }
 
         $oldHost = $databaseUser->host;
         $oldPermission = $databaseUser->permission;
@@ -120,6 +126,8 @@ class UpdateDatabaseUser
                 ]),
             ]);
         }
+
+        app(ValidateGrantDatabases::class)->validate($databaseUser->server, $databaseUser->databases ?? [], 'permission');
     }
 
     /**
