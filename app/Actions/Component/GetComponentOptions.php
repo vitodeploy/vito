@@ -28,7 +28,7 @@ class GetComponentOptions
     }
 
     /**
-     * @return list<array{id: int, name: string, services: array<string, list<string>>, database: ?string, database_services: list<array{id: int, name: string, version: string, is_default: bool}>}>
+     * @return list<array{id: int, name: string, services: array<string, list<string>>, database: ?string, database_services: list<array{id: int, name: string, version: string, is_default: bool, status: string}>}>
      */
     public function servers(int $projectId): array
     {
@@ -42,11 +42,18 @@ class GetComponentOptions
                 return [
                     'id' => $server->id, 'name' => $server->name,
                     'services' => $installed->groupBy('type')->map(fn ($services): array => $services->pluck('version')->values()->all())->all(),
-                    'database' => $ready('firewall') && $ready('database') ? $default('database')?->name : null,
-                    'database_services' => $server->services->where('type', 'database')->where('status', ServiceStatus::READY)->sortBy('id')
-                        ->map(fn (Service $service): array => ['id' => $service->id, 'name' => $service->name, 'version' => $service->version, 'is_default' => $service->is_default])->values()->all(),
+                    'database' => $ready('firewall') ? $this->readyDatabase($server)?->name : null,
+                    'database_services' => $server->services->where('type', 'database')->sortBy('id')
+                        ->map(fn (Service $service): array => ['id' => $service->id, 'name' => $service->name, 'version' => $service->version, 'is_default' => $service->is_default, 'status' => $service->status->value])->values()->all(),
                 ];
             })->all();
+    }
+
+    private function readyDatabase(Server $server): ?Service
+    {
+        $ready = $server->services->where('type', 'database')->where('status', ServiceStatus::READY)->sortBy('id');
+
+        return $ready->firstWhere('is_default', 1) ?? $ready->first();
     }
 
     /**

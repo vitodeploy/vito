@@ -5,6 +5,7 @@ namespace App\WorkflowActions\Database;
 use App\DTOs\DynamicField;
 use App\Models\Database;
 use App\Models\Server;
+use App\Services\Database\Database as DatabaseHandler;
 use App\WorkflowActions\AbstractWorkflowAction;
 
 class CreateDatabase extends AbstractWorkflowAction
@@ -50,7 +51,8 @@ class CreateDatabase extends AbstractWorkflowAction
             $service = $server->databaseServices()->find($input['service_id'] ?? null) ?? $server->database();
             $charsets = $service?->type_data['charsets'] ?? [];
             if (empty($input['charset'])) {
-                $input['charset'] = isset($charsets['utf8mb4']) ? 'utf8mb4' : ($service?->type_data['defaultCharset'] ?? '');
+                $handler = $service?->handler();
+                $input['charset'] = $handler instanceof DatabaseHandler ? $handler->defaultCharset() : '';
             }
             if (empty($input['collation'])) {
                 $collations = $charsets[$input['charset']] ?? [];

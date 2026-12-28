@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
+import { usePage } from '@inertiajs/react';
 import axios from 'axios';
 import { useConfigs } from '@/stores/bootstrap-store';
-import { Configs } from '@/types';
+import { Configs, SharedData } from '@/types';
 import { Database } from '@/types/database';
 import { Service } from '@/types/service';
 
@@ -9,6 +10,13 @@ type ServiceLabelInput = Pick<Service, 'name' | 'version' | 'is_default'>;
 
 export function databaseServiceLabel(configs: Configs | null, service: ServiceLabelInput, withDefault = false): string {
   return `${configs?.service.services[service.name]?.label ?? service.name} ${service.version}${withDefault && service.is_default ? ' (default)' : ''}`;
+}
+
+type PreferableService = Pick<Service, 'id' | 'status' | 'is_default'>;
+
+export function preferredDatabaseService<T extends PreferableService>(list: T[], selectedId?: string): T | undefined {
+  const ready = [...list].sort((a, b) => a.id - b.id).filter((item) => item.status === 'ready');
+  return ready.find((item) => item.id.toString() === selectedId) ?? ready.find((item) => item.is_default) ?? ready[0];
 }
 
 export function useDatabases(serverId: number, enabled = true) {
@@ -21,8 +29,11 @@ export function useDatabases(serverId: number, enabled = true) {
 
 export function useDatabaseServices(serverId: number, enabled = true) {
   const configs = useConfigs();
+  const page = usePage<SharedData>().props;
   const query = useQuery<Service[]>({
     queryKey: ['database-services', serverId],
+    initialData: page.server?.id === serverId ? page.serverDatabaseServices : undefined,
+    initialDataUpdatedAt: 0,
     queryFn: async () => (await axios.get(`/servers/${serverId}/database/services`)).data,
     enabled: enabled && !!serverId,
   });
@@ -30,5 +41,7 @@ export function useDatabaseServices(serverId: number, enabled = true) {
   const engineLabel = (name: string): string => configs?.service.services[name]?.label ?? name;
   const label = (service: Service, withDefault = false): string => databaseServiceLabel(configs, service, withDefault);
 
-  return { services: query.data ?? [], isFetched: query.isFetched, engineLabel, label };
+  const services = [...(query.data ?? [])].sort((a, b) => a.id - b.id);
+
+  return { services, loaded: query.data !== undefined || query.isError, preferred: preferredDatabaseService<Service>, engineLabel, label };
 }

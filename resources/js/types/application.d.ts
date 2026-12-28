@@ -213,7 +213,7 @@ export interface ComponentOptions {
     name: string;
     services: Record<string, string[]>;
     database: string | null;
-    database_services: { id: number; name: string; version: string; is_default: boolean }[];
+    database_services: { id: number; name: string; version: string; is_default: boolean; status: string }[];
   }[];
   component_names: string[];
   capabilities: { id: string; label: string; description: string; form: DynamicFieldConfig[] }[];

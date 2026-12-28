@@ -93,6 +93,11 @@ class CreateDatabase
                 'service_id' => __('There is no database service on this server.'),
             ]);
         }
+        if ($service->status !== ServiceStatus::READY) {
+            throw ValidationException::withMessages([
+                'service_id' => __('The database service is not ready.'),
+            ]);
+        }
 
         return $service;
     }

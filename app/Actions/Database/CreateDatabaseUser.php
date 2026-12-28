@@ -92,7 +92,9 @@ class CreateDatabaseUser
                         ->where('username', (string) $value)
                         ->where('service_id', '!=', $service->id)
                         ->exists();
-                    if ($existsOnOtherService || $handler->databaseUserExists($server, (string) $value, $host)) {
+                    if ($existsOnOtherService || ! $handler->usesHost() && $handler->databaseUserExists($server, (string) $value, $host)) {
+                        $fail(__('A database user with this username already exists.'));
+                    } elseif ($handler->databaseUserExists($server, (string) $value, $host)) {
                         $fail(__('A database user with this username and host already exists.'));
                     }
                 },

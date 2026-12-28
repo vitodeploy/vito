@@ -99,9 +99,16 @@ test('cannot uninstall mysql', function () {
         'server_id' => $this->server->id,
     ]);
 
-    $this->expectException(ValidationException::class);
+    DatabaseUser::factory()->create([
+        'server_id' => $this->server->id,
+    ]);
 
-    app(Uninstall::class)->uninstall($this->server->database());
+    try {
+        app(Uninstall::class)->uninstall($this->server->database());
+        $this->fail('The uninstall was not refused.');
+    } catch (ValidationException $e) {
+        expect($e->errors()['service'])->toBe(['You have database(s) on this service.', 'You have database user(s) on this service.']);
+    }
 });
 
 function vitoPestUnitUninstallTestAddPostgresql(array $typeData = []): Service

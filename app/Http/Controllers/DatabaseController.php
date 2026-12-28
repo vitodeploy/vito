@@ -10,6 +10,7 @@ use App\Http\Resources\ServiceResource;
 use App\Models\Database;
 use App\Models\Server;
 use App\Models\Service;
+use App\Services\Database\Database as DatabaseHandler;
 use App\Tables\Servers\DatabaseTable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -72,7 +73,8 @@ class DatabaseController extends Controller
         $service = $this->service($request, $server);
 
         if (! $charset) {
-            $charset = $service?->type_data['defaultCharset'] ?? null;
+            $handler = $service?->handler();
+            $charset = $handler instanceof DatabaseHandler ? $handler->defaultCharset() : null;
         }
 
         $charsets = $service?->type_data['charsets'] ?? [];

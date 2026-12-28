@@ -441,11 +441,30 @@ test('server options describe installed services and whether a database can be c
     expect(collect(app(GetComponentOptions::class)->servers($this->server->project_id))->firstWhere('id', $this->server->id)['database'])->toBeNull();
 });
 
-test('the database option names the service setup will use', function () {
+test('the database option falls back to a ready service when the default is stopped', function () {
     $this->server->database()->update(['is_default' => 1, 'status' => ServiceStatus::STOPPED]);
     $this->server->services()->create(['type' => 'database', 'name' => 'postgresql', 'version' => '16', 'status' => ServiceStatus::READY, 'is_default' => 0]);
 
+    expect(collect(app(GetComponentOptions::class)->servers($this->server->project_id))->firstWhere('id', $this->server->id)['database'])->toBe('postgresql');
+});
+
+test('the database option is empty when no database service is ready', function () {
+    $this->server->database()->update(['is_default' => 1, 'status' => ServiceStatus::STOPPED]);
+    $this->server->services()->create(['type' => 'database', 'name' => 'postgresql', 'version' => '16', 'status' => ServiceStatus::STOPPED, 'is_default' => 0]);
+
     expect(collect(app(GetComponentOptions::class)->servers($this->server->project_id))->firstWhere('id', $this->server->id)['database'])->toBeNull();
+});
+
+test('a ready service gets the application database when the default is stopped', function () {
+    $this->server->database()->update(['status' => ServiceStatus::STOPPED]);
+    $postgresql = $this->server->services()->create([
+        'type' => 'database', 'name' => 'postgresql', 'version' => '17', 'status' => ServiceStatus::READY, 'is_default' => 0,
+        'type_data' => ['charsets' => ['UTF8' => ['default' => 'C.utf8', 'list' => ['C.utf8']]], 'defaultCharset' => 'UTF8'],
+    ]);
+
+    $this->post(route('applications.store'), [...$this->input, 'database' => true, 'database_service_id' => $postgresql->id])->assertSessionDoesntHaveErrors();
+
+    $this->assertDatabaseHas('databases', ['name' => 'shop_production', 'service_id' => $postgresql->id]);
 });
 
 test('turning deploy on push back on keeps the warning until the webhook installs', function () {
@@ -609,9 +628,11 @@ test('a chosen database service gets the application database', function () {
     $this->post(route('applications.store'), [...$this->input, 'database' => true, 'database_service_id' => $postgresql->id])->assertSessionDoesntHaveErrors();
 
     $this->assertDatabaseHas('databases', ['name' => 'shop_production', 'service_id' => $postgresql->id, 'charset' => 'UTF8', 'collation' => 'C.utf8']);
+    $mariadb = $this->server->services()->create(['type' => 'database', 'name' => 'mariadb', 'version' => '11.4', 'status' => ServiceStatus::STOPPED, 'is_default' => 0]);
     $server = collect(app(GetComponentOptions::class)->servers($this->server->project_id))->firstWhere('id', $this->server->id);
     expect($server['database_services'])->toBe([
-        ['id' => $this->server->database()->id, 'name' => 'mysql', 'version' => '8.4', 'is_default' => true],
-        ['id' => $postgresql->id, 'name' => 'postgresql', 'version' => '17', 'is_default' => false],
-    ]);
+        ['id' => $this->server->database()->id, 'name' => 'mysql', 'version' => '8.4', 'is_default' => true, 'status' => 'ready'],
+        ['id' => $postgresql->id, 'name' => 'postgresql', 'version' => '17', 'is_default' => false, 'status' => 'ready'],
+        ['id' => $mariadb->id, 'name' => 'mariadb', 'version' => '11.4', 'is_default' => false, 'status' => 'stopped'],
+    ])->and($server['database'])->toBe('mysql');
 });

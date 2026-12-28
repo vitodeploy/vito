@@ -39,8 +39,15 @@ class LinkUser
             'databases' => __('The database service of this database user is no longer installed.'),
         ]);
         if (! $checked) {
+            $serviceId = $databaseUser->service_id;
             app(ValidateGrantDatabases::class)->validate($service, $input['databases'], 'databases');
             $databaseUser->refresh();
+            if ($databaseUser->service_id !== $serviceId) {
+                throw ValidationException::withMessages([
+                    'databases' => __('The access of this user has just changed. Try again.'),
+                ]);
+            }
+            $service = $databaseUser->service ?? $service;
         }
 
         /** @var \App\Services\Database\Database $handler */

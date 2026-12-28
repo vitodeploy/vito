@@ -62,7 +62,7 @@ export default function CreateDatabase({
 }) {
   const [open, setOpen] = useState(false);
   const databaseServices = useDatabaseServices(server, open);
-  const services = databaseServices.services.filter((item) => item.status === 'ready' && (!engines || engines.includes(item.name)));
+  const services = databaseServices.services.filter((item) => !engines || engines.includes(item.name));
 
   const form = useForm<CreateForm>({
     service_id: '',
@@ -73,12 +73,11 @@ export default function CreateDatabase({
     existing_user_id: '',
   });
 
-  const service = services.find((item) => item.id.toString() === form.data.service_id) ?? services.find((item) => item.is_default) ?? services[0];
-  const postgresql = (service ?? databaseServices.services.find((item) => item.is_default))?.name === 'postgresql';
-  const initialCharset = defaultCharset || (postgresql ? 'UTF8' : 'utf8mb4');
-  const initialCollation = defaultCollation || (postgresql ? 'C.utf8' : 'utf8mb4_0900_ai_ci');
-  const ready = open && databaseServices.isFetched;
-  const noEngineService = !!engines && !service;
+  const service = databaseServices.preferred(services, form.data.service_id);
+  const initialCharset = defaultCharset || service?.default_charset || '';
+  const initialCollation = defaultCollation || '';
+  const ready = open && !!service;
+  const noService = !service;
 
   const charsetsQuery = useQuery<string[]>({
     queryKey: ['database-charsets', server, service?.id],
@@ -103,7 +102,7 @@ export default function CreateDatabase({
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (noEngineService) {
+    if (noService) {
       return;
     }
     form.transform((data) => ({ ...data, service_id: service?.id.toString() ?? '', charset, collation }));
@@ -123,12 +122,19 @@ export default function CreateDatabase({
     form.setData({ ...form.data, service_id: value, charset: '', collation: '', existing_user_id: '' });
   };
 
+  const handleOpenChange = (value: boolean) => {
+    setOpen(value);
+    if (value && form.data.service_id) {
+      handleServiceChange('');
+    }
+  };
+
   const handleCharsetChange = (value: string) => {
     form.setData({ ...form.data, charset: value, collation: '' });
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>{children}</DialogTrigger>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
@@ -137,9 +143,11 @@ export default function CreateDatabase({
         </DialogHeader>
         <Form className="p-4" id="create-database-form" onSubmit={submit}>
           <FormFields>
-            {noEngineService && databaseServices.isFetched && (
+            {noService && databaseServices.loaded && (
               <p className="text-muted-foreground text-sm">
-                No {engines.map((engine) => databaseServices.engineLabel(engine)).join(' or ')} database service is ready on this server.
+                {engines
+                  ? `No ${engines.map((engine) => databaseServices.engineLabel(engine)).join(' or ')} database service is ready on this server.`
+                  : 'No database service is ready on this server.'}
               </p>
             )}
             {services.length > 1 ? (
@@ -151,8 +159,9 @@ export default function CreateDatabase({
                   </SelectTrigger>
                   <SelectContent>
                     {services.map((item) => (
-                      <SelectItem key={item.id} value={item.id.toString()}>
+                      <SelectItem key={item.id} value={item.id.toString()} disabled={item.status !== 'ready'}>
                         {databaseServices.label(item, true)}
+                        {item.status !== 'ready' && <span className="text-muted-foreground"> · {item.status}</span>}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -224,7 +233,7 @@ export default function CreateDatabase({
               Cancel
             </Button>
           </DialogClose>
-          <Button type="button" onClick={submit} disabled={form.processing || noEngineService}>
+          <Button type="button" onClick={submit} disabled={form.processing || noService}>
             {form.processing && <LoaderCircle className="animate-spin" />}
             Create
           </Button>

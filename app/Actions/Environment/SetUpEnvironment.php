@@ -9,6 +9,7 @@ use App\ComponentCapabilities\Web;
 use App\Enums\ComponentType;
 use App\Models\Environment;
 use App\Models\Server;
+use App\Services\Database\Database;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -50,7 +51,8 @@ class SetUpEnvironment
     {
         $service = $server->databaseServices()->find($serviceId) ?? $server->database();
         $charsets = $service?->type_data['charsets'] ?? [];
-        $charset = isset($charsets['utf8mb4']) ? 'utf8mb4' : ($service?->type_data['defaultCharset'] ?? '');
+        $handler = $service?->handler();
+        $charset = $handler instanceof Database ? $handler->defaultCharset() : '';
         $collations = $charsets[$charset] ?? [];
         $base = Str::limit(Str::slug($environment->application->name.' '.$environment->slug, '_'), 56, '') ?: 'app';
         $name = $base;

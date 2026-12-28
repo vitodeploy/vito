@@ -21,8 +21,29 @@ test('migration backfills service ids and keeps a single default database servic
         'type' => 'database',
         'name' => 'mariadb',
         'version' => '11.4',
-        'status' => ServiceStatus::FAILED,
+        'status' => ServiceStatus::INSTALLATION_FAILED,
         'is_default' => 1,
+    ]);
+    $broken = $this->server->services()->create([
+        'type' => 'database',
+        'name' => 'mysql',
+        'version' => '9.7',
+        'status' => ServiceStatus::FAILED,
+        'is_default' => 0,
+    ]);
+    $disabled = $this->server->services()->create([
+        'type' => 'database',
+        'name' => 'mariadb',
+        'version' => '10.11',
+        'status' => ServiceStatus::DISABLED,
+        'is_default' => 0,
+    ]);
+    $installing = $this->server->services()->create([
+        'type' => 'database',
+        'name' => 'mariadb',
+        'version' => '11.8',
+        'status' => ServiceStatus::INSTALLING,
+        'is_default' => 0,
     ]);
     $otherServer = Server::factory()->create(['user_id' => $this->user->id, 'project_id' => $this->user->current_project_id]);
 
@@ -52,7 +73,10 @@ test('migration backfills service ids and keeps a single default database servic
         ->and($failed->refresh()->is_default)->toBeFalse()
         ->and($mysql->type_data)->not->toHaveKey('needs_sync')
         ->and($postgresql->type_data)->toBe(['defaultCharset' => 'UTF8', 'needs_sync' => ['databases', 'users']])
-        ->and($failed->type_data)->toBeNull();
+        ->and($failed->type_data)->toBeNull()
+        ->and($broken->refresh()->type_data)->toBeNull()
+        ->and($disabled->refresh()->type_data)->toBe(['needs_sync' => ['databases', 'users']])
+        ->and($installing->refresh()->type_data)->toBeNull();
 });
 
 function vitoPestFeatureDatabaseServiceMigrationTestMigration(): object

@@ -133,10 +133,10 @@ abstract class AbstractDatabase extends AbstractService implements Database
                         $fail('Detach environment resources and finish cleanup before removing this service.');
                     }
                     if ($this->service->databases()->exists()) {
-                        $fail('You have database(s) on the server.');
+                        $fail('You have database(s) on this service.');
                     }
                     if ($this->service->databaseUsers()->exists()) {
-                        $fail('You have database user(s) on the server.');
+                        $fail('You have database user(s) on this service.');
                     }
                     $hasBackup = Backup::query()
                         ->where('type', BackupType::DATABASE)
@@ -382,6 +382,16 @@ abstract class AbstractDatabase extends AbstractService implements Database
             'charsets' => $results,
             'defaultCharset' => $this->defaultCharset,
         ];
+    }
+
+    public function defaultCharset(): string
+    {
+        $charsets = $this->service->type_data['charsets'] ?? [];
+        if (isset($charsets[$this->defaultCharset])) {
+            return $this->defaultCharset;
+        }
+
+        return (string) ($this->service->type_data['defaultCharset'] ?? '') ?: (string) (array_key_first($charsets) ?? '');
     }
 
     /**

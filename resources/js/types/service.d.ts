@@ -12,6 +12,7 @@ export interface Service {
   type: string;
   type_data: {
     extensions?: string[];
+    defaultCharset?: string;
     [key: string]: unknown;
   };
   config_paths?: ConfigPath[];
@@ -21,6 +22,7 @@ export interface Service {
   unit: number;
   is_default: boolean;
   uses_host: boolean | null;
+  default_charset: string | null;
   status: string;
   status_color: 'gray' | 'success' | 'info' | 'warning' | 'danger';
   supports_networking: boolean;

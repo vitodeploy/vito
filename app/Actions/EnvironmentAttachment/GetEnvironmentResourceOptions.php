@@ -8,6 +8,7 @@ use App\Enums\ServerStatus;
 use App\Enums\ServiceStatus;
 use App\Models\Environment;
 use App\Models\Service;
+use App\Services\Database\Database;
 
 class GetEnvironmentResourceOptions
 {
@@ -22,7 +23,7 @@ class GetEnvironmentResourceOptions
             'id' => $service->id, 'name' => $service->name, 'type' => $service->type,
             'server_id' => $service->server_id, 'server_name' => $service->server->name,
             'databases' => $service->type === 'database' ? $service->databases->map(fn ($database): array => ['id' => $database->id, 'name' => $database->name])->all() : [],
-            'charsets' => $service->type_data['charsets'] ?? [], 'default_charset' => $service->type_data['defaultCharset'] ?? '',
+            'charsets' => $service->type_data['charsets'] ?? [], 'default_charset' => $service->type === 'database' && ($handler = $service->handler()) instanceof Database ? $handler->defaultCharset() : '',
         ])->all()];
     }
 }

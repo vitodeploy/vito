@@ -204,30 +204,43 @@ class SyncDatabases
 
     public function clearNeedsSync(Service $service, string $entry): void
     {
-        $service->refresh();
-        $pending = $service->type_data['needs_sync'] ?? null;
-        if (! is_array($pending)) {
-            return;
-        }
+        $this->updateTypeData($service, function (array $typeData) use ($entry): array {
+            if (! is_array($typeData['needs_sync'] ?? null)) {
+                return $typeData;
+            }
 
-        $typeData = $service->type_data;
-        $pending = array_values(array_diff($pending, [$entry]));
-        if ($pending === []) {
-            unset($typeData['needs_sync']);
-        } else {
-            $typeData['needs_sync'] = $pending;
-        }
-        $service->type_data = $typeData;
-        $service->save();
+            $pending = array_values(array_diff($typeData['needs_sync'], [$entry]));
+            if ($pending === []) {
+                unset($typeData['needs_sync']);
+            } else {
+                $typeData['needs_sync'] = $pending;
+            }
+
+            return $typeData;
+        });
     }
 
     private function updateCharsets(Service $service, Database $handler): void
     {
         $charsets = $handler->getCharsets();
 
+        $this->updateTypeData($service, fn (array $typeData): array => [
+            ...$typeData,
+            'charsets' => $charsets['charsets'] ?? [],
+            'defaultCharset' => $charsets['defaultCharset'] ?? '',
+        ]);
+    }
+
+    /**
+     * @param  callable(array<string, mixed>): array<string, mixed>  $change
+     */
+    private function updateTypeData(Service $service, callable $change): void
+    {
+        DB::transaction(function () use ($service, $change): void {
+            $fresh = Service::query()->lockForUpdate()->findOrFail($service->id);
+            $fresh->type_data = $change($fresh->type_data ?? []);
+            $fresh->save();
+        });
         $service->refresh();
-        $service->jsonUpdate('type_data', 'charsets', $charsets['charsets'] ?? [], save: false);
-        $service->jsonUpdate('type_data', 'defaultCharset', $charsets['defaultCharset'] ?? '', save: false);
-        $service->save();
     }
 }

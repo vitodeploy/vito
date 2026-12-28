@@ -47,6 +47,8 @@ interface Database extends ServiceInterface
      */
     public function getCharsets(): array;
 
+    public function defaultCharset(): string;
+
     /**
      * @return array<int, array<string>>
      */

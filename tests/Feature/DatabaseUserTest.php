@@ -548,7 +548,7 @@ test('create database user duplicate username and host fails', function () {
         'password' => 'password',
         'remote' => true,
         'host' => '%',
-    ])->assertSessionHasErrors('username');
+    ])->assertSessionHasErrors(['username' => 'A database user with this username and host already exists.']);
 
     expect(DatabaseUser::where('server_id', $this->server->id)->where('username', 'app')->count())->toBe(1);
 });
@@ -569,7 +569,7 @@ test('create database user duplicate username fails for postgresql', function ()
     $this->post(route('database-users.store', ['server' => $this->server]), [
         'username' => 'appuser',
         'password' => 'password',
-    ])->assertSessionHasErrors('username');
+    ])->assertSessionHasErrors(['username' => 'A database user with this username already exists.']);
 
     expect(DatabaseUser::where('server_id', $this->server->id)->where('username', 'appuser')->count())->toBe(1);
 });
@@ -1143,7 +1143,7 @@ test('a username cannot exist on two database services', function (string $exist
         'username' => 'app',
         'password' => 'password',
         ...$input,
-    ])->assertSessionHasErrors(['username' => 'A database user with this username and host already exists.']);
+    ])->assertSessionHasErrors(['username' => 'A database user with this username already exists.']);
 })->with([
     'postgresql user next to mysql app@localhost' => ['mysql', 'localhost', 'postgresql', []],
     'mysql app@% next to postgresql user' => ['postgresql', '', 'mysql', ['remote' => true, 'host' => '%']],
@@ -1239,3 +1239,22 @@ test('create database user links a repeated database name once', function () {
 
     expect($databaseUser->refresh()->databases)->toBe(['app']);
 });
+
+test('a user moved to another database service during the grant check is not changed', function (string $route, array $input) {
+    $this->actingAs($this->user);
+    $postgresql = vitoPestFeatureDatabaseUserTestAddPostgresql();
+    SSH::fake();
+    Database::factory()->create(['server_id' => $this->server, 'name' => 'app_db']);
+    $databaseUser = DatabaseUser::factory()->create(['server_id' => $this->server, 'host' => 'localhost', 'permission' => 'admin', 'databases' => ['app_db']]);
+    $this->mock(ValidateGrantDatabases::class)->shouldReceive('validate')->once()
+        ->andReturnUsing(fn () => DatabaseUser::query()->whereKey($databaseUser->id)->update(['service_id' => $postgresql->id]));
+
+    $this->put(route($route, ['server' => $this->server, 'databaseUser' => $databaseUser]), $input)
+        ->assertSessionHasErrors();
+
+    expect(SSH::getExecutedCommands())->toBeEmpty()
+        ->and($databaseUser->refresh()->permission->value)->toBe('admin');
+})->with([
+    'link' => ['database-users.link', ['databases' => ['app_db']]],
+    'update' => ['database-users.update', ['permission' => 'write']],
+]);

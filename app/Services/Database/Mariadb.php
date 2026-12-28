@@ -20,7 +20,7 @@ class Mariadb extends AbstractDatabase implements HasLogs, SupportsNetworking
         'mariadb.sys',
     ];
 
-    protected string $defaultCharset = 'utf8mb3';
+    protected string $defaultCharset = 'utf8mb4';
 
     public static function id(): string
     {

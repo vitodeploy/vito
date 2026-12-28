@@ -13,7 +13,7 @@ import InputError from '@/components/ui/input-error';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import SelectBranch from '@/pages/source-controls/components/select-branch';
 import { useConfigs } from '@/stores/bootstrap-store';
-import { databaseServiceLabel } from '@/hooks/use-databases';
+import { databaseServiceLabel, preferredDatabaseService } from '@/hooks/use-databases';
 import { SourceControl } from '@/types/source-control';
 import { CapabilityConfiguration, ComponentOptions, EnvironmentFormData, RuntimePreset } from '@/types/application';
 import ApplicationFields, { ApplicationFormData, usableSourceControls } from './application-fields';
@@ -83,12 +83,9 @@ export default function CreateApplication({
   const branch = form.data.environment.branch;
   const preset = runtimes.find((runtime) => runtime.id === form.data.runtime);
   const server = servers.find((item) => String(item.id) === form.data.server_id);
-  const databaseServices = server?.database_services ?? [];
+  const databaseServices = [...(server?.database_services ?? [])].sort((a, b) => a.id - b.id);
   const multipleDatabaseServices = databaseServices.length > 1;
-  const databaseService =
-    databaseServices.find((item) => String(item.id) === form.data.database_service_id) ??
-    databaseServices.find((item) => item.is_default) ??
-    databaseServices.find((item) => item.name === server?.database);
+  const databaseService = preferredDatabaseService(databaseServices, form.data.database_service_id);
   const detectedVersions = detected?.runtime === form.data.runtime ? detected.versions : [];
   const detectedList = detectedVersions.join(',');
   const version = form.data.environment.runtime_version;
@@ -363,8 +360,9 @@ export default function CreateApplication({
                       </SelectTrigger>
                       <SelectContent>
                         {databaseServices.map((item) => (
-                          <SelectItem key={item.id} value={String(item.id)}>
+                          <SelectItem key={item.id} value={String(item.id)} disabled={item.status !== 'ready'}>
                             {databaseServiceLabel(configs, item, true)}
+                            {item.status !== 'ready' && <span className="text-muted-foreground"> · {item.status}</span>}
                           </SelectItem>
                         ))}
                       </SelectContent>

@@ -34,6 +34,7 @@ class ServiceResource extends JsonResource
             'icon' => config('core.service_icons')[$this->name] ?? '',
             'is_default' => $this->is_default,
             'uses_host' => $handler instanceof Database ? $handler->usesHost() : null,
+            'default_charset' => $handler instanceof Database ? $handler->defaultCharset() : null,
             'supports_networking' => $handler instanceof SupportsNetworking,
             'networking_enabled' => $handler instanceof SupportsNetworking && $handler->networkingEnabled(),
             'networking_managed' => $handler instanceof SupportsNetworking && $handler->networkingManaged(),

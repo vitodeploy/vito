@@ -519,7 +519,7 @@ export default function CreateSite({
             name="database"
             serverId={parseInt(form.data.server)}
             value={form.data.database as string}
-            onValueChange={(value) => form.setData('database', value)}
+            onValueChange={(value) => form.setData((data) => ({ ...data, database: value, database_user: '' }))}
             createWithUser={true}
             engines={field.componentProps?.engines as string[] | undefined}
             defaultCharset={field.componentProps?.defaultCharset as string | undefined}

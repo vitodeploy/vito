@@ -769,6 +769,19 @@ test('database services endpoint lists every database service of the server', fu
         ->assertJsonFragment(['name' => 'mysql', 'uses_host' => true]);
 });
 
+test('server pages share the database services of the server', function () {
+    $this->actingAs($this->user);
+
+    $postgresql = vitoPestFeatureDatabaseTestAddPostgresql();
+
+    $this->get(route('databases', $this->server))
+        ->assertSuccessful()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->has('serverDatabaseServices', 2)
+            ->where('serverDatabaseServices', fn ($services) => collect($services)->pluck('name')->sort()->values()->all() === ['mysql', 'postgresql'])
+            ->where('serverDatabaseServices', fn ($services) => collect($services)->firstWhere('id', $postgresql->id)['uses_host'] === false));
+});
+
 test('charsets and collations follow the requested database service', function () {
     $this->actingAs($this->user);
 
@@ -785,4 +798,56 @@ test('charsets and collations follow the requested database service', function (
     $this->getJson(route('databases.charsets', $this->server))
         ->assertSuccessful()
         ->assertExactJson(array_keys($this->server->database()->type_data['charsets']));
+});
+
+test('create database without a service is rejected when the default database service is not ready', function () {
+    $this->actingAs($this->user);
+    $this->server->database()->update(['status' => ServiceStatus::STOPPED]);
+    SSH::fake();
+
+    $this->post(route('databases.store', $this->server), [
+        'name' => 'my_app',
+        'charset' => 'utf8mb4',
+        'collation' => 'utf8mb4_unicode_ci',
+        'username' => 'my_user',
+        'password' => 'password',
+    ])->assertSessionHasErrors(['service_id' => 'The database service is not ready.']);
+
+    $this->assertDatabaseMissing('databases', ['name' => 'my_app']);
+    $this->assertDatabaseMissing('database_users', ['username' => 'my_user']);
+    expect(SSH::getExecutedCommands())->toBeEmpty();
+});
+
+test('a database sync keeps type data that changed after the service was read', function () {
+    $stale = $this->server->database();
+    $this->server->services()->whereKey($stale->id)->update(['type_data' => json_encode(['needs_sync' => ['databases', 'users'], 'networking' => true])]);
+    SSH::fake('');
+
+    app(SyncDatabases::class)->sync($this->server, $stale);
+
+    expect($stale->refresh()->type_data)->toMatchArray(['needs_sync' => ['users'], 'networking' => true])
+        ->and($stale->type_data)->toHaveKeys(['charsets', 'defaultCharset']);
+});
+
+test('database services expose the default charset of their engine', function () {
+    $this->actingAs($this->user);
+    $this->server->database()->update(['type_data' => [
+        'charsets' => [
+            'utf8mb3' => ['default' => 'utf8mb3_general_ci', 'list' => ['utf8mb3_general_ci']],
+            'utf8mb4' => ['default' => 'utf8mb4_0900_ai_ci', 'list' => ['utf8mb4_0900_ai_ci']],
+        ],
+        'defaultCharset' => 'utf8mb3',
+    ]]);
+    $postgresql = vitoPestFeatureDatabaseTestAddPostgresql();
+
+    $services = collect($this->getJson(route('databases.services', $this->server))->assertOk()->json())->keyBy('name');
+
+    expect($services['mysql']['default_charset'])->toBe('utf8mb4')
+        ->and($services['postgresql']['default_charset'])->toBe('UTF8');
+    $this->getJson(route('databases.collations', ['server' => $this->server, 'service' => $this->server->database()->id]))
+        ->assertJson(['default' => 'utf8mb4_0900_ai_ci']);
+});
+
+test('a database service without its default charset falls back to the stored one', function () {
+    expect($this->server->database()->handler()->defaultCharset())->toBe('utf8mb3');
 });

@@ -44,7 +44,7 @@ export default function CreateDatabaseUser({
 }) {
   const [open, setOpen] = useState(false);
   const databaseServices = useDatabaseServices(server, open);
-  const services = databaseServices.services.filter((item) => item.status === 'ready');
+  const services = databaseServices.services;
 
   const form = useForm<CreateForm>({
     service_id: '',
@@ -55,14 +55,15 @@ export default function CreateDatabaseUser({
     permission: 'admin',
   });
 
-  const service = serviceId
-    ? databaseServices.services.find((item) => item.id === serviceId)
-    : (services.find((item) => item.id.toString() === form.data.service_id) ?? services.find((item) => item.is_default) ?? services[0]);
+  const service = serviceId ? services.find((item) => item.id === serviceId) : databaseServices.preferred(services, form.data.service_id);
   const serviceUsesHost = service?.uses_host ?? usesHost;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    form.transform((data) => ({ ...data, service_id: serviceId?.toString() ?? service?.id.toString() ?? '' }));
+    if (!service) {
+      return;
+    }
+    form.transform((data) => ({ ...data, service_id: service.id.toString() }));
     form.post(`/servers/${server}/database/users`, {
       onSuccess: () => {
         form.reset();
@@ -78,8 +79,15 @@ export default function CreateDatabaseUser({
     form.setData({ ...form.data, service_id: value, remote: false, host: '' });
   };
 
+  const handleOpenChange = (value: boolean) => {
+    setOpen(value);
+    if (value && form.data.service_id) {
+      handleServiceChange('');
+    }
+  };
+
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>{children}</DialogTrigger>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
@@ -88,6 +96,7 @@ export default function CreateDatabaseUser({
         </DialogHeader>
         <Form className="p-4" id="create-database-user-form" onSubmit={submit}>
           <FormFields>
+            {!service && databaseServices.loaded && <p className="text-muted-foreground text-sm">No database service is ready on this server.</p>}
             {!serviceId && services.length > 1 ? (
               <FormField>
                 <Label htmlFor="service_id">Service</Label>
@@ -97,8 +106,9 @@ export default function CreateDatabaseUser({
                   </SelectTrigger>
                   <SelectContent>
                     {services.map((item) => (
-                      <SelectItem key={item.id} value={item.id.toString()}>
+                      <SelectItem key={item.id} value={item.id.toString()} disabled={item.status !== 'ready'}>
                         {databaseServices.label(item, true)}
+                        {item.status !== 'ready' && <span className="text-muted-foreground"> · {item.status}</span>}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -170,7 +180,7 @@ export default function CreateDatabaseUser({
               Cancel
             </Button>
           </DialogClose>
-          <Button form="create-database-user-form" type="submit" disabled={form.processing}>
+          <Button form="create-database-user-form" type="submit" disabled={form.processing || !service}>
             {form.processing && <LoaderCircle className="animate-spin" />}
             Create
           </Button>
