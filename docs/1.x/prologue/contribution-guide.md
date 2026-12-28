@@ -20,7 +20,8 @@ Major new features or features with breaking changes should always be sent to th
 
 ## Security Vulnerabilities
 
-If you discover a security vulnerability within Laravel, please send an email to Saeed Vaziry at sa.vaziry@gmail.com. All security vulnerabilities will be promptly addressed.
+If you discover a security vulnerability within VitoDeploy, please do not open a public issue. Report it privately through
+[GitHub Security Advisories](https://github.com/vitodeploy/vito/security/advisories/new) instead. All security vulnerabilities will be promptly addressed.
 
 ## Coding Style
 
@@ -32,7 +33,7 @@ And for the frontend codes you may run `npm run lint:fix` to fix your frontend c
 
 ## Code of Conduct
 
-Violations of the code of conduct should be reported to Saeed Vaziry at sa.vaziry@gmail.com.
+Violations of the code of conduct should be reported privately to a maintainer on [Discord](https://discord.gg/uZeeHZZnm5).
 
 - Participants should embrace tolerance toward differing opinions.
 - It is imperative for participants to use language and exhibit behaviors that avoid personal attacks and demeaning comments.

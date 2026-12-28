@@ -12,4 +12,5 @@
 
 ## Reporting a Vulnerability
 
-If you find a vulnerability, please do not open a public issue. Report it privately by emailing sa.vaziry@gmail.com.
+If you find a vulnerability, please do not open a public issue. Report it privately through
+[GitHub Security Advisories](https://github.com/vitodeploy/vito/security/advisories/new).

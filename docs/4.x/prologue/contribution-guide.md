@@ -67,8 +67,8 @@ Open a [question](https://github.com/vitodeploy/vito/issues/new?template=5_quest
 
 ## Security Vulnerabilities
 
-If you discover a security vulnerability within VitoDeploy, please do not open a public issue. Email Saeed Vaziry at
-sa.vaziry@gmail.com instead. All security vulnerabilities will be promptly addressed.
+If you discover a security vulnerability within VitoDeploy, please do not open a public issue. Report it privately through
+[GitHub Security Advisories](https://github.com/vitodeploy/vito/security/advisories/new) instead. All security vulnerabilities will be promptly addressed.
 
 ## Sponsoring
 
@@ -76,7 +76,7 @@ If Vito is useful to you, you can support its development by [sponsoring the pro
 
 ## Code of Conduct
 
-Violations of the code of conduct should be reported to Saeed Vaziry at sa.vaziry@gmail.com.
+Violations of the code of conduct should be reported privately to a maintainer on [Discord](https://discord.gg/uZeeHZZnm5).
 
 - Participants should embrace tolerance toward differing opinions.
 - It is imperative for participants to use language and exhibit behaviors that avoid personal attacks and demeaning
