@@ -1005,20 +1005,25 @@ test('a change made to the user during the grant check is kept', function () {
     SSH::assertNotExecutedContains('GRANT ALL PRIVILEGES ON');
 });
 
-test('an update stops when the databases of the user change during the grant check', function () {
+test('an update stops when the access of the user changes during the check', function (array $change) {
     $this->actingAs($this->user);
     SSH::fake();
     Database::factory()->create(['server_id' => $this->server, 'name' => 'app_db']);
     $databaseUser = DatabaseUser::factory()->create(['server_id' => $this->server, 'host' => 'localhost', 'permission' => 'admin', 'databases' => ['app_db']]);
     $this->mock(ValidateGrantDatabases::class)->shouldReceive('validate')->once()
-        ->andReturnUsing(fn () => DatabaseUser::query()->findOrFail($databaseUser->id)->update(['databases' => ['app_db', 'synced%']]));
+        ->andReturnUsing(fn () => DatabaseUser::query()->findOrFail($databaseUser->id)->update($change));
 
-    $this->put(route('database-users.update', ['server' => $this->server, 'databaseUser' => $databaseUser]), ['permission' => 'read'])
-        ->assertSessionHasErrors(['permission' => 'The databases of this user have just changed. Try again.']);
+    $this->put(route('database-users.update', ['server' => $this->server, 'databaseUser' => $databaseUser]), ['permission' => 'write', 'password' => 'new_password'])
+        ->assertSessionHasErrors(['permission' => 'The access of this user has just changed. Try again.']);
 
-    expect($databaseUser->refresh()->permission)->toBe(DatabaseUserPermission::ADMIN)
+    expect($databaseUser->refresh()->permission->value)->toBe($change['permission'] ?? 'admin')
+        ->and($databaseUser->password)->not->toBe('new_password')
         ->and(SSH::getExecutedCommands())->toBeEmpty();
-});
+})->with([
+    'databases' => [['databases' => ['app_db', 'synced%']]],
+    'permission' => [['permission' => 'read']],
+    'host' => [['host' => '%']],
+]);
 
 test('a user deleted during the grant check gets no access', function (string $route, array $input) {
     $this->actingAs($this->user);

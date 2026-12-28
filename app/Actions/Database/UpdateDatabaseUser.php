@@ -21,11 +21,11 @@ class UpdateDatabaseUser
     public function update(DatabaseUser $databaseUser, array $input): DatabaseUser
     {
         app(ValidateEnvironmentResource::class)->databaseUser($databaseUser);
-        $databases = $databaseUser->databases;
+        $access = $databaseUser->only(['host', 'permission', 'databases']);
         $this->validate($databaseUser, $input);
-        if ($databaseUser->refresh()->databases !== $databases) {
+        if ($databaseUser->refresh()->only(['host', 'permission', 'databases']) !== $access) {
             throw ValidationException::withMessages([
-                'permission' => __('The databases of this user have just changed. Try again.'),
+                'permission' => __('The access of this user has just changed. Try again.'),
             ]);
         }
 
