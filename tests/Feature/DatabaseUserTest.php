@@ -420,8 +420,8 @@ test('sync database users creates rows per host for mysql', function () {
     $mysqlFakeOutput = implode("\n", [
         "User\tHost\tPrivileges",
         "app\tlocalhost\tappdb",
-        "app\t127.0.0.1\tappdb,devdb",
-        "monitor\tlocalhost\tsys,performance_schema",
+        "app\t127.0.0.1\tappdb\tdevdb",
+        "monitor\tlocalhost\tsys\tperformance_schema",
     ]);
 
     SSH::fake($mysqlFakeOutput);
@@ -454,7 +454,7 @@ test('sync database users is idempotent for mysql multi host', function () {
     $mysqlFakeOutput = implode("\n", [
         "User\tHost\tPrivileges",
         "app\tlocalhost\tappdb",
-        "app\t127.0.0.1\tappdb,devdb",
+        "app\t127.0.0.1\tappdb\tdevdb",
     ]);
 
     SSH::fake($mysqlFakeOutput);
@@ -505,6 +505,51 @@ test('sync database users does not duplicate postgresql rows', function () {
         'databases' => $this->castAsJson(['appdb']),
     ]);
 });
+
+test('a synced user keeps a database name with a comma and can be linked and deleted', function (string $engine, string $output) {
+    $this->actingAs($this->user);
+
+    if ($engine === 'postgresql') {
+        vitoPestFeatureDatabaseUserTestUsePostgresql();
+    }
+
+    Database::factory()->create(['server_id' => $this->server, 'name' => 'my shop, v2']);
+
+    $databaseUser = DatabaseUser::factory()->create([
+        'server_id' => $this->server,
+        'username' => 'app',
+        'host' => $engine === 'postgresql' ? '' : 'localhost',
+        'databases' => ['my shop', 'v2'],
+    ]);
+
+    SSH::fake($output);
+
+    $this->patch(route('database-users.sync', ['server' => $this->server]))
+        ->assertSessionDoesntHaveErrors();
+
+    expect($databaseUser->refresh()->databases)->toBe(['my shop, v2']);
+
+    $this->put(route('database-users.link', [
+        'server' => $this->server,
+        'databaseUser' => $databaseUser,
+    ]), ['databases' => ['my shop, v2']])->assertSessionDoesntHaveErrors();
+
+    expect($databaseUser->refresh()->databases)->toBe(['my shop, v2']);
+
+    if ($engine === 'postgresql') {
+        SSH::assertExecutedContains(escapeshellarg(Sql::postgresConnection('my shop, v2')));
+    }
+
+    $this->delete(route('database-users.destroy', [
+        'server' => $this->server,
+        'databaseUser' => $databaseUser,
+    ]))->assertSessionDoesntHaveErrors();
+
+    $this->assertDatabaseMissing('database_users', ['id' => $databaseUser->id]);
+})->with([
+    'mysql' => ['mysql', "User\tHost\tPrivileges\napp\tlocalhost\tmy shop, v2\tperformance\\_schema"],
+    'postgresql' => ['postgresql', " username | host | databases\n----------+------+-----------\n app      |      | template1|my shop, v2|postgres\n(1 row)"],
+]);
 
 test('create database user same username different host succeeds', function () {
     $this->actingAs($this->user);

@@ -41,12 +41,12 @@ class SyncDatabaseUsers
     }
 
     /**
-     * @param  array<int, array<int, string>>  $users
+     * @param  array<int, array{string, string, array<int, string>}>  $users
      */
     public function syncService(Service $service, array $users, bool $complete = true): void
     {
         foreach ($users as $user) {
-            $databases = in_array($user[2], ['', 'NULL'], true) ? [] : explode(',', $user[2]);
+            $databases = in_array($user[2], [[''], ['NULL']], true) ? [] : $user[2];
 
             $query = $service->databaseUsers()->where('username', $user[0]);
 

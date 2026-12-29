@@ -25,10 +25,25 @@ test('get users shows the names of databases and not the patterns of grants', fu
     $database = $this->server->database();
     $database->update(['name' => $name]);
 
-    SSH::fake("User\tHost\tPrivileges\nvito\tlocalhost\tmy_db,my\\_db,a\\\\b,50\\%,performance\\_schema");
+    SSH::fake("User\tHost\tPrivileges\nvito\tlocalhost\tmy_db\tmy\\_db\ta\\\\b\t50\\%\tmy shop, v2\tperformance\\_schema");
 
-    expect($database->handler()->getUsers()[0][2])->toBe('my_db,a\\b,50%');
+    expect($database->handler()->getUsers()[0][2])->toBe(['my_db', 'a\\b', '50%', 'my shop, v2']);
 })->with(['mysql', 'mariadb']);
+
+test('get users joins the databases with the column separator of the engine', function (string $name, string $separator) {
+    $database = $this->server->database();
+    $database->update(['name' => $name]);
+
+    SSH::fake();
+
+    $database->handler()->getUsers();
+
+    SSH::assertExecutedContains($separator);
+})->with([
+    ['mysql', "SEPARATOR '\\t'"],
+    ['mariadb', "SEPARATOR '\\t'"],
+    ['postgresql', "STRING_AGG(d.datname, '|')"],
+]);
 
 /**
  * @return array<int, array<int, mixed>>
@@ -40,7 +55,7 @@ dataset('data', function () {
             '8.0',
             <<<'EOD'
                 User	Host	Privileges
-                vito	localhost	mydb,testdb
+                vito	localhost	mydb	testdb
                 mysql.infoschema	localhost	NULL
                 mysql.session	localhost	performance_schema
                 mysql.sys	localhost	sys
@@ -52,7 +67,7 @@ dataset('data', function () {
             '5.7',
             <<<'EOD'
                 User	Host	Privileges
-                vito	localhost	mydb,testdb
+                vito	localhost	mydb	testdb
                 mysql.infoschema	localhost	NULL
                 mysql.session	localhost	performance_schema
                 mysql.sys	localhost	sys
@@ -76,8 +91,8 @@ dataset('data', function () {
             <<<'EOD'
                  username | host |                databases
                 ----------+------+------------------------------------------
-                 postgres |      | template1,template0,postgres,test,vitodb
-                 vito     |      | template1,template0,postgres,test,vitodb
+                 postgres |      | template1|template0|postgres|test|vitodb
+                 vito     |      | template1|template0|postgres|test|vitodb
                 (2 rows)
                 EOD
         ],

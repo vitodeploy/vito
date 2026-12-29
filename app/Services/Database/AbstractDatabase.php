@@ -440,9 +440,12 @@ abstract class AbstractDatabase extends AbstractService implements Database
         $users = array_values(array_filter($users, fn ($users): bool => ! in_array($users[0], $this->systemUsers)));
 
         foreach ($users as $key => $user) {
-            $databases = explode(',', $this->usesHost() ? (string) preg_replace('/\\\\([\\\\_%])/', '$1', $user[2]) : $user[2]);
+            $databases = array_slice($user, 2);
+            if ($this->usesHost()) {
+                $databases = preg_replace('/\\\\([\\\\_%])/', '$1', $databases);
+            }
             $databases = array_values(array_filter(array_unique($databases), fn ($database): bool => ! in_array($database, $this->systemDbs)));
-            $users[$key][2] = implode(',', $databases);
+            $users[$key] = [$user[0], $user[1], $databases];
         }
 
         return $users;
