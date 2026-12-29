@@ -15,10 +15,11 @@ if dpkg -s php8.4-fpm > /dev/null 2>&1 && { grep -q "php8\.4-fpm\.sock" "$V_VHOS
   V_DISTRO_CODENAME="${UBUNTU_CODENAME:-${VERSION_CODENAME}}"
   V_PHP_LIST=/etc/apt/sources.list.d/php.list
   V_PHP_LIST_EXISTED=""
-  [[ -f "$V_PHP_LIST" ]] && V_PHP_LIST_EXISTED=1
+  V_PHP_LIST_OLD=""
+  [[ -f "$V_PHP_LIST" ]] && V_PHP_LIST_EXISTED=1 && V_PHP_LIST_OLD=$(cat "$V_PHP_LIST")
   V_SURY_READY=""
   V_PHP85_INSTALLED=""
-  V_MISSING_MODULES=""
+  V_MODULE_ERROR=""
   V_SWITCHED=""
   command -v gpg > /dev/null || sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y gnupg
   V_KEY_HOME=$(mktemp -d)
@@ -36,7 +37,11 @@ if dpkg -s php8.4-fpm > /dev/null 2>&1 && { grep -q "php8\.4-fpm\.sock" "$V_VHOS
     sudo apt-get update
   else
     echo "❌ packages.sury.org has no PHP 8.5 for '${V_DISTRO_CODENAME}' or could not be reached; the PHP sources are left as they were."
-    [[ -z "$V_PHP_LIST_EXISTED" ]] && sudo rm -f "$V_PHP_LIST"
+    if [[ -n "$V_PHP_LIST_EXISTED" ]]; then
+      printf '%s\n' "$V_PHP_LIST_OLD" | sudo tee "$V_PHP_LIST" > /dev/null
+    else
+      sudo rm -f "$V_PHP_LIST"
+    fi
     sudo apt-get update
   fi
   rm -rf "$V_KEY_HOME"
@@ -48,13 +53,18 @@ if dpkg -s php8.4-fpm > /dev/null 2>&1 && { grep -q "php8\.4-fpm\.sock" "$V_VHOS
     sudo systemctl stop cron
     sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y php8.5 php8.5-fpm php8.5-mbstring php8.5-gd php8.5-xml php8.5-curl php8.5-zip php8.5-bcmath php8.5-soap php8.5-redis php8.5-sqlite3 php8.5-intl $V_PHP85_EXTRA && V_PHP85_INSTALLED=1
     sudo update-alternatives --set php /usr/bin/php8.4
-    sudo systemctl start cron
+    sudo systemctl start cron || echo "⚠️ Cron did not start again. Start it with 'sudo systemctl start cron'."
     trap - EXIT INT TERM HUP
-    V_MISSING_MODULES=$(comm -23 <(php8.4 -m 2>/dev/null | sort -u) <(php8.5 -m 2>/dev/null | sort -u) | tr '\n' ' ')
+    if V_MODULES_84=$(php8.4 -m 2> /dev/null) && V_MODULES_85=$(php8.5 -m 2> /dev/null) && [[ -n "$V_MODULES_84" && -n "$V_MODULES_85" ]]; then
+      V_MISSING_MODULES=$(comm -23 <(sort -u <<< "$V_MODULES_84") <(sort -u <<< "$V_MODULES_85") | tr '\n' ' ')
+      [[ -n "${V_MISSING_MODULES// /}" ]] && V_MODULE_ERROR="PHP 8.5 is missing these PHP 8.4 modules: ${V_MISSING_MODULES}"
+    else
+      V_MODULE_ERROR="the PHP 8.4 and 8.5 module lists could not be read"
+    fi
   fi
 
   if [[ -n "$V_PHP85_INSTALLED" ]] \
-    && [[ -z "${V_MISSING_MODULES// /}" ]] \
+    && [[ -z "$V_MODULE_ERROR" ]] \
     && sudo sed -i "s/www-data/vito/g" /etc/php/8.5/fpm/pool.d/www.conf \
     && sudo sed -i "s/memory_limit = .*/memory_limit = 1G/" /etc/php/8.5/fpm/php.ini \
     && sudo sed -i "s/upload_max_filesize = .*/upload_max_filesize = 1G/" /etc/php/8.5/fpm/php.ini \
@@ -65,7 +75,8 @@ if dpkg -s php8.4-fpm > /dev/null 2>&1 && { grep -q "php8\.4-fpm\.sock" "$V_VHOS
     if { [[ -f "$V_VHOST_BACKUP" ]] || { sudo cp "$V_VHOST" "$V_VHOST_BACKUP.tmp" && sudo mv "$V_VHOST_BACKUP.tmp" "$V_VHOST_BACKUP"; }; } \
       && sudo sed -i "s/php8\.4-fpm\.sock/php8.5-fpm.sock/" "$V_VHOST" \
       && sudo nginx -t \
-      && ! sudo nginx -T 2>/dev/null | grep -q "php8\.4-fpm\.sock" \
+      && V_NGINX_DUMP=$(sudo nginx -T 2> /dev/null) \
+      && ! grep -q "php8\.4-fpm\.sock" <<< "$V_NGINX_DUMP" \
       && sudo systemctl reload nginx \
       && sudo update-alternatives --set php /usr/bin/php8.5; then
       sudo rm -f "$V_VHOST_BACKUP"
@@ -74,19 +85,22 @@ if dpkg -s php8.4-fpm > /dev/null 2>&1 && { grep -q "php8\.4-fpm\.sock" "$V_VHOS
       sudo supervisorctl restart websocket 2>/dev/null || true
       V_SWITCHED=1
       echo "✅ PHP upgraded to 8.5"
-    else
-      sudo rm -f "$V_VHOST_BACKUP.tmp"
-      [[ -f "$V_VHOST_BACKUP" ]] && sudo mv "$V_VHOST_BACKUP" "$V_VHOST"
-      sudo update-alternatives --set php /usr/bin/php8.4
-      sudo systemctl reload nginx
-      echo "❌ Vito could not switch to PHP 8.5 and keeps running on PHP 8.4. The next update retries."
     fi
-  else
-    [[ -n "${V_MISSING_MODULES// /}" ]] && echo "❌ PHP 8.5 is missing these PHP 8.4 modules: ${V_MISSING_MODULES}"
-    echo "❌ PHP 8.5 could not be installed or started; Vito keeps running on PHP 8.4. The next update retries."
   fi
 
-  if [[ -z "$V_SWITCHED" ]] && dpkg -s php8.5-fpm > /dev/null 2>&1; then
-    sudo systemctl disable --now php8.5-fpm
+  if [[ -z "$V_SWITCHED" ]]; then
+    [[ -n "$V_MODULE_ERROR" ]] && echo "❌ ${V_MODULE_ERROR}"
+    sudo rm -f "$V_VHOST_BACKUP.tmp"
+    sudo update-alternatives --set php /usr/bin/php8.4
+    if sudo systemctl enable --now php8.4-fpm \
+      && { [[ ! -f "$V_VHOST_BACKUP" ]] || sudo mv "$V_VHOST_BACKUP" "$V_VHOST"; } \
+      && ! grep -q "php8\.5-fpm\.sock" "$V_VHOST" \
+      && sudo nginx -t \
+      && sudo systemctl reload nginx; then
+      dpkg -s php8.5-fpm > /dev/null 2>&1 && sudo systemctl disable --now php8.5-fpm
+      echo "❌ Vito could not move to PHP 8.5 and keeps running on PHP 8.4. The next update retries."
+    else
+      echo "❌ Vito could not move to PHP 8.5, and Nginx could not be switched back to PHP 8.4, so PHP 8.5 FPM is left running. Fix the Nginx configuration ('sudo nginx -t') and run the update again."
+    fi
   fi
 fi
