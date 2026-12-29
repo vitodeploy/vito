@@ -9,4 +9,5 @@ storage/*.key
 storage/*.sqlite
 storage/app/key-pairs
 storage/app/server-logs
+storage/app/previous-app-keys
 storage/logs/*.log

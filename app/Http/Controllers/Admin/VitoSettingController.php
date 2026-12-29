@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Actions\Bootstrap\GetBootstrap;
+use App\Actions\Server\AppKeys;
 use App\Actions\Server\GenerateInstanceKey;
 use App\Http\Controllers\Controller;
 use Exception;
@@ -83,6 +84,8 @@ class VitoSettingController extends Controller
             $zip->addFile(app()->environmentFilePath(), '.env');
         }
 
+        $zip->addFromString(AppKeys::BACKUP_NAME, implode("\n", app(AppKeys::class)->all()));
+
         $zip->close();
 
         return $zipPath;
@@ -109,18 +112,22 @@ class VitoSettingController extends Controller
 
         $zip = new ZipArchive;
         if ($zip->open($uploadedFile->getPathname()) !== true) {
-            throw ValidationException::withMessages(['file' => 'The uploaded file is not a valid zip archive.']);
+            throw ValidationException::withMessages(['backup_file' => 'The uploaded file is not a valid zip archive.']);
         }
 
         $extractPath = $this->makeWorkspace();
         $umask = umask(0077);
+        $hasEnvironmentFile = File::exists(app()->environmentFilePath());
 
         try {
             $zip->extractTo($extractPath);
             $zip->close();
 
+            $this->ensureComplete($extractPath);
+            $appKeys = app(AppKeys::class)->fromBackup($extractPath);
+
             File::move($extractPath.'/database.sqlite', storage_path('database.sqlite'));
-            if (File::exists($extractPath.'/.env')) {
+            if ($hasEnvironmentFile && File::exists($extractPath.'/.env')) {
                 File::move($extractPath.'/.env', app()->environmentFilePath());
             }
             File::move($extractPath.'/ssh-public.key', storage_path('ssh-public.key'));
@@ -133,6 +140,7 @@ class VitoSettingController extends Controller
                 move_directory($extractPath.'/server-logs', storage_path('app/server-logs'));
             }
 
+            app(AppKeys::class)->store($appKeys);
             $this->restrictSecretPermissions();
         } finally {
             umask($umask);
@@ -143,10 +151,23 @@ class VitoSettingController extends Controller
             GetBootstrap::forgetVersion();
         }
 
-        Artisan::call('optimize');
+        Artisan::call('optimize', $hasEnvironmentFile ? [] : ['--except' => 'config']);
+        Artisan::call('queue:restart');
 
         return redirect()->route('vito-settings')
             ->with('success', 'Settings imported successfully.');
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function ensureComplete(string $extractPath): void
+    {
+        foreach (['database.sqlite', 'ssh-public.key', 'ssh-private.pem'] as $file) {
+            if (! File::exists($extractPath.'/'.$file)) {
+                throw ValidationException::withMessages(['backup_file' => "The backup has no {$file}. Upload a file made with Export, without unpacking it."]);
+            }
+        }
     }
 
     private function makeWorkspace(): string
