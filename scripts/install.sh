@@ -106,20 +106,18 @@ apt install -y nodejs
 . /etc/os-release
 export V_DISTRO_CODENAME="${UBUNTU_CODENAME:-${VERSION_CODENAME}}"
 
-if curl -fsSL "https://ppa.launchpadcontent.net/ondrej/php/ubuntu/dists/${V_DISTRO_CODENAME}/Release" -o /dev/null; then
-  export V_PHP_VERSION="8.4"
-  add-apt-repository ppa:ondrej/php -y
-  apt update
-else
-  echo "ondrej/php has no packages for '${V_DISTRO_CODENAME}'; using the distribution's PHP."
-  apt update
-  V_PHP_VERSION=$(apt-cache search --names-only '^php[0-9]+\.[0-9]+-fpm$' | grep -oE '^php[0-9]+\.[0-9]+-fpm' | grep -oE '[0-9]+\.[0-9]+' | sort -V | tail -n 1)
-  export V_PHP_VERSION
-fi
+export V_PHP_VERSION="8.5"
 
-if [[ -z "${V_PHP_VERSION}" ]]; then
-  echo "Error: could not determine a PHP version to install for '${V_DISTRO_CODENAME}'." && exit 1
-fi
+command -v gpg > /dev/null || apt install -y gnupg
+V_KEY_HOME=$(mktemp -d)
+chmod 700 "$V_KEY_HOME"
+curl -fsSL --proto '=https' --max-time 30 https://packages.sury.org/php/apt.gpg -o "$V_KEY_HOME/k"
+gpg --homedir "$V_KEY_HOME" --batch --quiet --import "$V_KEY_HOME/k"
+gpg --homedir "$V_KEY_HOME" --batch --export 15058500A0235D97F5D10063B188E2B695BD4743 > "$V_KEY_HOME/keyring.gpg"
+install -D -m 644 "$V_KEY_HOME/keyring.gpg" /usr/share/keyrings/sury-php-archive-keyring.gpg
+rm -rf "$V_KEY_HOME"
+echo "deb [signed-by=/usr/share/keyrings/sury-php-archive-keyring.gpg] https://packages.sury.org/php/ ${V_DISTRO_CODENAME} main" > /etc/apt/sources.list.d/php.list
+apt update
 
 echo "Installing PHP ${V_PHP_VERSION}..."
 apt install -y php${V_PHP_VERSION} php${V_PHP_VERSION}-fpm php${V_PHP_VERSION}-mbstring php${V_PHP_VERSION}-gd php${V_PHP_VERSION}-xml php${V_PHP_VERSION}-curl php${V_PHP_VERSION}-zip php${V_PHP_VERSION}-bcmath php${V_PHP_VERSION}-soap php${V_PHP_VERSION}-redis php${V_PHP_VERSION}-sqlite3 php${V_PHP_VERSION}-intl
