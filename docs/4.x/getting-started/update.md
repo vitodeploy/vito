@@ -20,7 +20,9 @@ What you see when an address is refused:
   a specific commit and of application environments fail with the reason.
 - **Some deploy keys and webhooks stay at the refused source control.** Remove these there by hand: the deploy key of a
   component you deleted, or of a site or an application you moved to another source control, and the webhook of a
-  repository that nothing deploys automatically any more.
+  repository that nothing deploys automatically any more. Keep the deploy key if the new connection points to the same
+  GitLab or Gitea and the same repository, for example because an instance admin connected it again. It can be the same
+  key, and removing it stops deployments.
 - **Notifications are not sent.** The channel shows a warning with the reason in the list of notification channels.
 - **Proxmox**: creating a server shows the reason. Existing servers keep running. If you delete one in Vito, its VM stays on
   Proxmox and Vito notifies you, as for every failed deletion.
