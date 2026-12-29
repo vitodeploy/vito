@@ -9,13 +9,18 @@ RUN apt-get update && apt-get upgrade -y && apt-get autoremove -y
 RUN apt-get install -y software-properties-common curl zip unzip gcc nginx redis-server git \
   cron gnupg gosu curl ca-certificates zip unzip supervisor libcap2-bin libpng-dev \
   dnsutils librsvg2-bin fswatch wget openssh-client \
-  && add-apt-repository ppa:ondrej/php -y \
+  && KEY_HOME=$(mktemp -d) \
+  && curl -fsSL --proto '=https' --max-time 30 https://packages.sury.org/php/apt.gpg -o "$KEY_HOME/k" \
+  && gpg --homedir "$KEY_HOME" --batch --quiet --import "$KEY_HOME/k" \
+  && gpg --homedir "$KEY_HOME" --batch --export 15058500A0235D97F5D10063B188E2B695BD4743 > /usr/share/keyrings/sury-php-archive-keyring.gpg \
+  && rm -rf "$KEY_HOME" \
+  && echo "deb [signed-by=/usr/share/keyrings/sury-php-archive-keyring.gpg] https://packages.sury.org/php/ noble main" > /etc/apt/sources.list.d/php.list \
   && apt-get update \
-  && apt-get install -y php8.4 php8.4-fpm php8.4-mbstring php8.4-mcrypt php8.4-gd php8.4-xml \
-  php8.4-curl php8.4-gettext php8.4-zip php8.4-bcmath php8.4-soap php8.4-redis php8.4-sqlite3 php8.4-intl
+  && apt-get install -y php8.5 php8.5-fpm php8.5-mbstring php8.5-mcrypt php8.5-gd php8.5-xml \
+  php8.5-curl php8.5-gettext php8.5-zip php8.5-bcmath php8.5-soap php8.5-redis php8.5-sqlite3 php8.5-intl
 
-COPY docker/php.ini /etc/php/8.4/cli/conf.d/99-vito.ini
-COPY docker/php.ini /etc/php/8.4/fpm/conf.d/99-vito.ini
+COPY docker/php.ini /etc/php/8.5/cli/conf.d/99-vito.ini
+COPY docker/php.ini /etc/php/8.5/fpm/conf.d/99-vito.ini
 
 RUN curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --filename=composer
 
