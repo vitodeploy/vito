@@ -42,6 +42,7 @@ final readonly class DisablePlugin
         $plugin->save();
 
         $this->cache->clear();
+        $this->cache->clearRoutes();
 
         GetBootstrap::forgetVersion();
         $newVersion = app(GetBootstrap::class)->computeVersion();

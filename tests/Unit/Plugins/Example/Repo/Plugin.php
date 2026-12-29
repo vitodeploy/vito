@@ -3,6 +3,7 @@
 namespace App\Vito\Plugins\Example\Repo;
 
 use App\Plugins\AbstractPlugin;
+use Illuminate\Support\Facades\Route;
 
 class Plugin extends AbstractPlugin
 {
@@ -33,6 +34,7 @@ class Plugin extends AbstractPlugin
     public function boot(): void
     {
         self::recordCall('boot');
+        Route::get('/example-plugin', fn () => 'example')->name('example-plugin');
     }
 
     public function enable(): void
