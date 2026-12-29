@@ -16,7 +16,11 @@ if dpkg -s php8.4-fpm > /dev/null 2>&1 && { grep -q "php8\.4-fpm\.sock" "$V_VHOS
   V_PHP_LIST=/etc/apt/sources.list.d/php.list
   V_PHP_LIST_EXISTED=""
   V_PHP_LIST_OLD=""
-  [[ -f "$V_PHP_LIST" ]] && V_PHP_LIST_EXISTED=1 && V_PHP_LIST_OLD=$(cat "$V_PHP_LIST")
+  V_PHP_LIST_READ=1
+  if [[ -f "$V_PHP_LIST" ]]; then
+    V_PHP_LIST_EXISTED=1
+    V_PHP_LIST_OLD=$(sudo cat "$V_PHP_LIST") || V_PHP_LIST_READ=""
+  fi
   V_SURY_READY=""
   V_PHP85_INSTALLED=""
   V_MODULE_ERROR=""
@@ -24,7 +28,8 @@ if dpkg -s php8.4-fpm > /dev/null 2>&1 && { grep -q "php8\.4-fpm\.sock" "$V_VHOS
   command -v gpg > /dev/null || sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y gnupg
   V_KEY_HOME=$(mktemp -d)
   chmod 700 "$V_KEY_HOME"
-  if curl -fsSL --proto '=https' --max-time 30 https://packages.sury.org/php/apt.gpg -o "$V_KEY_HOME/k" \
+  if [[ -n "$V_PHP_LIST_READ" ]] \
+    && curl -fsSL --proto '=https' --max-time 30 https://packages.sury.org/php/apt.gpg -o "$V_KEY_HOME/k" \
     && gpg --homedir "$V_KEY_HOME" --batch --quiet --import "$V_KEY_HOME/k" \
     && gpg --homedir "$V_KEY_HOME" --batch --export 15058500A0235D97F5D10063B188E2B695BD4743 > "$V_KEY_HOME/keyring.gpg" \
     && [[ -s "$V_KEY_HOME/keyring.gpg" ]] \
@@ -36,11 +41,15 @@ if dpkg -s php8.4-fpm > /dev/null 2>&1 && { grep -q "php8\.4-fpm\.sock" "$V_VHOS
     sudo rm -f /etc/apt/sources.list.d/*ondrej*php*
     sudo apt-get update
   else
-    echo "❌ packages.sury.org has no PHP 8.5 for '${V_DISTRO_CODENAME}' or could not be reached; the PHP sources are left as they were."
-    if [[ -n "$V_PHP_LIST_EXISTED" ]]; then
-      printf '%s\n' "$V_PHP_LIST_OLD" | sudo tee "$V_PHP_LIST" > /dev/null
+    if [[ -z "$V_PHP_LIST_READ" ]]; then
+      echo "❌ $V_PHP_LIST could not be read; the PHP sources are left as they were."
     else
-      sudo rm -f "$V_PHP_LIST"
+      echo "❌ packages.sury.org has no PHP 8.5 for '${V_DISTRO_CODENAME}' or could not be reached; the PHP sources are left as they were."
+      if [[ -n "$V_PHP_LIST_EXISTED" ]]; then
+        printf '%s\n' "$V_PHP_LIST_OLD" | sudo tee "$V_PHP_LIST" > /dev/null
+      else
+        sudo rm -f "$V_PHP_LIST"
+      fi
     fi
     sudo apt-get update
   fi
@@ -91,14 +100,19 @@ if dpkg -s php8.4-fpm > /dev/null 2>&1 && { grep -q "php8\.4-fpm\.sock" "$V_VHOS
   if [[ -z "$V_SWITCHED" ]]; then
     [[ -n "$V_MODULE_ERROR" ]] && echo "❌ ${V_MODULE_ERROR}"
     sudo rm -f "$V_VHOST_BACKUP.tmp"
-    sudo update-alternatives --set php /usr/bin/php8.4
+    V_CLI_RESTORED=""
+    sudo update-alternatives --set php /usr/bin/php8.4 && V_CLI_RESTORED=1
     if sudo systemctl enable --now php8.4-fpm \
       && { [[ ! -f "$V_VHOST_BACKUP" ]] || sudo mv "$V_VHOST_BACKUP" "$V_VHOST"; } \
       && ! grep -q "php8\.5-fpm\.sock" "$V_VHOST" \
       && sudo nginx -t \
       && sudo systemctl reload nginx; then
       dpkg -s php8.5-fpm > /dev/null 2>&1 && sudo systemctl disable --now php8.5-fpm
-      echo "❌ Vito could not move to PHP 8.5 and keeps running on PHP 8.4. The next update retries."
+      if [[ -n "$V_CLI_RESTORED" ]]; then
+        echo "❌ Vito could not move to PHP 8.5 and keeps running on PHP 8.4. The next update retries."
+      else
+        echo "❌ Vito could not move to PHP 8.5. Nginx is back on PHP 8.4, but the php command still points at PHP 8.5; run 'sudo update-alternatives --install /usr/bin/php php /usr/bin/php8.4 84 && sudo update-alternatives --set php /usr/bin/php8.4'. The next update retries."
+      fi
     else
       echo "❌ Vito could not move to PHP 8.5, and Nginx could not be switched back to PHP 8.4, so PHP 8.5 FPM is left running. Fix the Nginx configuration ('sudo nginx -t') and run the update again."
     fi
