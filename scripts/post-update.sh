@@ -7,51 +7,86 @@ echo "Updating the SSH key of the instance..."
 php artisan ssh-key:generate --upgrade
 
 V_VHOST=/etc/nginx/sites-available/vito
+V_VHOST_BACKUP="$V_VHOST.php84.bak"
 
-if dpkg -s php8.4-fpm > /dev/null 2>&1 && grep -q "php8\.4-fpm\.sock" "$V_VHOST" 2>/dev/null; then
+if dpkg -s php8.4-fpm > /dev/null 2>&1 && { grep -q "php8\.4-fpm\.sock" "$V_VHOST" 2>/dev/null || [[ -f "$V_VHOST_BACKUP" ]]; }; then
   echo "Upgrading PHP 8.4 to 8.5..."
   . /etc/os-release
   V_DISTRO_CODENAME="${UBUNTU_CODENAME:-${VERSION_CODENAME}}"
+  V_PHP_LIST=/etc/apt/sources.list.d/php.list
+  V_PHP_LIST_EXISTED=""
+  [[ -f "$V_PHP_LIST" ]] && V_PHP_LIST_EXISTED=1
+  V_SURY_READY=""
+  V_PHP85_INSTALLED=""
+  V_MISSING_MODULES=""
+  V_SWITCHED=""
   command -v gpg > /dev/null || sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y gnupg
   V_KEY_HOME=$(mktemp -d)
   chmod 700 "$V_KEY_HOME"
-  curl -fsSL --proto '=https' --max-time 30 https://packages.sury.org/php/apt.gpg -o "$V_KEY_HOME/k"
-  gpg --homedir "$V_KEY_HOME" --batch --quiet --import "$V_KEY_HOME/k"
-  gpg --homedir "$V_KEY_HOME" --batch --export 15058500A0235D97F5D10063B188E2B695BD4743 > "$V_KEY_HOME/keyring.gpg"
-  sudo install -D -m 644 "$V_KEY_HOME/keyring.gpg" /usr/share/keyrings/sury-php-archive-keyring.gpg
+  if curl -fsSL --proto '=https' --max-time 30 https://packages.sury.org/php/apt.gpg -o "$V_KEY_HOME/k" \
+    && gpg --homedir "$V_KEY_HOME" --batch --quiet --import "$V_KEY_HOME/k" \
+    && gpg --homedir "$V_KEY_HOME" --batch --export 15058500A0235D97F5D10063B188E2B695BD4743 > "$V_KEY_HOME/keyring.gpg" \
+    && [[ -s "$V_KEY_HOME/keyring.gpg" ]] \
+    && sudo install -D -m 644 "$V_KEY_HOME/keyring.gpg" /usr/share/keyrings/sury-php-archive-keyring.gpg \
+    && echo "deb [signed-by=/usr/share/keyrings/sury-php-archive-keyring.gpg] https://packages.sury.org/php/ ${V_DISTRO_CODENAME} main" | sudo tee "$V_PHP_LIST" > /dev/null \
+    && { sudo apt-get update || true; } \
+    && apt-cache policy php8.5-fpm | grep -q "packages.sury.org"; then
+    V_SURY_READY=1
+    sudo rm -f /etc/apt/sources.list.d/*ondrej*php*
+    sudo apt-get update
+  else
+    echo "❌ packages.sury.org has no PHP 8.5 for '${V_DISTRO_CODENAME}' or could not be reached; the PHP sources are left as they were."
+    [[ -z "$V_PHP_LIST_EXISTED" ]] && sudo rm -f "$V_PHP_LIST"
+    sudo apt-get update
+  fi
   rm -rf "$V_KEY_HOME"
-  sudo rm -f /etc/apt/sources.list.d/*ondrej*php*
-  echo "deb [signed-by=/usr/share/keyrings/sury-php-archive-keyring.gpg] https://packages.sury.org/php/ ${V_DISTRO_CODENAME} main" | sudo tee /etc/apt/sources.list.d/php.list > /dev/null
-  sudo apt-get update
-  sudo systemctl stop cron
-  sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y php8.5 php8.5-fpm php8.5-mbstring php8.5-gd php8.5-xml php8.5-curl php8.5-zip php8.5-bcmath php8.5-soap php8.5-redis php8.5-sqlite3 php8.5-intl
-  sudo update-alternatives --set php /usr/bin/php8.4
-  sudo systemctl start cron
 
-  if [[ -f /etc/php/8.5/fpm/pool.d/www.conf ]]; then
-    sudo sed -i "s/www-data/vito/g" /etc/php/8.5/fpm/pool.d/www.conf
-    sudo sed -i "s/memory_limit = .*/memory_limit = 1G/" /etc/php/8.5/fpm/php.ini
-    sudo sed -i "s/upload_max_filesize = .*/upload_max_filesize = 1G/" /etc/php/8.5/fpm/php.ini
-    sudo sed -i "s/post_max_size = .*/post_max_size = 1G/" /etc/php/8.5/fpm/php.ini
-    sudo systemctl enable php8.5-fpm
+  if [[ -n "$V_SURY_READY" ]]; then
+    V_PHP85_EXTRA=$(dpkg-query -W -f '${db:Status-Abbrev} ${Package}\n' 'php8.4-*' 2>/dev/null | awk '$1 == "ii" {print $2}' | sed 's/^php8\.4-/php8.5-/' | while read -r V_PACKAGE; do apt-cache show "$V_PACKAGE" > /dev/null 2>&1 && echo "$V_PACKAGE"; done)
+    trap 'sudo update-alternatives --set php /usr/bin/php8.4; sudo systemctl start cron' EXIT
+    trap 'exit 1' INT TERM HUP
+    sudo systemctl stop cron
+    sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y php8.5 php8.5-fpm php8.5-mbstring php8.5-gd php8.5-xml php8.5-curl php8.5-zip php8.5-bcmath php8.5-soap php8.5-redis php8.5-sqlite3 php8.5-intl $V_PHP85_EXTRA && V_PHP85_INSTALLED=1
+    sudo update-alternatives --set php /usr/bin/php8.4
+    sudo systemctl start cron
+    trap - EXIT INT TERM HUP
+    V_MISSING_MODULES=$(comm -23 <(php8.4 -m 2>/dev/null | sort -u) <(php8.5 -m 2>/dev/null | sort -u) | tr '\n' ' ')
   fi
 
-  if sudo systemctl restart php8.5-fpm && [[ -S /run/php/php8.5-fpm.sock ]]; then
-    sudo cp "$V_VHOST" "$V_VHOST.php84.bak"
-    sudo sed -i "s/php8\.4-fpm\.sock/php8.5-fpm.sock/" "$V_VHOST"
-    if sudo nginx -t && sudo systemctl reload nginx; then
-      sudo rm -f "$V_VHOST.php84.bak"
-      sudo update-alternatives --set php /usr/bin/php8.5
+  if [[ -n "$V_PHP85_INSTALLED" ]] \
+    && [[ -z "${V_MISSING_MODULES// /}" ]] \
+    && sudo sed -i "s/www-data/vito/g" /etc/php/8.5/fpm/pool.d/www.conf \
+    && sudo sed -i "s/memory_limit = .*/memory_limit = 1G/" /etc/php/8.5/fpm/php.ini \
+    && sudo sed -i "s/upload_max_filesize = .*/upload_max_filesize = 1G/" /etc/php/8.5/fpm/php.ini \
+    && sudo sed -i "s/post_max_size = .*/post_max_size = 1G/" /etc/php/8.5/fpm/php.ini \
+    && sudo systemctl enable php8.5-fpm \
+    && sudo systemctl restart php8.5-fpm \
+    && [[ -S /run/php/php8.5-fpm.sock ]]; then
+    if { [[ -f "$V_VHOST_BACKUP" ]] || { sudo cp "$V_VHOST" "$V_VHOST_BACKUP.tmp" && sudo mv "$V_VHOST_BACKUP.tmp" "$V_VHOST_BACKUP"; }; } \
+      && sudo sed -i "s/php8\.4-fpm\.sock/php8.5-fpm.sock/" "$V_VHOST" \
+      && sudo nginx -t \
+      && ! sudo nginx -T 2>/dev/null | grep -q "php8\.4-fpm\.sock" \
+      && sudo systemctl reload nginx \
+      && sudo update-alternatives --set php /usr/bin/php8.5; then
+      sudo rm -f "$V_VHOST_BACKUP"
       sudo systemctl disable --now php8.4-fpm
-      sudo supervisorctl restart worker:*
+      sudo supervisorctl restart worker:* || echo "⚠️ The workers did not restart. Run 'sudo supervisorctl status' and restart them with 'sudo supervisorctl restart worker:*'."
       sudo supervisorctl restart websocket 2>/dev/null || true
+      V_SWITCHED=1
       echo "✅ PHP upgraded to 8.5"
     else
-      sudo mv "$V_VHOST.php84.bak" "$V_VHOST"
+      sudo rm -f "$V_VHOST_BACKUP.tmp"
+      [[ -f "$V_VHOST_BACKUP" ]] && sudo mv "$V_VHOST_BACKUP" "$V_VHOST"
+      sudo update-alternatives --set php /usr/bin/php8.4
       sudo systemctl reload nginx
-      echo "❌ Nginx could not switch to PHP 8.5; Vito keeps running on PHP 8.4. The next update retries."
+      echo "❌ Vito could not switch to PHP 8.5 and keeps running on PHP 8.4. The next update retries."
     fi
   else
+    [[ -n "${V_MISSING_MODULES// /}" ]] && echo "❌ PHP 8.5 is missing these PHP 8.4 modules: ${V_MISSING_MODULES}"
     echo "❌ PHP 8.5 could not be installed or started; Vito keeps running on PHP 8.4. The next update retries."
+  fi
+
+  if [[ -z "$V_SWITCHED" ]] && dpkg -s php8.5-fpm > /dev/null 2>&1; then
+    sudo systemctl disable --now php8.5-fpm
   fi
 fi

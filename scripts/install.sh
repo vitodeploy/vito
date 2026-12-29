@@ -114,6 +114,9 @@ chmod 700 "$V_KEY_HOME"
 curl -fsSL --proto '=https' --max-time 30 https://packages.sury.org/php/apt.gpg -o "$V_KEY_HOME/k"
 gpg --homedir "$V_KEY_HOME" --batch --quiet --import "$V_KEY_HOME/k"
 gpg --homedir "$V_KEY_HOME" --batch --export 15058500A0235D97F5D10063B188E2B695BD4743 > "$V_KEY_HOME/keyring.gpg"
+if [[ ! -s "$V_KEY_HOME/keyring.gpg" ]]; then
+  echo "Could not download the packages.sury.org signing key" && exit 1
+fi
 install -D -m 644 "$V_KEY_HOME/keyring.gpg" /usr/share/keyrings/sury-php-archive-keyring.gpg
 rm -rf "$V_KEY_HOME"
 echo "deb [signed-by=/usr/share/keyrings/sury-php-archive-keyring.gpg] https://packages.sury.org/php/ ${V_DISTRO_CODENAME} main" > /etc/apt/sources.list.d/php.list
