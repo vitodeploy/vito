@@ -4,11 +4,13 @@ namespace App\Actions\Database;
 
 use App\Enums\DatabaseStatus;
 use App\Enums\DatabaseUserPermission;
+use App\Enums\ServiceStatus;
 use App\Models\Database;
 use App\Models\Server;
 use App\Models\Service;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class CreateDatabase
 {
@@ -20,17 +22,19 @@ class CreateDatabase
         if ($defer) {
             Validator::make($input, array_fill_keys(['user', 'existing_user_id', 'username', 'password'], ['prohibited']))->validate();
         }
-        $this->validate($server, $input);
+        $service = $this->resolveService($server, $input);
+        $this->validate($server, $service, $input);
 
         $existingUser = ! empty($input['user']) && ! empty($input['existing_user_id'])
             ? $server->databaseUsers()->findOrFail($input['existing_user_id'])
             : null;
         if ($existingUser) {
-            app(ValidateGrantDatabases::class)->validate($server, $existingUser->databases ?? [], 'existing_user_id');
+            app(ValidateGrantDatabases::class)->validate($service, $existingUser->databases ?? [], 'existing_user_id');
         }
 
         $database = new Database([
             'server_id' => $server->id,
+            'service_id' => $service->id,
             'charset' => $input['charset'],
             'collation' => $input['collation'],
             'name' => $input['name'],
@@ -54,6 +58,7 @@ class CreateDatabase
 
         if (! $hasCreatedUser && (isset($input['username']) && $input['username'])) {
             app(CreateDatabaseUser::class)->create($server, [
+                'service_id' => $service->id,
                 'username' => $input['username'],
                 'password' => $input['password'],
                 'permission' => DatabaseUserPermission::ADMIN->value,
@@ -63,10 +68,51 @@ class CreateDatabase
         return $database;
     }
 
+    /**
+     * @param  array<string, mixed>  $input
+     *
+     * @throws ValidationException
+     */
+    public function resolveService(Server $server, array $input): Service
+    {
+        Validator::make($input, [
+            'service_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('services', 'id')
+                    ->where('server_id', $server->id)
+                    ->where('type', 'database')
+                    ->where('status', ServiceStatus::READY->value),
+            ],
+        ])->validate();
+
+        /** @var ?Service $service */
+        $service = $server->databaseServices()->find($input['service_id'] ?? null) ?? $server->database();
+        if (! $service) {
+            throw ValidationException::withMessages([
+                'service_id' => __('There is no database service on this server.'),
+            ]);
+        }
+        if ($service->status !== ServiceStatus::READY) {
+            throw ValidationException::withMessages([
+                'service_id' => __('The database service is not ready.'),
+            ]);
+        }
+
+        return $service;
+    }
+
+    /**
+     * @throws ValidationException
+     */
     public function provision(Database $database): void
     {
-        /** @var Service $service */
-        $service = $database->server->database();
+        $service = $database->service;
+        if (! $service) {
+            throw ValidationException::withMessages([
+                'service_id' => __('The database service of this database is no longer installed.'),
+            ]);
+        }
         /** @var \App\Services\Database\Database $handler */
         $handler = $service->handler();
         $handler->create($database->name, $database->charset, $database->collation);
@@ -74,7 +120,10 @@ class CreateDatabase
         $database->save();
     }
 
-    private function validate(Server $server, array $input): void
+    /**
+     * @param  array<string, mixed>  $input
+     */
+    private function validate(Server $server, Service $service, array $input): void
     {
         $rules = [
             'name' => [
@@ -106,7 +155,7 @@ class CreateDatabase
             $rules['existing_user_id'] = [
                 'required',
                 'integer',
-                Rule::exists('database_users', 'id')->where('server_id', $server->id),
+                Rule::exists('database_users', 'id')->where('server_id', $server->id)->where('service_id', $service->id),
             ];
         }
 

@@ -10,6 +10,7 @@ use App\Models\NotificationChannel;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\ServerProvider;
+use App\Models\Service;
 use App\Models\Site;
 use App\Models\SourceControl;
 use App\Models\User;
@@ -92,6 +93,13 @@ class GetResourceOptions
                 ['name'],
                 fn (Database $database): string => $database->name,
                 fn (Database $database): string => $database->server->name,
+            ],
+            'database_service' => [
+                [Server::class, $project],
+                Service::query()->with('server')->where('type', 'database')->whereIn('server_id', $serverIds)->when($parent, fn (Builder $q) => $q->where('server_id', $parent)),
+                ['name', 'version'],
+                fn (Service $service): string => config("service.services.{$service->name}.label", $service->name).' '.$service->version,
+                fn (Service $service): string => $service->server->name.($service->is_default ? ' · default' : ''),
             ],
             'database_user' => [
                 [Server::class, $project],

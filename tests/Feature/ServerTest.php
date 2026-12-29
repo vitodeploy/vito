@@ -428,6 +428,52 @@ test('cannot create debian server with an unavailable service version', function
     [OperatingSystem::DEBIAN12, 'valkey', 'memory_database', 'latest', 'Valkey latest is not available on Debian 12.'],
 ]);
 
+test('create server with several database services keeps one default', function () {
+    $this->actingAs($this->user);
+
+    Storage::fake();
+    SSH::fake('user_not_found');
+    Queue::fake();
+
+    $this->post(route('servers.store'), [
+        'provider' => Custom::id(),
+        'name' => 'multi-db',
+        'ip' => '8.8.8.8',
+        'port' => '22',
+        'os' => OperatingSystem::UBUNTU24->value,
+        'services' => [
+            ['name' => 'mysql', 'type' => 'database', 'version' => '8.4'],
+            ['name' => 'postgresql', 'type' => 'database', 'version' => '17'],
+        ],
+    ])->assertSessionDoesntHaveErrors();
+
+    /** @var Server $server */
+    $server = Server::query()->where('name', 'multi-db')->firstOrFail();
+
+    expect($server->databaseServices()->count())->toBe(2)
+        ->and($server->databaseServices()->where('is_default', 1)->pluck('name')->all())->toBe(['mysql']);
+});
+
+test('cannot create server with mysql and mariadb', function () {
+    $this->actingAs($this->user);
+
+    SSH::fake();
+
+    $this->post(route('servers.store'), [
+        'provider' => Custom::id(),
+        'name' => 'clash',
+        'ip' => '8.8.8.8',
+        'port' => '22',
+        'os' => OperatingSystem::UBUNTU24->value,
+        'services' => [
+            ['name' => 'mysql', 'type' => 'database', 'version' => '8.4'],
+            ['name' => 'mariadb', 'type' => 'database', 'version' => '11.8'],
+        ],
+    ])->assertSessionHasErrors(['services' => 'MySQL and MariaDB cannot be installed side by side: their apt packages conflict.']);
+
+    $this->assertDatabaseMissing('servers', ['name' => 'clash']);
+});
+
 test('cannot create ubuntu 26 server with an unavailable service version', function () {
     $this->actingAs($this->user);
 

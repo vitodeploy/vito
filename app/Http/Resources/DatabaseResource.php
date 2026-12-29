@@ -17,6 +17,8 @@ class DatabaseResource extends JsonResource
         return [
             'id' => $this->id,
             'server_id' => $this->server_id,
+            'service_id' => $this->service_id,
+            'service_name' => $this->service?->name,
             'name' => $this->name,
             'collation' => $this->collation,
             'charset' => $this->charset,

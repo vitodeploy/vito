@@ -2,7 +2,7 @@
 
 namespace App\Actions\Database;
 
-use App\Models\Server;
+use App\Models\Service;
 use App\Services\Database\Database;
 use Illuminate\Validation\ValidationException;
 
@@ -17,10 +17,10 @@ class ValidateGrantDatabases
      *
      * @throws ValidationException
      */
-    public function validate(Server $server, array $databases, string $field): void
+    public function validate(Service $service, array $databases, string $field): void
     {
         /** @var Database $handler */
-        $handler = $server->database()->handler();
+        $handler = $service->handler();
         $refused = $handler->ungrantableDatabases($databases);
 
         if ($refused !== []) {

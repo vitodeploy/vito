@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label';
 import InputError from '@/components/ui/input-error';
 import { MultiSelect } from '@/components/multi-select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { useDatabaseServices } from '@/hooks/use-databases';
 
 export default function LinkDatabaseUserDialog({
   open,
@@ -24,7 +25,10 @@ export default function LinkDatabaseUserDialog({
   const page = usePage<{
     databases: Database[];
   }>();
-  const isKnown = (name: string) => page.props.databases.some((database) => database.name === name);
+  const databaseServices = useDatabaseServices(databaseUser.server_id, open);
+  const service = databaseServices.services.find((item) => item.id === databaseUser.service_id);
+  const serviceDatabases = page.props.databases.filter((database) => database.service_id === databaseUser.service_id);
+  const isKnown = (name: string) => serviceDatabases.some((database) => database.name === name);
   const unknownDatabases = databaseUser.databases.filter((name) => name && !isKnown(name));
   const form = useForm<{
     databases: string[];
@@ -32,7 +36,7 @@ export default function LinkDatabaseUserDialog({
     databases: databaseUser.databases.filter(isKnown),
   });
 
-  const databases = page.props.databases.map((database) => ({
+  const databases = serviceDatabases.map((database) => ({
     value: database.name,
     label: database.name,
   }));
@@ -69,6 +73,9 @@ export default function LinkDatabaseUserDialog({
                 placeholder="Select database"
                 maxCount={5}
               />
+              {service && databaseServices.services.length > 1 && (
+                <p className="text-muted-foreground text-sm">Showing {databaseServices.label(service)} databases</p>
+              )}
               <InputError className="mt-2 wrap-anywhere" message={form.errors.databases} />
             </FormField>
           </FormFields>

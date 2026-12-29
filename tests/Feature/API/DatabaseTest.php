@@ -3,6 +3,7 @@
 use App\Enums\DatabaseStatus;
 use App\Facades\SSH;
 use App\Models\Database;
+use App\Models\Server;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 
@@ -82,4 +83,49 @@ test('delete database', function () {
     ]))
         ->assertSuccessful()
         ->assertNoContent();
+});
+
+test('create database rejects a database service of another server', function () {
+    Sanctum::actingAs($this->user, ['read', 'write']);
+
+    SSH::fake();
+
+    $otherServer = Server::factory()->create([
+        'user_id' => $this->user->id,
+        'project_id' => $this->server->project_id,
+    ]);
+    $otherService = $this->server->database()->replicate();
+    $otherService->server_id = $otherServer->id;
+    $otherService->save();
+
+    $this->json('POST', route('api.projects.servers.databases.create', [
+        'project' => $this->server->project,
+        'server' => $this->server,
+    ]), [
+        'name' => 'database',
+        'charset' => 'utf8mb4',
+        'collation' => 'utf8mb4_unicode_ci',
+        'service_id' => $otherService->id,
+    ])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors('service_id');
+
+    $this->assertDatabaseMissing('databases', ['name' => 'database']);
+});
+
+test('databases list exposes the owning service', function () {
+    Sanctum::actingAs($this->user, ['read', 'write']);
+
+    $database = Database::factory()->create(['server_id' => $this->server]);
+
+    $this->json('GET', route('api.projects.servers.databases', [
+        'project' => $this->server->project,
+        'server' => $this->server,
+    ]))
+        ->assertSuccessful()
+        ->assertJsonFragment([
+            'name' => $database->name,
+            'service_id' => $this->server->database()->id,
+            'service_name' => 'mysql',
+        ]);
 });

@@ -336,6 +336,14 @@ class Server extends AbstractModel
     }
 
     /**
+     * @return HasMany<Service, covariant $this>
+     */
+    public function databaseServices(): HasMany
+    {
+        return $this->services()->where('type', 'database');
+    }
+
+    /**
      * @return HasMany<Database, covariant $this>
      */
     public function databases(): HasMany
@@ -520,6 +528,7 @@ class Server extends AbstractModel
             $service = $this->services()
                 ->where('type', $type)
                 ->whereIn('status', [ServiceStatus::READY, ServiceStatus::STOPPED])
+                ->orderBy('id')
                 ->first();
             if ($service) {
                 $service->is_default = true;

@@ -11,6 +11,7 @@ use App\Http\Resources\DatabaseResource;
 use App\Http\Resources\DatabaseUserResource;
 use App\Models\DatabaseUser;
 use App\Models\Server;
+use App\Models\Service;
 use App\Services\Database\Database;
 use App\Tables\Servers\DatabaseUserTable;
 use Illuminate\Http\RedirectResponse;
@@ -35,14 +36,20 @@ class DatabaseUserController extends Controller
     {
         $this->authorize('viewAny', [DatabaseUser::class, $server]);
 
-        /** @var Database $handler */
-        $handler = $server->database()->handler();
+        $services = $server->databaseServices()->get();
+        $usesHost = $services->contains(function (Service $service): bool {
+            /** @var Database $handler */
+            $handler = $service->handler();
+
+            return $handler->usesHost();
+        });
 
         return Inertia::render('database-users/index', [
-            'databases' => DatabaseResource::collection($server->databases()->get()),
-            'usesHost' => $handler->usesHost(),
+            'databases' => DatabaseResource::collection($server->databases()->with('service')->get()),
+            'usesHost' => $usesHost,
             'databaseUsers' => DatabaseUserTable::make($server->databaseUsers())
-                ->withHost($handler->usesHost())
+                ->withHost($usesHost)
+                ->withService($services->count() > 1)
                 ->paginate(),
         ]);
     }

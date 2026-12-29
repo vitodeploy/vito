@@ -4,6 +4,7 @@ namespace Database\Factories;
 
 use App\Enums\DatabaseStatus;
 use App\Models\Database;
+use App\Models\Server;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -20,5 +21,14 @@ class DatabaseFactory extends Factory
             'name' => $this->faker->userName,
             'status' => DatabaseStatus::READY,
         ];
+    }
+
+    public function configure(): static
+    {
+        return $this->afterMaking(function (Database $model): void {
+            if (! array_key_exists('service_id', $model->getAttributes())) {
+                $model->service_id = Server::query()->find($model->server_id)?->database()?->id;
+            }
+        });
     }
 }

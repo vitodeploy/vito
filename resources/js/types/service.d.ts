@@ -12,6 +12,7 @@ export interface Service {
   type: string;
   type_data: {
     extensions?: string[];
+    defaultCharset?: string;
     [key: string]: unknown;
   };
   config_paths?: ConfigPath[];
@@ -20,6 +21,8 @@ export interface Service {
   installed_version?: string;
   unit: number;
   is_default: boolean;
+  uses_host: boolean | null;
+  default_charset: string | null;
   status: string;
   status_color: 'gray' | 'success' | 'info' | 'warning' | 'danger';
   supports_networking: boolean;
@@ -32,4 +35,15 @@ export interface Service {
   created_at: string;
   updated_at: string;
   [key: string]: unknown;
+}
+
+export interface DatabaseService {
+  id: number;
+  server_id: number;
+  name: string;
+  version: string;
+  status: string;
+  is_default: boolean;
+  uses_host: boolean | null;
+  default_charset: string | null;
 }

@@ -47,6 +47,10 @@ interface Database extends ServiceInterface
      */
     public function getCharsets(): array;
 
+    public function defaultCharset(): string;
+
+    public function defaultCollation(string $charset): string;
+
     /**
      * @return array<int, array<string>>
      */

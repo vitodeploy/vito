@@ -22,6 +22,7 @@ import DynamicField from '@/components/ui/dynamic-field';
 import DatabaseSelect from '@/pages/databases/components/database-select';
 import DatabaseUserSelect from '@/pages/database-users/components/database-user-select';
 import IsolatedUserSelect from '@/pages/sites/components/isolated-user-select';
+import { useDatabases } from '@/hooks/use-databases';
 import SelectRepo from '@/pages/source-controls/components/select-repo';
 import SelectBranch from '@/pages/source-controls/components/select-branch';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -108,6 +109,8 @@ export default function CreateSite({
     queryFn: async () => (await axios.get(`/servers/${serverId}/isolated-users`)).data,
     enabled: !!serverId,
   });
+  const databasesQuery = useDatabases(serverId, !!form.data.database);
+  const selectedDatabaseServiceId = databasesQuery.data?.find((database) => database.id.toString() === form.data.database)?.service_id ?? undefined;
 
   useEffect(() => {
     if (userManuallyEdited) return;
@@ -516,8 +519,9 @@ export default function CreateSite({
             name="database"
             serverId={parseInt(form.data.server)}
             value={form.data.database as string}
-            onValueChange={(value) => form.setData('database', value)}
+            onValueChange={(value) => form.setData((data) => ({ ...data, database: value, database_user: '' }))}
             createWithUser={true}
+            engines={field.componentProps?.engines as string[] | undefined}
             defaultCharset={field.componentProps?.defaultCharset as string | undefined}
             defaultCollation={field.componentProps?.defaultCollation as string | undefined}
           />
@@ -535,6 +539,7 @@ export default function CreateSite({
             key={`field-${field.name}`}
             name="database_user"
             serverId={parseInt(form.data.server)}
+            serviceId={selectedDatabaseServiceId}
             value={form.data.database_user as string}
             onValueChange={(value) => form.setData('database_user', value)}
             create={false}

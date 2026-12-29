@@ -17,6 +17,7 @@ class DatabaseUserResource extends JsonResource
         return [
             'id' => $this->id,
             'server_id' => $this->server_id,
+            'service_id' => $this->service_id,
             'username' => $this->username,
             'databases' => $this->databases,
             'host' => $this->host,

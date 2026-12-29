@@ -79,10 +79,11 @@ You can install new services from the [Supported Services](#supported-services) 
 
 Vito enables you to uninstall services that you don't want.
 
-For example, you want to change your database from Mysql to PostgreSQL. You will need to uninstall Mysql first and then
-install PostgreSQL.
+A server can run several database services of different engines, for example MySQL and PostgreSQL, so you can install
+PostgreSQL next to MySQL without uninstalling it. MySQL and MariaDB can't be installed on the same server. See
+[Multiple database services](./database.md#multiple-database-services).
 
 :::warning
 You cannot uninstall a service that is being used by other resources. For example, you cannot uninstall Nginx if you
-already have sites running on the server.
+already have sites running on the server, or a database service that still has databases, users or backups.
 :::

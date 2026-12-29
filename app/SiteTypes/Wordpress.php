@@ -6,6 +6,8 @@ use App\Exceptions\SSHError;
 use App\Models\Database;
 use App\Models\DatabaseUser;
 use App\Models\Site;
+use App\Services\Database\Mariadb;
+use App\Services\Database\Mysql;
 use Closure;
 use Illuminate\Validation\Rule;
 
@@ -38,6 +40,10 @@ class Wordpress extends PHPSite
 
     public function createRules(array $input): array
     {
+        $server = $this->site->server;
+        $mysqlServiceIds = $server->databaseServices()->whereIn('name', [Mysql::id(), Mariadb::id()])->pluck('id');
+        $databaseServiceId = $server->databases()->whereKey($input['database'] ?? null)->value('service_id');
+
         return [
             'php_version' => [
                 'required',
@@ -52,16 +58,16 @@ class Wordpress extends PHPSite
             ],
             'database' => [
                 'required',
-                Rule::exists('databases', 'id')->where(fn ($query) => $query->where('server_id', $this->site->server_id)),
-                function (string $attribute, mixed $value, Closure $fail): void {
-                    if (! $this->site->server->database()) {
-                        $fail(__('Database is not installed'));
+                Rule::exists('databases', 'id')->where(fn ($query) => $query->where('server_id', $this->site->server_id)->whereIn('service_id', $mysqlServiceIds)),
+                function (string $attribute, mixed $value, Closure $fail) use ($mysqlServiceIds): void {
+                    if ($mysqlServiceIds->isEmpty()) {
+                        $fail(__('WordPress needs a MySQL or MariaDB database service.'));
                     }
                 },
             ],
             'database_user' => [
                 'required',
-                Rule::exists('database_users', 'id')->where(fn ($query) => $query->where('server_id', $this->site->server_id)),
+                Rule::exists('database_users', 'id')->where(fn ($query) => $query->where('server_id', $this->site->server_id)->where('service_id', $databaseServiceId)),
             ],
         ];
     }

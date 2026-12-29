@@ -4,22 +4,26 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { SelectTriggerProps } from '@radix-ui/react-select';
 import { Button } from '@/components/ui/button';
 import { LoaderCircleIcon, PlusIcon } from 'lucide-react';
-import CreateDatabaseUser from './create-database-user';
+import { useDialog } from '@/hooks/use-dialog';
+import { useDialogStore } from '@/stores/dialog-store';
 import { DatabaseUser } from '@/types/database-user';
 import { Badge } from '@/components/ui/badge';
 
 export default function DatabaseUserSelect({
   serverId,
+  serviceId,
   value,
   onValueChange,
   create = true,
   ...props
 }: {
   serverId: number;
+  serviceId?: number;
   value: string;
   create?: boolean;
   onValueChange: (value: string) => void;
 } & SelectTriggerProps) {
+  const dialog = useDialog();
   const query = useQuery<DatabaseUser[]>({
     queryKey: ['database-users', serverId],
     queryFn: async () => {
@@ -36,12 +40,14 @@ export default function DatabaseUserSelect({
         <SelectContent>
           <SelectGroup>
             {query.isSuccess &&
-              query.data.map((databaseUser: DatabaseUser) => (
-                <SelectItem key={`db-${databaseUser.username}`} value={databaseUser.id.toString()}>
-                  {databaseUser.username}
-                  <Badge variant="outline">{databaseUser.permission}</Badge>
-                </SelectItem>
-              ))}
+              query.data
+                .filter((databaseUser: DatabaseUser) => serviceId === undefined || databaseUser.service_id === serviceId)
+                .map((databaseUser: DatabaseUser) => (
+                  <SelectItem key={`db-${databaseUser.username}`} value={databaseUser.id.toString()}>
+                    {databaseUser.username}
+                    <Badge variant="outline">{databaseUser.permission}</Badge>
+                  </SelectItem>
+                ))}
           </SelectGroup>
         </SelectContent>
       </Select>
@@ -49,11 +55,19 @@ export default function DatabaseUserSelect({
         <LoaderCircleIcon />
       </Button>
       {create && (
-        <CreateDatabaseUser server={serverId} onDatabaseUserCreated={() => query.refetch()}>
-          <Button variant="outline">
-            <PlusIcon />
-          </Button>
-        </CreateDatabaseUser>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() =>
+            (useDialogStore.getState().active ? dialog.databaseUserCreate.openNested : dialog.databaseUserCreate.open)({
+              server: serverId,
+              serviceId,
+              onDatabaseUserCreated: () => query.refetch(),
+            })
+          }
+        >
+          <PlusIcon />
+        </Button>
       )}
     </div>
   );

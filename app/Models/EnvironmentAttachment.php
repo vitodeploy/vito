@@ -75,7 +75,7 @@ class EnvironmentAttachment extends AbstractModel
 
     public function service(): ?Service
     {
-        return $this->attachable instanceof Database ? $this->server->database() : $this->attachable;
+        return $this->attachable instanceof Database ? $this->attachable->service : $this->attachable;
     }
 
     public function kind(): string
@@ -93,6 +93,7 @@ class EnvironmentAttachment extends AbstractModel
     {
         return self::query()->where('server_id', $service->server_id)
             ->where('attachable_type', $service->type === 'database' ? (new Database)->getMorphClass() : $service->getMorphClass())
-            ->when($service->type !== 'database', fn (Builder $query) => $query->where('attachable_id', $service->id));
+            ->when($service->type !== 'database', fn (Builder $query) => $query->where('attachable_id', $service->id))
+            ->when($service->type === 'database', fn (Builder $query) => $query->whereHasMorph('attachable', [Database::class], fn (Builder $query) => $query->withTrashed()->where('service_id', $service->id)));
     }
 }
