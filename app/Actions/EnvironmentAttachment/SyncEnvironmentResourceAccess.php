@@ -140,6 +140,7 @@ class SyncEnvironmentResourceAccess
             }
             if ($handler instanceof Postgresql) {
                 app(CreateDatabaseUser::class)->create($attachment->server, [
+                    'service_id' => $attachment->attachable->service_id,
                     'username' => $attachment->credentials['username'],
                     'password' => $attachment->credentials['password'], 'host' => 'localhost',
                 ], [$attachment->attachable->name], $attachment);
@@ -159,6 +160,7 @@ class SyncEnvironmentResourceAccess
             $entry = $attachment->access[$component->id];
             if ($attachment->attachable instanceof Database) {
                 $user = app(CreateDatabaseUser::class)->create($attachment->server, [
+                    'service_id' => $attachment->attachable->service_id,
                     'username' => AttachmentVariables::username($attachment, $component),
                     'password' => $attachment->credentials['password'], 'host' => $entry['host'],
                 ], [$attachment->attachable->name], $attachment);

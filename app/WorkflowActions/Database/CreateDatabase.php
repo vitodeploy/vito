@@ -5,6 +5,7 @@ namespace App\WorkflowActions\Database;
 use App\DTOs\DynamicField;
 use App\Models\Database;
 use App\Models\Server;
+use App\Services\Database\Database as DatabaseHandler;
 use App\WorkflowActions\AbstractWorkflowAction;
 
 class CreateDatabase extends AbstractWorkflowAction
@@ -13,9 +14,10 @@ class CreateDatabase extends AbstractWorkflowAction
     {
         return [
             DynamicField::make('server_id')->resource('server')->label('Server'),
+            DynamicField::make('database_service_id')->resource('database_service', 'server_id')->label('Database Service')->description('Optional. Defaults to the first installed database service on the server'),
             DynamicField::make('name')->text()->label('Database Name'),
-            DynamicField::make('charset')->text()->label('Charset')->default('utf8mb4')->half(),
-            DynamicField::make('collation')->text()->label('Collation')->default('utf8mb4_general_ci')->half(),
+            DynamicField::make('charset')->text()->label('Charset')->description("Optional. Defaults to the service's default")->half(),
+            DynamicField::make('collation')->text()->label('Collation')->description("Optional. Defaults to the service's default")->half(),
             DynamicField::make('username')->text()->label('Username')->description('Optional, creates a database user with access to this database'),
             DynamicField::make('password')->passwordWithToggle()->label('Password'),
         ];
@@ -25,6 +27,7 @@ class CreateDatabase extends AbstractWorkflowAction
     {
         return [
             'server_id' => 'The ID of the server where the database was created',
+            'used_database_service_id' => 'The ID of the database service used',
             'database_name' => 'The name of the created database',
             'database_id' => 'The ID of the created database',
             'database_user_id' => 'The ID of the created database user (if a user was created)',
@@ -39,10 +42,27 @@ class CreateDatabase extends AbstractWorkflowAction
 
         $this->authorize('create', [Database::class, $server]);
 
+        unset($input['service_id']);
+        if (! empty($input['database_service_id'])) {
+            $input['service_id'] = $input['database_service_id'];
+        }
+
+        if (empty($input['charset']) || empty($input['collation'])) {
+            $service = $server->databaseServices()->find($input['service_id'] ?? null) ?? $server->database();
+            $handler = $service?->handler();
+            if (empty($input['charset'])) {
+                $input['charset'] = $handler instanceof DatabaseHandler ? $handler->defaultCharset() : '';
+            }
+            if (empty($input['collation'])) {
+                $input['collation'] = $handler instanceof DatabaseHandler ? $handler->defaultCollation($input['charset']) : '';
+            }
+        }
+
         $database = app(\App\Actions\Database\CreateDatabase::class)->create($server, $input);
 
         $outputs = [
             'server_id' => $server->id,
+            'used_database_service_id' => $database->service_id,
             'database_name' => $database->name,
             'database_id' => $database->id,
         ];

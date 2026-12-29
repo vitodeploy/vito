@@ -153,3 +153,19 @@ test('full deployments snapshot attachment membership and env generation honors 
     expect(implode("\n", $uploads))->toContain('DATABASE_URL=')->not->toContain('LATER_DATABASE_URL=');
     expect($other->fresh())->not->toBeNull();
 });
+
+test('a postgresql database on a mixed server gets the postgresql connection and port', function () {
+    $this->application->update(['runtime' => 'laravel']);
+    $postgresql = $this->server->services()->create(['type' => 'database', 'name' => 'postgresql', 'version' => '17', 'status' => 'ready', 'is_default' => 0]);
+    $database = Database::factory()->for($this->server)->create(['name' => 'pg_data', 'service_id' => $postgresql->id]);
+
+    $attachment = app(AttachDatabase::class)->attach($this->environment, ['server_id' => $this->server->id, 'database_id' => $database->id]);
+
+    $values = ComponentVariables::resolve($this->component->fresh());
+    expect($values['DB_CONNECTION']['value'])->toBe('pgsql')
+        ->and($values['DATABASE_PORT']['value'])->toBe('5432')
+        ->and($attachment->service()->id)->toBe($postgresql->id)
+        ->and($attachment->service()->handler()->networkingPort())->toBe(5432)
+        ->and(EnvironmentAttachment::forService($postgresql)->pluck('id')->all())->toBe([$attachment->id])
+        ->and(EnvironmentAttachment::forService($this->server->database())->exists())->toBeFalse();
+});

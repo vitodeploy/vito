@@ -3,8 +3,10 @@
 use App\Actions\Database\DeleteDatabase;
 use App\Actions\EnvironmentAttachment\AttachDatabase;
 use App\Actions\EnvironmentAttachment\DetachEnvironmentResource;
+use App\Actions\EnvironmentAttachment\GetEnvironmentResourceOptions;
 use App\Actions\EnvironmentAttachment\SyncEnvironmentResourceAccess;
 use App\Enums\ComponentStatus;
+use App\Enums\ServiceStatus;
 use App\Enums\UserRole;
 use App\Events\SocketEvent;
 use App\Exceptions\SSHCommandError;
@@ -162,4 +164,40 @@ test('resource panel only resolves attachments of the routed environment', funct
     $this->get(route('environments.show', [$this->application, $this->environment]))->assertSuccessful()
         ->assertInertia(fn (AssertableInertia $page) => $page->where('resource', null));
     $this->getJson(route('environments.show', [Application::factory()->create(), $this->environment, 'resource' => $attachment->id]))->assertNotFound();
+});
+
+test('attaching a database of a service that is not the default uses that service', function () {
+    $postgresql = $this->server->services()->create(['type' => 'database', 'name' => 'postgresql', 'version' => '17', 'status' => 'ready', 'is_default' => 0]);
+    $database = Database::factory()->for($this->server)->create(['name' => 'pg_data', 'service_id' => $postgresql->id]);
+
+    $this->postJson($this->url.'/database', ['server_id' => $this->server->id, 'service_id' => $this->server->database()->id, 'database_id' => $database->id])
+        ->assertUnprocessable()->assertJsonValidationErrors('database_id');
+    $this->post($this->url.'/database', ['server_id' => $this->server->id, 'database_id' => $database->id])->assertSessionHasNoErrors();
+
+    $attachment = $this->environment->attachments()->sole();
+    expect(app(SyncEnvironmentResourceAccess::class)->sync($attachment))->toBeTrue()
+        ->and($attachment->databaseUsers()->pluck('service_id')->unique()->all())->toBe([$postgresql->id]);
+    SSH::assertExecutedContains('sudo -u postgres psql');
+});
+
+test('resource options resolve the default collation of the engine', function () {
+    $postgresql = $this->server->services()->create([
+        'type' => 'database', 'name' => 'postgresql', 'version' => '17', 'status' => ServiceStatus::READY, 'is_default' => 0,
+        'type_data' => ['charsets' => ['UTF8' => ['default' => null, 'list' => ['C', 'C.utf8', 'POSIX']]]],
+    ]);
+
+    $services = collect(app(GetEnvironmentResourceOptions::class)->get($this->environment)['services']);
+
+    expect($services->firstWhere('id', $postgresql->id)['charsets'])->toBe(['UTF8' => ['default' => 'C.utf8', 'list' => ['C', 'C.utf8', 'POSIX']]]);
+});
+
+test('resource options list database names taken on any service of the server', function () {
+    $postgresql = $this->server->services()->create(['type' => 'database', 'name' => 'postgresql', 'version' => '17', 'status' => ServiceStatus::READY, 'is_default' => 0]);
+    Database::factory()->for($this->server)->create(['name' => 'pg_data', 'service_id' => $postgresql->id]);
+
+    $services = collect(app(GetEnvironmentResourceOptions::class)->get($this->environment)['services']);
+
+    expect($services->firstWhere('id', $postgresql->id)['databases'])->toBe([['id' => Database::query()->where('name', 'pg_data')->value('id'), 'name' => 'pg_data']])
+        ->and($services->firstWhere('id', $postgresql->id)['taken_names'])->toEqualCanonicalizing(['app_data', 'pg_data'])
+        ->and($services->firstWhere('id', $this->server->database()->id)['taken_names'])->toEqualCanonicalizing(['app_data', 'pg_data']);
 });

@@ -26,6 +26,8 @@ class Postgresql extends AbstractDatabase implements HasLogs, SupportsNetworking
 
     protected string $defaultCharset = 'UTF8';
 
+    protected string $defaultCollation = 'C.utf8';
+
     protected int $headerLines = 2;
 
     protected string $separator = '|';
@@ -182,7 +184,7 @@ class Postgresql extends AbstractDatabase implements HasLogs, SupportsNetworking
      */
     public function deleteUser(string $username, string $host): void
     {
-        $attachment = $this->service->server->databaseUsers()->where('username', $username)->where('host', $host)->first()?->environmentAttachment;
+        $attachment = $this->service->databaseUsers()->where('username', $username)->where('host', $host)->first()?->environmentAttachment;
         foreach ($this->userDatabases($username, $host) as $database) {
             if ($attachment) {
                 $this->service->server->ssh()->exec(view($this->getScriptView('reassign-user'), [
@@ -216,7 +218,7 @@ class Postgresql extends AbstractDatabase implements HasLogs, SupportsNetworking
      */
     private function reconcilePrivileges(string $database, array $revokeOnly = []): void
     {
-        $roster = $this->service->server->databaseUsers()
+        $roster = $this->service->databaseUsers()
             ->with('environmentAttachment')
             ->get()
             ->filter(fn (DatabaseUser $user): bool => $user->environment_attachment_id === null || $user->status === DatabaseUserStatus::READY)
@@ -267,7 +269,7 @@ class Postgresql extends AbstractDatabase implements HasLogs, SupportsNetworking
      */
     private function userDatabases(string $username, string $host): array
     {
-        $user = $this->service->server->databaseUsers()
+        $user = $this->service->databaseUsers()
             ->where('username', $username)
             ->where('host', $host)
             ->first();

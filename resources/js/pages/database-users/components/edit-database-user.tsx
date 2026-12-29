@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { useDatabaseServices } from '@/hooks/use-databases';
 
 export default function EditDatabaseUser({
   open,
@@ -23,6 +24,9 @@ export default function EditDatabaseUser({
   databaseUser: DatabaseUser;
   usesHost?: boolean;
 }) {
+  const { services } = useDatabaseServices(databaseUser.server_id, open);
+  const service = services.find((item) => item.id === databaseUser.service_id) ?? services.find((item) => item.is_default);
+  const serviceUsesHost = service?.uses_host ?? usesHost;
   const form = useForm<{
     password: string;
     remote: boolean;
@@ -72,7 +76,7 @@ export default function EditDatabaseUser({
               <InputError className="wrap-anywhere" message={form.errors.permission} />
             </FormField>
 
-            {usesHost && (
+            {serviceUsesHost && (
               <>
                 <FormField>
                   <div className="flex items-center space-x-3">

@@ -23,7 +23,7 @@ class Mysql extends AbstractDatabase implements HasLogs, SupportsNetworking
         'mysql.infoschema',
     ];
 
-    protected string $defaultCharset = 'utf8mb3';
+    protected string $defaultCharset = 'utf8mb4';
 
     public static function id(): string
     {

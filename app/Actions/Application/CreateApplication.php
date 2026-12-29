@@ -24,6 +24,7 @@ class CreateApplication
             'environment' => ['required', 'array'],
             'server_id' => ['nullable', 'integer', 'min:1'],
             'database' => ['sometimes', 'boolean'],
+            'database_service_id' => ['nullable', 'integer'],
             'auto_deploy' => ['sometimes', 'boolean'],
         ])->validate();
 

@@ -28,6 +28,9 @@ Navigate to the `Backups` section in the server's menu and click on the `Create 
   <img src="../images/servers/server-backups-create.light.webp" alt="The create backup form" width="768" height="600" loading="lazy" />
 </picture>
 
+On a server with more than one database service, the databases are grouped by service. The chosen database decides
+which engine takes the backup.
+
 Vito will backup the selected databases into the connected storage provider automatically when you choose one of the predefined intervals.
 
 Database dumps are streamed directly into a compressed `.sql.gz` archive as they are created. Nothing uncompressed is written to disk first, so backups use minimal space on your server and upload faster. MySQL and MariaDB dumps are taken with a consistent, non-locking snapshot (`--single-transaction`), so backing up your transactional (InnoDB) tables does not interrupt your application. Non-transactional engines such as MyISAM are not covered by this snapshot and may briefly lock during the dump.
@@ -87,6 +90,10 @@ Select the target database and then click on the `Restore` button.
 :::tip
 You can restore a database backup to another database.
 :::
+
+The target list only shows databases of the engine the backup was taken from. A MySQL backup can't be restored into a
+PostgreSQL database.
+
 
 :::warning
 Everything in a backup file runs with full database rights on the target server: as the `root` user on MySQL and MariaDB, and as the superuser `postgres` on PostgreSQL. Restore a backup to another server only if you trust the server it was taken from.

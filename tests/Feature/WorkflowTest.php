@@ -1,6 +1,7 @@
 <?php
 
 use App\DTOs\WorkflowActionDTO;
+use App\Enums\ServiceStatus;
 use App\Enums\UserRole;
 use App\Enums\WorkflowRunStatus;
 use App\Events\SocketEvent;
@@ -14,6 +15,7 @@ use App\Models\NotificationChannel;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\ServerProvider;
+use App\Models\Service;
 use App\Models\Site;
 use App\Models\SourceControl;
 use App\Models\User;
@@ -458,6 +460,7 @@ test('workflow resources never expose records outside the current project', func
         'site' => [Site::factory()->create(['server_id' => $server->id, 'domain' => 'foreign.test'])->id, $server->id],
         'database' => [Database::factory()->create(['server_id' => $server->id])->id, $server->id],
         'database_user' => [DatabaseUser::factory()->create(['server_id' => $server->id])->id, $server->id],
+        'database_service' => [Service::factory()->create(['server_id' => $server->id, 'type' => 'database', 'name' => 'mysql', 'version' => '8.4'])->id, $server->id],
         'domain' => [$domain->id, null],
         'dns_record' => [DNSRecord::factory()->create(['domain_id' => $domain->id])->id, $domain->id],
         'notification_channel' => [NotificationChannel::factory()->create(['user_id' => $this->user->id, 'project_id' => $otherProject->id])->id, null],
@@ -468,7 +471,27 @@ test('workflow resources never expose records outside the current project', func
     $values = collect($this->getJson(route('workflows.resources', array_filter(['resource' => $resource, 'selected' => $foreign[0], 'parent' => $foreign[1]])))->assertSuccessful()->json())->pluck('value');
 
     expect($values)->not->toContain((string) $foreign[0]);
-})->with(['server', 'site', 'database', 'database_user', 'domain', 'dns_record', 'notification_channel', 'source_control', 'server_provider']);
+})->with(['server', 'site', 'database', 'database_user', 'database_service', 'domain', 'dns_record', 'notification_channel', 'source_control', 'server_provider']);
+
+test('workflow database service resources are filtered by server and labelled by engine', function () {
+    $this->actingAs($this->user);
+
+    $postgresql = $this->server->services()->create([
+        'type' => 'database',
+        'name' => 'postgresql',
+        'version' => '17',
+        'status' => ServiceStatus::READY,
+        'is_default' => 0,
+    ]);
+    $other = Server::factory()->create(['user_id' => $this->user->id, 'project_id' => $this->server->project_id]);
+    Service::factory()->create(['server_id' => $other->id, 'type' => 'database', 'name' => 'mariadb', 'version' => '11.8']);
+
+    $options = collect($this->getJson(route('workflows.resources', ['resource' => 'database_service', 'parent' => $this->server->id]))->assertSuccessful()->json());
+
+    expect($options->pluck('value')->sort()->values()->all())->toBe([(string) $this->server->database()->id, (string) $postgresql->id])
+        ->and($options->firstWhere('value', (string) $postgresql->id))->toMatchArray(['label' => 'PostgreSQL 17', 'description' => $this->server->name])
+        ->and($options->firstWhere('value', (string) $this->server->database()->id)['description'])->toBe($this->server->name.' · default');
+});
 
 test('workflow resources only list a project to its members', function (?UserRole $role, bool $visible) {
     $member = User::factory()->create(['is_admin' => false, 'current_project_id' => $this->user->current_project_id]);

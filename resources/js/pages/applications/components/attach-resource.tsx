@@ -53,7 +53,7 @@ export default function AttachResource({
       .toLowerCase()
       .slice(0, 56);
     let name = base;
-    for (let suffix = 2; selected?.databases.some((database) => database.name === name); suffix++) name = `${base}_${suffix}`;
+    for (let suffix = 2; selected?.taken_names.includes(name); suffix++) name = `${base}_${suffix}`;
     return name;
   };
   const preselected = services.length === 1 ? services[0] : services.find((item) => options.component_server_ids.includes(item.server_id));
@@ -79,8 +79,15 @@ export default function AttachResource({
       redis
         ? { service_id: data.service_id, alias: data.alias }
         : data.mode === 'existing'
-          ? { server_id: data.server_id, database_id: data.database_id, alias: data.alias }
-          : { server_id: data.server_id, name: data.name, charset: data.charset, collation: data.collation, alias: data.alias },
+          ? { server_id: data.server_id, service_id: data.service_id, database_id: data.database_id, alias: data.alias }
+          : {
+              server_id: data.server_id,
+              service_id: data.service_id,
+              name: data.name,
+              charset: data.charset,
+              collation: data.collation,
+              alias: data.alias,
+            },
     );
     form.post(`/applications/${application.id}/environments/${environment.id}/resources/${redis ? 'redis' : 'database'}`, {
       onSuccess: () => onOpenChange(false),

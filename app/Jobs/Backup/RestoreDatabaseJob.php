@@ -11,13 +11,13 @@ use App\Http\Resources\BackupFileResource;
 use App\Models\BackupFile;
 use App\Models\Database;
 use App\Models\ServerLog;
-use App\Models\Service;
 use App\Notifications\RestoreFailed;
 use App\Traits\UniqueQueue;
 use Exception;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Throwable;
 
 class RestoreDatabaseJob implements ShouldQueue
@@ -49,8 +49,7 @@ class RestoreDatabaseJob implements ShouldQueue
                 return;
             }
 
-            /** @var Service $service */
-            $service = $this->database->server->database();
+            $service = $this->database->service ?? throw new RuntimeException('The database service of this database is no longer installed.');
             /** @var \App\Services\Database\Database $databaseHandler */
             $databaseHandler = $service->handler();
             $databaseHandler->restoreBackup($this->backupFile, $this->database->name);
