@@ -16,9 +16,10 @@ existing site** until you review and enable the new template. Read the
 :::
 
 :::info
-Vito 4.x keeps the same server stack as 3.x (PHP 8.4, Nginx, PHP-FPM, Redis, Supervisor), so no PHP,
-Redis, or Node.js changes are required when upgrading from 3.x. The only new piece of infrastructure
-is the **WebSocket server** that powers the live terminal and realtime updates.
+Vito 4.x keeps the same server stack as 3.x (Nginx, PHP-FPM, Redis, Supervisor). The update script moves
+PHP 8.4 to 8.5 for you, so no manual PHP, Redis, or Node.js changes are required when upgrading from 3.x.
+The only new piece of infrastructure is the **WebSocket server** that powers the live terminal and realtime
+updates.
 :::
 
 ## Upgrade Docker Installation

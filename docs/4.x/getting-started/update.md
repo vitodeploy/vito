@@ -48,6 +48,14 @@ The script discards any local changes, checks out the latest stable `4.x` tag, i
 migrations, clears and rebuilds the cache, and restarts the workers.
 
 :::info
+If your instance still runs PHP 8.4, the update moves it to PHP 8.5 from packages.sury.org and switches Nginx and the
+workers over. PHP 8.4 stays installed but its FPM service is stopped. Any extra PHP 8.4 extensions you installed are
+installed for PHP 8.5 too. PHP 8.5 starts with fresh `php.ini` and pool files, so copy any custom settings from
+`/etc/php/8.4` to `/etc/php/8.5` yourself. If a step fails, Vito keeps running on PHP 8.4 and the next update tries
+again.
+:::
+
+:::info
 By default the script only updates to stable releases. To update to pre-releases, pass the `--beta` or
 `--alpha` flag:
 

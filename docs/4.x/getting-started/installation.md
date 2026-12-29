@@ -134,7 +134,7 @@ Vito can be installed on a **fresh** Ubuntu server with only one single command.
 
 ### Requirements
 
-- Ubuntu 24.04 LTS Only
+- Ubuntu 24.04 LTS or 26.04 LTS
 - 1 GB Memory
 - 1 CPU
 - 80 and 443 ports should be open
