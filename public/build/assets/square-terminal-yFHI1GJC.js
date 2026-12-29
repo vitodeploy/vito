@@ -1,0 +1,1 @@
+import{n as e}from"./rolldown-runtime-COiEfhsA.js";import{t}from"./createLucideIcon-Ca7_NNo6.js";var n=e({__iconNode:()=>r,default:()=>i}),r=[[`path`,{d:`m7 11 2-2-2-2`,key:`1lz0vl`}],[`path`,{d:`M11 13h4`,key:`1p7l4v`}],[`rect`,{width:`18`,height:`18`,x:`3`,y:`3`,rx:`2`,ry:`2`,key:`1m3agn`}]],i=t(`SquareTerminal`,r);export{n,i as t};

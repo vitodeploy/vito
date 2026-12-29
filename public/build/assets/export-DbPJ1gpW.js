@@ -1,0 +1,1 @@
+import{t as e}from"./jsx-runtime-DePvh3-m.js";import{t}from"./download-BmNrJWqT.js";import{t as n}from"./button-CjMNr7uC.js";var r=e();function i(){return(0,r.jsxs)(n,{onClick:()=>{window.open(`/admin/vito/export`,`_blank`)},children:[(0,r.jsx)(t,{}),`Export`]})}export{i as default};

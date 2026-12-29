@@ -1,0 +1,1 @@
+import{C as e}from"./app-Dk25j36i.js";var t=e(e=>({isFocused:!1,setFocused:t=>e({isFocused:t})}));export{t};

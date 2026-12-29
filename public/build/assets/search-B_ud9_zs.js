@@ -1,0 +1,1 @@
+import{n as e}from"./rolldown-runtime-COiEfhsA.js";import{t}from"./createLucideIcon-Ca7_NNo6.js";var n=e({__iconNode:()=>r,default:()=>i}),r=[[`circle`,{cx:`11`,cy:`11`,r:`8`,key:`4ej97u`}],[`path`,{d:`m21 21-4.3-4.3`,key:`1qie3q`}]],i=t(`Search`,r);export{n,i as t};

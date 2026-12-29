@@ -1,0 +1,1 @@
+import{t as e}from"./jsx-runtime-DePvh3-m.js";import{t}from"./utils-sAZbO5xF.js";var n=e();function r({className:e,children:r}){return(0,n.jsx)(`div`,{className:t(`container mx-auto space-y-5 px-4 py-5`,e),children:r})}export{r as t};

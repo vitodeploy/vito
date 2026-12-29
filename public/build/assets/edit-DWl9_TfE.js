@@ -1,0 +1,1 @@
+import{t as e}from"./jsx-runtime-DePvh3-m.js";import{t}from"./use-dialog-pp-BAtse.js";import{a as n}from"./dropdown-menu-BZahSYsI.js";var r=e();function i({serverProvider:e}){let i=t();return(0,r.jsx)(n,{onSelect:()=>i.serverProviderEdit.open({serverProvider:e}),children:`Edit`})}export{i as default};
