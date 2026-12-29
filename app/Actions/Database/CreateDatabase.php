@@ -29,6 +29,7 @@ class CreateDatabase
             ? $server->databaseUsers()->findOrFail($input['existing_user_id'])
             : null;
         if ($existingUser) {
+            app(ValidateKnownDatabases::class)->validate($service, $existingUser->databases ?? [], 'existing_user_id');
             app(ValidateGrantDatabases::class)->validate($service, $existingUser->databases ?? [], 'existing_user_id');
         }
 
