@@ -1,4 +1,4 @@
-import { LucideIcon } from 'lucide-react';
+import type { IconNode, LucideIcon } from 'lucide-react';
 import type { Server } from '@/types/server';
 import type { DatabaseService } from '@/types/service';
 import { Project } from '@/types/project';
@@ -33,6 +33,19 @@ export interface NavItem {
   hidden?: boolean;
   external?: boolean;
   badge?: string;
+  order?: number;
+  pluginKey?: string;
+  pluginIconNode?: IconNode | null;
+}
+
+export interface PluginNavigationItem {
+  name: string;
+  label: string;
+  url: string;
+  icon: string;
+  icon_node?: IconNode | null;
+  order: number;
+  location: 'main' | 'server' | 'site';
 }
 
 export interface Configs {
@@ -145,6 +158,7 @@ export interface Configs {
     installed: boolean;
   };
   tooling: ToolingDescriptor[];
+  navigation_items: PluginNavigationItem[];
   dashboard_urls: {
     horizon: string;
     logs: string;

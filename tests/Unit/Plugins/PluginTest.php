@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Bootstrap\GetBootstrap;
 use App\Actions\Plugins\BootPlugins;
 use App\Actions\Plugins\DisablePlugin;
 use App\Actions\Plugins\DiscoverPlugins;
@@ -11,18 +12,40 @@ use App\Actions\Plugins\Github\GetReleaseInfo;
 use App\Actions\Plugins\Github\InstallGithubPlugin;
 use App\Actions\Plugins\Github\UpdateGithubPlugin;
 use App\Actions\Plugins\InstallPlugin;
+use App\Actions\Plugins\PluginCache;
 use App\Actions\Plugins\UninstallPlugin;
 use App\DTOs\GitHub\AuthorDto;
 use App\DTOs\GitHub\ReleaseDto;
 use App\Models\Plugin;
 use App\Models\PluginError;
+use App\Plugins\AbstractPlugin;
+use App\Plugins\RegisterNavigationItem;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Routing\RouteCollection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
 
 uses(RefreshDatabase::class);
+
+class NavigationPlugin extends AbstractPlugin
+{
+    public function boot(): void
+    {
+        RegisterNavigationItem::make('working')->register();
+    }
+}
+
+class FailingNavigationPlugin extends AbstractPlugin
+{
+    public function boot(): void
+    {
+        RegisterNavigationItem::make('failing')->register();
+        RegisterNavigationItem::make('out-of-range')->order(951)->register();
+    }
+}
 
 beforeEach(function () {
     $this->repoUrl = 'https://github.com/RichardAnderson/VitoOctanePlugin';
@@ -151,6 +174,16 @@ function vitoPestUnitPluginsPluginTestCreateFakePlugin(): Plugin
     $discovery->handle();
 
     return Plugin::where('folder', $folder)->first();
+}
+
+function vitoPestUnitPluginsPluginTestCreateEnabledPlugin(string $class): Plugin
+{
+    return Plugin::query()->create([
+        'folder' => $class,
+        'namespace' => $class,
+        'is_installed' => true,
+        'is_enabled' => true,
+    ]);
 }
 
 test('can install plugin', function () {
@@ -445,3 +478,57 @@ test('update checks only strip a .git suffix from the repository name', function
 
     expect($plugin->fresh()->updates_available)->toBeTrue();
 })->with('github plugin urls');
+
+test('navigation items accept an order from 0 to 950', function (int $order) {
+    RegisterNavigationItem::make('item')->order($order)->register();
+
+    expect(RegisterNavigationItem::get()['item']['order'])->toBe($order);
+})->with([0, 950]);
+
+test('navigation items reject an order outside 0 to 950', function (int $order) {
+    expect(fn () => RegisterNavigationItem::make('item')->order($order)->register())
+        ->toThrow(RuntimeException::class, 'between 0 and 950');
+
+    expect(RegisterNavigationItem::get())->toBe([]);
+})->with([-1, 951]);
+
+test('navigation items reject a duplicate name', function () {
+    RegisterNavigationItem::make('item')->register();
+
+    expect(fn () => RegisterNavigationItem::make('item')->register())
+        ->toThrow(RuntimeException::class, 'already exists');
+});
+
+test('booting plugins clears navigation items left in the config', function () {
+    RegisterNavigationItem::make('stale')->register();
+    app(PluginCache::class)->clear();
+
+    app(BootPlugins::class)->handle();
+
+    expect(RegisterNavigationItem::get())->toBe([]);
+});
+
+test('a plugin that fails to boot leaves no navigation item and clears the bootstrap version', function () {
+    $working = vitoPestUnitPluginsPluginTestCreateEnabledPlugin(NavigationPlugin::class);
+    $failing = vitoPestUnitPluginsPluginTestCreateEnabledPlugin(FailingNavigationPlugin::class);
+    app(PluginCache::class)->clear();
+    Cache::forever(GetBootstrap::VERSION_CACHE_KEY, 'stale');
+
+    app(BootPlugins::class)->handle();
+
+    expect(array_keys(RegisterNavigationItem::get()))->toBe(['working']);
+    expect($working->fresh()->is_enabled)->toBeTrue();
+    expect($failing->fresh()->is_enabled)->toBeFalse();
+    expect(PluginError::where('plugin_id', $failing->id)->count())->toBe(1);
+    expect(Cache::has(GetBootstrap::VERSION_CACHE_KEY))->toBeFalse();
+});
+
+test('updating a github plugin clears the bootstrap version', function () {
+    Http::fake();
+    $plugin = vitoPestUnitPluginsPluginTestInstallDemoPlugin();
+    Cache::forever(GetBootstrap::VERSION_CACHE_KEY, 'stale');
+
+    app(UpdateGithubPlugin::class)->handle($plugin);
+
+    expect(Cache::has(GetBootstrap::VERSION_CACHE_KEY))->toBeFalse();
+});

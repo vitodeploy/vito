@@ -2,7 +2,9 @@
 
 namespace App\Actions\Plugins;
 
+use App\Actions\Bootstrap\GetBootstrap;
 use App\Models\PluginError;
+use App\Plugins\RegisterNavigationItem;
 use Illuminate\Support\Facades\Route;
 use Throwable;
 
@@ -15,18 +17,24 @@ final readonly class BootPlugins
 
     public function handle(): void
     {
+        config([RegisterNavigationItem::CONFIG_KEY => []]);
+
         $plugins = $this->cache->get();
         $booted = [];
 
         foreach ($plugins as $plugin) {
+            $navigationItems = RegisterNavigationItem::get();
+
             try {
                 $instance = $this->getInstance->handle($plugin);
                 $instance->boot();
                 $booted[] = $plugin;
             } catch (Throwable $exception) {
+                config([RegisterNavigationItem::CONFIG_KEY => $navigationItems]);
                 $plugin->is_enabled = false;
                 $plugin->save();
                 PluginError::createFromException($exception, $plugin);
+                GetBootstrap::forgetVersion();
             }
         }
 
