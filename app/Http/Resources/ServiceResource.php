@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\Service;
+use App\Services\Database\Database;
 use App\Services\SupportsNetworking;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -32,6 +33,8 @@ class ServiceResource extends JsonResource
             'status_color' => $this->status->getColor(),
             'icon' => config('core.service_icons')[$this->name] ?? '',
             'is_default' => $this->is_default,
+            'uses_host' => $handler instanceof Database ? $handler->usesHost() : null,
+            'default_charset' => $handler instanceof Database ? $handler->defaultCharset() : null,
             'supports_networking' => $handler instanceof SupportsNetworking,
             'networking_enabled' => $handler instanceof SupportsNetworking && $handler->networkingEnabled(),
             'networking_managed' => $handler instanceof SupportsNetworking && $handler->networkingManaged(),

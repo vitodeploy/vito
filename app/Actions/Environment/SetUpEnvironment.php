@@ -9,6 +9,7 @@ use App\ComponentCapabilities\Web;
 use App\Enums\ComponentType;
 use App\Models\Environment;
 use App\Models\Server;
+use App\Services\Database\Database;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -34,7 +35,7 @@ class SetUpEnvironment
         ]);
 
         if (($input['database'] ?? false) && $server) {
-            $this->attachDatabase($environment, $server);
+            $this->attachDatabase($environment, $server, $input['database_service_id'] ?? null);
         }
 
         $environment->refresh();
@@ -46,11 +47,11 @@ class SetUpEnvironment
         }
     }
 
-    private function attachDatabase(Environment $environment, Server $server): void
+    private function attachDatabase(Environment $environment, Server $server, mixed $serviceId): void
     {
-        $charsets = $server->database()?->type_data['charsets'] ?? [];
-        $charset = isset($charsets['utf8mb4']) ? 'utf8mb4' : ($server->database()?->type_data['defaultCharset'] ?? '');
-        $collations = $charsets[$charset] ?? [];
+        $service = $server->databaseServices()->find($serviceId) ?? $server->database();
+        $handler = $service?->handler();
+        $charset = $handler instanceof Database ? $handler->defaultCharset() : '';
         $base = Str::limit(Str::slug($environment->application->name.' '.$environment->slug, '_'), 56, '') ?: 'app';
         $name = $base;
         for ($suffix = 2; $server->databases()->where('name', $name)->exists(); $suffix++) {
@@ -60,9 +61,10 @@ class SetUpEnvironment
         try {
             app(AttachDatabase::class)->attach($environment, [
                 'server_id' => $server->id,
+                'service_id' => $serviceId,
                 'name' => $name,
                 'charset' => $charset,
-                'collation' => $collations['default'] ?? ($collations['list'][0] ?? ''),
+                'collation' => $handler instanceof Database ? $handler->defaultCollation($charset) : '',
             ]);
         } catch (ValidationException $e) {
             throw ValidationException::withMessages(['database' => $e->validator->errors()->all()]);

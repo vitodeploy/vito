@@ -22,7 +22,6 @@ export default function DialogHost() {
   const active = useDialogStore((s) => s.active);
   const instanceId = useDialogStore((s) => s.instanceId);
   const nested = useDialogStore((s) => s.nested);
-  const nestedId = useDialogStore((s) => s.nestedId);
 
   useEffect(() => {
     return router.on('navigate', () => {
@@ -40,13 +39,9 @@ export default function DialogHost() {
           if (useDialogStore.getState().instanceId === id) useDialogStore.getState().close();
         }}
       />
-      <HostedDialog
-        dialog={nested}
-        id={nestedId}
-        onClose={(id) => {
-          if (useDialogStore.getState().nestedId === id) useDialogStore.getState().closeNested();
-        }}
-      />
+      {nested.map((item) => (
+        <HostedDialog key={item.id} dialog={item.dialog} id={item.id} onClose={(id) => useDialogStore.getState().closeNested(id)} />
+      ))}
     </>
   );
 }

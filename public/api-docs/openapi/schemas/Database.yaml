@@ -6,6 +6,16 @@ properties:
   server_id:
     type: integer
     example: 1
+  service_id:
+    type: integer
+    nullable: true
+    description: ID of the database service that owns this database
+    example: 1
+  service_name:
+    type: string
+    nullable: true
+    description: Engine of the database service that owns this database
+    example: 'mysql'
   name:
     type: string
     example: 'my_database'

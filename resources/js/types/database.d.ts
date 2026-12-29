@@ -1,6 +1,8 @@
 export interface Database {
   id: number;
   server_id: number;
+  service_id: number | null;
+  service_name: string | null;
   name: string;
   collation: string;
   charset: string;

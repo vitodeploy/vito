@@ -8,7 +8,6 @@ import { Button } from '@/components/ui/button';
 import ServerLayout from '@/layouts/server/layout';
 import { VitoTable } from '@/components/vito-table';
 import { BookOpenIcon, MoreVerticalIcon, PlusIcon } from 'lucide-react';
-import CreateDatabaseUser from '@/pages/database-users/components/create-database-user';
 import SyncUsers from '@/pages/database-users/components/sync-users';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useDialog } from '@/hooks/use-dialog';
@@ -41,12 +40,10 @@ export default function DatabaseUsers() {
               </Button>
             </a>
             <SyncUsers server={page.props.server} />
-            <CreateDatabaseUser server={page.props.server.id} usesHost={usesHost}>
-              <Button>
-                <PlusIcon />
-                <span className="hidden lg:block">Create</span>
-              </Button>
-            </CreateDatabaseUser>
+            <Button onClick={() => dialog.databaseUserCreate.open({ server: page.props.server.id, usesHost })}>
+              <PlusIcon />
+              <span className="hidden lg:block">Create</span>
+            </Button>
           </div>
         </HeaderContainer>
 

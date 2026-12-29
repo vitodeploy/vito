@@ -54,6 +54,7 @@ final readonly class UninstallPlugin
         $plugin->delete();
 
         $this->cache->clear();
+        $this->cache->clearRoutes();
 
         GetBootstrap::forgetVersion();
         $newVersion = app(GetBootstrap::class)->computeVersion();

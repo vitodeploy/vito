@@ -12,7 +12,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { useForm } from '@inertiajs/react';
-import React, { FormEventHandler, useEffect, useState } from 'react';
+import React, { FormEventHandler, useEffect, useRef, useState } from 'react';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import InputError from '@/components/ui/input-error';
@@ -335,7 +335,15 @@ export default function CreateServer({
   const createFields = configs.server_provider.providers[form.data.provider]?.create_form ?? [];
   const visibleFields = createFields.filter((field) => !field.componentProps?.plan || field.componentProps.plan === form.data.plan);
 
+  const abortRef = useRef<AbortController | null>(null);
+  const renewSignal = () => {
+    abortRef.current?.abort();
+    abortRef.current = new AbortController();
+    return abortRef.current.signal;
+  };
+
   const selectCombinedProvider = async (value: string) => {
+    abortRef.current?.abort();
     form.clearErrors();
     form.setData('region', '');
     form.setData('plan', '');
@@ -372,9 +380,12 @@ export default function CreateServer({
   const [regions, setRegions] = useState<{ [key: string]: string }>({});
   const fetchRegions = async (serverProvider: number) => {
     try {
-      const regions = await axios.get(`/settings/server-providers/${serverProvider}/regions`);
+      const regions = await axios.get(`/settings/server-providers/${serverProvider}/regions`, { signal: renewSignal() });
       setRegions(regions.data);
     } catch (error) {
+      if (axios.isCancel(error)) {
+        return;
+      }
       setRegions({});
       toast.error(axios.isAxiosError(error) && error.response?.data?.message ? error.response.data.message : 'Failed to fetch regions');
     }
@@ -389,9 +400,14 @@ export default function CreateServer({
   const [plans, setPlans] = useState<{ [key: string]: string | PlanOption }>({});
   const fetchPlans = async (serverProvider: number, region: string) => {
     try {
-      const plans = await axios.get(`/settings/server-providers/${serverProvider}/regions/${encodeURIComponent(region)}/plans`);
+      const plans = await axios.get(`/settings/server-providers/${serverProvider}/regions/${encodeURIComponent(region)}/plans`, {
+        signal: renewSignal(),
+      });
       setPlans(plans.data);
     } catch (error) {
+      if (axios.isCancel(error)) {
+        return;
+      }
       setPlans({});
       toast.error(axios.isAxiosError(error) && error.response?.data?.message ? error.response.data.message : 'Failed to fetch plans');
     }

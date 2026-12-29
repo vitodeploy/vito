@@ -151,6 +151,7 @@ export interface EnvironmentResourceOptions {
     server_id: number;
     server_name: string;
     databases: { id: number; name: string }[];
+    taken_names: string[];
     charsets: Record<string, { default: string | null; list: string[] }>;
     default_charset: string;
   }[];
@@ -208,7 +209,13 @@ export interface ComponentBackend {
 export type BackendTarget = { id: number; name: string; server_name: string };
 
 export interface ComponentOptions {
-  servers: { id: number; name: string; services: Record<string, string[]>; database: string | null }[];
+  servers: {
+    id: number;
+    name: string;
+    services: Record<string, string[]>;
+    database: string | null;
+    database_services: { id: number; name: string; version: string; is_default: boolean; status: string }[];
+  }[];
   component_names: string[];
   capabilities: { id: string; label: string; description: string; form: DynamicFieldConfig[] }[];
 }

@@ -34,9 +34,21 @@ To install a database, you can select the database type and version during the s
 
 Vito also allows you to install databases after the server creation in the [Services](./services.md#install) section.
 
+## Multiple database services
+
+A server can run more than one database service, for example MySQL 8.4 and PostgreSQL 17. The first database service
+you install is the default one. Vito uses it whenever you don't choose a service.
+
+When a server has more than one database service:
+
+- The `Databases` and `Database Users` tables show a `Service` column.
+- The create forms ask which service to use. The charsets and collations come from the chosen service.
+- A database user can only be linked to databases of its own service.
+- `Sync` covers every database service of the server.
+
 :::info
-Every server can have only one database type installed. For example, you can not install both Mysql and Postgresql on
-the same server.
+Every database service must be a different engine. You can't install the same engine twice, and you can't install
+MySQL and MariaDB on the same server because their packages conflict. MySQL or MariaDB next to PostgreSQL works.
 :::
 
 ## Uninstall database
@@ -49,6 +61,10 @@ remove.
 Vito won't allow the database service to be uninstalled if there are any databases or users or backups created for that.
 You will need to delete them first.
 :::
+
+On a server that already had more than one database service before upgrading, Vito can't tell which databases belong to
+which service. Before you can uninstall one of those services, make sure every database service of the server is
+running, then run `Sync` on both the `Databases` and the `Database Users` pages.
 
 ## Create database
 

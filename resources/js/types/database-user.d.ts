@@ -1,6 +1,7 @@
 export interface DatabaseUser {
   id: number;
   server_id: number;
+  service_id: number | null;
   username: string;
   databases: string[];
   permission: string;

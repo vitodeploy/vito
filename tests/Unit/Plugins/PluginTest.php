@@ -22,9 +22,11 @@ use App\Plugins\AbstractPlugin;
 use App\Plugins\RegisterNavigationItem;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Routing\RouteCollection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Route;
 
 uses(RefreshDatabase::class);
 
@@ -57,11 +59,25 @@ beforeEach(function () {
     PluginError::truncate();
 
     app(GetPluginInstance::class)->clear();
+
+    $this->bootstrapPath = sys_get_temp_dir().'/vito-plugin-routes-'.uniqid();
+    app()->useBootstrapPath($this->bootstrapPath);
+    vitoPestUnitPluginsPluginTestCacheRoutes();
 });
 
 afterEach(function () {
     vitoPestUnitPluginsPluginTestMovePlugins($this->backupPath, $this->pluginPath);
+    File::deleteDirectory($this->bootstrapPath);
 });
+
+function vitoPestUnitPluginsPluginTestCacheRoutes(): string
+{
+    $path = app()->getCachedRoutesPath();
+    File::ensureDirectoryExists(dirname($path));
+    File::put($path, '<?php');
+
+    return $path;
+}
 
 function vitoPestUnitPluginsPluginTestInstallExamplePlugin(): Plugin
 {
@@ -182,11 +198,14 @@ test('can install plugin', function () {
 test('can enable plugin', function () {
     $plugin = vitoPestUnitPluginsPluginTestInstallDemoPlugin();
 
+    $routes = vitoPestUnitPluginsPluginTestCacheRoutes();
+
     $action = app(EnablePlugin::class);
     $action->handle($plugin);
 
     $plugin->refresh();
     expect($plugin->is_enabled)->toMatchConstraint($this->isTrue());
+    expect($routes)->not->toBeFile();
 });
 
 test('can disable plugin', function () {
@@ -195,11 +214,14 @@ test('can disable plugin', function () {
     $plugin->is_enabled = true;
     $plugin->save();
 
+    $routes = vitoPestUnitPluginsPluginTestCacheRoutes();
+
     $disable = app(DisablePlugin::class);
     $disable->handle($plugin);
 
     $plugin->refresh();
     expect($plugin->is_enabled)->toMatchConstraint($this->isFalse());
+    expect($routes)->not->toBeFile();
 });
 
 test('can discovery plugins', function () {
@@ -245,6 +267,7 @@ test('can uninstall plugin', function () {
     $plugin->save();
 
     $folder = $plugin->folder;
+    $routes = vitoPestUnitPluginsPluginTestCacheRoutes();
 
     $uninstall = app(UninstallPlugin::class);
     $uninstall->handle($plugin);
@@ -252,6 +275,7 @@ test('can uninstall plugin', function () {
     $plugin = Plugin::where('folder', $folder)->first();
     expect($plugin)->toMatchConstraint($this->isNull());
     expect(File::isDirectory($path))->toMatchConstraint($this->IsFalse());
+    expect($routes)->not->toBeFile();
 });
 
 test('cannot uninstall enabled plugin', function () {
@@ -354,6 +378,8 @@ test('boot method called for enabled plugin', function () {
     $plugin->is_enabled = true;
     $plugin->save();
 
+    Route::setRoutes(new RouteCollection);
+
     $action = app(BootPlugins::class);
     $action->handle();
 
@@ -363,6 +389,7 @@ test('boot method called for enabled plugin', function () {
     expect($methods)->toMatchConstraint($this->arrayHasKey('boot'));
     expect($methods)->toHaveCount(1);
     expect($methods['boot'])->toMatchConstraint($this->equalTo(1));
+    expect(Route::has('example-plugin'))->toBeTrue();
 });
 
 test('boot method not called for disabled plugin', function () {
@@ -378,6 +405,29 @@ test('boot method not called for disabled plugin', function () {
     $methods = $implementation->getMethods();
 
     expect($methods)->toHaveCount(0);
+});
+
+test('plugin that fails to boot is disabled and its cached routes are cleared', function () {
+    $plugin = vitoPestUnitPluginsPluginTestCreateFakePlugin();
+    $plugin->update(['is_installed' => true, 'is_enabled' => true]);
+    $routes = app()->getCachedRoutesPath();
+    expect($routes)->toBeFile();
+
+    app(BootPlugins::class)->handle();
+
+    expect($plugin->refresh()->is_enabled)->toBeFalse();
+    expect($routes)->not->toBeFile();
+});
+
+test('updating a plugin clears the cached routes', function () {
+    $plugin = vitoPestUnitPluginsPluginTestInstallDemoPlugin();
+    $plugin->update(['is_enabled' => true]);
+    $routes = vitoPestUnitPluginsPluginTestCacheRoutes();
+
+    app(UpdateGithubPlugin::class)->handle($plugin);
+
+    expect($plugin->refresh()->is_enabled)->toBeTrue();
+    expect($routes)->not->toBeFile();
 });
 
 test('github install is rejected in demo mode before downloading', function () {

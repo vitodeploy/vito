@@ -8,6 +8,8 @@ use App\Enums\LoadBalancerMethod;
 use App\Plugins\RegisterSiteFeature;
 use App\Plugins\RegisterSiteFeatureAction;
 use App\Plugins\RegisterSiteType;
+use App\Services\Database\Mariadb;
+use App\Services\Database\Mysql;
 use App\SiteFeatures\ModernDeployment\Configuration;
 use App\SiteFeatures\ModernDeployment\Disable;
 use App\SiteFeatures\ModernDeployment\Enable;
@@ -277,7 +279,7 @@ class SiteTypeServiceProvider extends ServiceProvider
                     ->text()
                     ->label('Database Name')
                     ->placeholder('wordpress')
-                    ->componentProps(['defaultCharset' => 'utf8mb4', 'defaultCollation' => 'utf8mb4_0900_ai_ci']),
+                    ->componentProps(['defaultCharset' => 'utf8mb4', 'defaultCollation' => 'utf8mb4_0900_ai_ci', 'engines' => [Mysql::id(), Mariadb::id()]]),
                 DynamicField::make('database_user')
                     ->text()
                     ->label('Database User')

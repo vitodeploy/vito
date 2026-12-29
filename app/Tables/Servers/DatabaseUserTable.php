@@ -2,6 +2,8 @@
 
 namespace App\Tables\Servers;
 
+use App\Models\DatabaseUser;
+use App\Services\Database\Postgresql;
 use Forjed\InertiaTable\Column;
 use Forjed\InertiaTable\Columns\ActionsColumn;
 use Forjed\InertiaTable\Columns\ComponentColumn;
@@ -14,6 +16,8 @@ class DatabaseUserTable extends Table
 {
     protected bool $showHost = false;
 
+    protected bool $showService = false;
+
     public function withHost(bool $showHost = true): static
     {
         $this->showHost = $showHost;
@@ -21,18 +25,26 @@ class DatabaseUserTable extends Table
         return $this;
     }
 
+    public function withService(bool $showService = true): static
+    {
+        $this->showService = $showService;
+
+        return $this;
+    }
+
     protected function query(): void
     {
         $this->perPage = config('web.pagination_size');
-        $this->query->latest();
+        $this->query->with('service')->latest();
     }
 
     protected function columns(): array
     {
         return [
             TextColumn::make('username', 'Username')->sortable(),
+            ...($this->showService ? [TextColumn::make('service', 'Service')->value(fn (DatabaseUser $user): string => trim(config("service.services.{$user->service?->name}.label").' '.$user->service?->version))] : []),
             $this->showHost
-                ? TextColumn::make('host', 'Host')->sortable()
+                ? TextColumn::make('host', 'Host')->sortable()->value(fn (DatabaseUser $user): string => $user->service?->name === Postgresql::id() ? '-' : $user->host)
                 : Column::data('host'),
             EnumColumn::make('permission', 'Permission'),
             ComponentColumn::create('databases', 'Linked databases', 'DatabaseUserDatabases'),
@@ -40,6 +52,7 @@ class DatabaseUserTable extends Table
             EnumColumn::make('status', 'Status')->sortable(),
             Column::data('id'),
             Column::data('server_id'),
+            Column::data('service_id'),
             ActionsColumn::make(),
         ];
     }

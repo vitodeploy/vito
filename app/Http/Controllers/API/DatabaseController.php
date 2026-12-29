@@ -29,7 +29,7 @@ class DatabaseController extends Controller
 
         $this->validateRoute($project, $server);
 
-        return DatabaseResource::collection($server->databases()->simplePaginate(25));
+        return DatabaseResource::collection($server->databases()->with('service')->simplePaginate(25));
     }
 
     #[Post('/', name: 'api.projects.servers.databases.create', middleware: 'ability:write')]
