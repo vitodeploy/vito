@@ -172,6 +172,20 @@ test('cannot uninstall a database service that needs a sync', function () {
     }
 });
 
+test('a failed database service that needs a sync asks to be started first', function () {
+    SSH::fake();
+
+    $postgresql = vitoPestUnitUninstallTestAddPostgresql(['needs_sync' => ['databases', 'users']]);
+    $postgresql->update(['status' => ServiceStatus::FAILED]);
+
+    try {
+        app(Uninstall::class)->uninstall($postgresql);
+        $this->fail('Expected a validation exception.');
+    } catch (ValidationException $e) {
+        expect($e->errors()['service'])->toBe(['Start this service, then sync databases and database users before removing it.']);
+    }
+});
+
 test('cannot uninstall wireguard when server is network member', function () {
     SSH::fake();
     $this->server->update(['status' => ServerStatus::READY]);

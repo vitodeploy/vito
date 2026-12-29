@@ -1,14 +1,5 @@
-import { FormEvent, ReactNode, useState } from 'react';
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog';
+import { FormEvent } from 'react';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Form, FormField, FormFields } from '@/components/ui/form';
 import { useForm } from '@inertiajs/react';
 import { Button } from '@/components/ui/button';
@@ -23,6 +14,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Checkbox } from '@/components/ui/checkbox';
 import DatabaseUserSelect from '@/pages/database-users/components/database-user-select';
 import { useDatabaseServices } from '@/hooks/use-databases';
+import { DialogControlProps } from '@/components/dialogs/registry';
+import { useDialogStore } from '@/stores/dialog-store';
 
 type CreateForm = {
   service_id: string;
@@ -44,23 +37,23 @@ const resolveCollation = (list: string[], defaultCollation: string | null, curre
 };
 
 export default function CreateDatabase({
+  open,
+  onOpenChange,
   server,
   withUser = false,
   defaultCharset,
   defaultCollation,
   engines,
   onDatabaseCreated,
-  children,
-}: {
+}: DialogControlProps & {
   server: number;
   withUser?: boolean;
   defaultCharset?: string;
   defaultCollation?: string;
   engines?: string[];
   onDatabaseCreated?: () => void;
-  children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const nested = useDialogStore((state) => state.nested?.key === 'databaseCreate');
   const databaseServices = useDatabaseServices(server, open);
   const services = databaseServices.services.filter((item) => !engines || engines.includes(item.name));
 
@@ -105,16 +98,18 @@ export default function CreateDatabase({
     if (noService) {
       return;
     }
-    form.transform((data) => ({ ...data, service_id: service?.id.toString() ?? '', charset, collation }));
+    form.transform((data) => ({
+      ...data,
+      service_id: service?.id.toString() ?? '',
+      existing_user_id: data.service_id && data.service_id !== service?.id.toString() ? '' : data.existing_user_id,
+      charset,
+      collation,
+    }));
     form.post(`/servers/${server}/database`, {
       onSuccess: () => {
-        form.reset();
-        setOpen(false);
-        if (onDatabaseCreated) {
-          onDatabaseCreated();
-        }
+        onOpenChange(false);
+        onDatabaseCreated?.();
       },
-      onError: () => {},
     });
   };
 
@@ -122,21 +117,13 @@ export default function CreateDatabase({
     form.setData({ ...form.data, service_id: value, charset: '', collation: '', existing_user_id: '' });
   };
 
-  const handleOpenChange = (value: boolean) => {
-    setOpen(value);
-    if (value && form.data.service_id) {
-      handleServiceChange('');
-    }
-  };
-
   const handleCharsetChange = (value: string) => {
     form.setData({ ...form.data, charset: value, collation: '' });
   };
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger asChild>{children}</DialogTrigger>
-      <DialogContent className="sm:max-w-lg">
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-lg" onCloseAutoFocus={(e) => e.preventDefault()}>
         <DialogHeader>
           <DialogTitle>Create database</DialogTitle>
           <DialogDescription className="sr-only">Create new database</DialogDescription>
@@ -219,8 +206,8 @@ export default function CreateDatabase({
                   serverId={server}
                   serviceId={service?.id}
                   value={form.data.existing_user_id}
-                  onValueChange={(value) => form.setData('existing_user_id', value)}
-                  create={true}
+                  onValueChange={(value) => form.setData({ ...form.data, existing_user_id: value, service_id: service?.id.toString() ?? '' })}
+                  create={!nested}
                 />
                 <InputError className="wrap-anywhere" message={form.errors.existing_user_id} />
               </FormField>
@@ -233,7 +220,7 @@ export default function CreateDatabase({
               Cancel
             </Button>
           </DialogClose>
-          <Button type="button" onClick={submit} disabled={form.processing || noService}>
+          <Button form="create-database-form" type="submit" disabled={form.processing || noService}>
             {form.processing && <LoaderCircle className="animate-spin" />}
             Create
           </Button>

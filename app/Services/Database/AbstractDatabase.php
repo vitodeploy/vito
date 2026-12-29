@@ -5,6 +5,7 @@ namespace App\Services\Database;
 use App\Actions\Backup\ManageBackupFile;
 use App\Actions\Database\SyncDatabases;
 use App\Enums\BackupType;
+use App\Enums\ServiceStatus;
 use App\Exceptions\ServiceInstallationFailed;
 use App\Exceptions\SSHError;
 use App\Models\Backup;
@@ -146,7 +147,9 @@ abstract class AbstractDatabase extends AbstractService implements Database
                         $fail('You have database backup(s) of this service.');
                     }
                     if (! empty($this->service->type_data['needs_sync'] ?? null)) {
-                        $fail('Sync databases and database users before removing this service.');
+                        $fail($this->service->status === ServiceStatus::READY
+                            ? 'Sync databases and database users before removing this service.'
+                            : 'Start this service, then sync databases and database users before removing it.');
                     }
                 },
                 AptSources::holdRule($this->service->server),

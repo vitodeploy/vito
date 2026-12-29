@@ -12,6 +12,8 @@ import WorkerForm from '@/pages/workers/components/form';
 import ActivateServerSslDialog from '@/pages/server-ssls/components/activate-dialog';
 import SourceControlEditDialog from '@/pages/source-controls/components/edit-dialog';
 import DataRetentionDialog from '@/pages/monitoring/components/data-retention-dialog';
+import CreateDatabaseDialog from '@/pages/databases/components/create-database';
+import CreateDatabaseUserDialog from '@/pages/database-users/components/create-database-user';
 import EditDatabaseUserDialog from '@/pages/database-users/components/edit-database-user';
 import LinkDatabaseUserDialog from '@/pages/database-users/components/link-dialog';
 import PhpExtensionsDialog from '@/pages/php/components/extensions-dialog';
@@ -73,6 +75,8 @@ export const dialogs = {
   activateServerSsl: ActivateServerSslDialog,
   sourceControlEdit: SourceControlEditDialog,
   dataRetention: DataRetentionDialog,
+  databaseCreate: CreateDatabaseDialog,
+  databaseUserCreate: CreateDatabaseUserDialog,
   databaseUserEdit: EditDatabaseUserDialog,
   databaseUserLink: LinkDatabaseUserDialog,
   phpExtensions: PhpExtensionsDialog,

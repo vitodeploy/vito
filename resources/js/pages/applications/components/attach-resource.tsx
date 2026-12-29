@@ -53,7 +53,7 @@ export default function AttachResource({
       .toLowerCase()
       .slice(0, 56);
     let name = base;
-    for (let suffix = 2; selected?.databases.some((database) => database.name === name); suffix++) name = `${base}_${suffix}`;
+    for (let suffix = 2; selected?.taken_names.includes(name); suffix++) name = `${base}_${suffix}`;
     return name;
   };
   const preselected = services.length === 1 ? services[0] : services.find((item) => options.component_server_ids.includes(item.server_id));

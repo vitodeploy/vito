@@ -1,14 +1,5 @@
-import { FormEvent, ReactNode, useState } from 'react';
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog';
+import { FormEvent } from 'react';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Form, FormField, FormFields } from '@/components/ui/form';
 import { useForm } from '@inertiajs/react';
 import { Button } from '@/components/ui/button';
@@ -19,6 +10,7 @@ import InputError from '@/components/ui/input-error';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useDatabaseServices } from '@/hooks/use-databases';
+import { DialogControlProps } from '@/components/dialogs/registry';
 
 type CreateForm = {
   service_id: string;
@@ -30,19 +22,18 @@ type CreateForm = {
 };
 
 export default function CreateDatabaseUser({
+  open,
+  onOpenChange,
   server,
   usesHost = true,
   serviceId,
   onDatabaseUserCreated,
-  children,
-}: {
+}: DialogControlProps & {
   server: number;
   usesHost?: boolean;
   serviceId?: number;
   onDatabaseUserCreated?: () => void;
-  children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
   const databaseServices = useDatabaseServices(server, open);
   const services = databaseServices.services;
 
@@ -66,11 +57,8 @@ export default function CreateDatabaseUser({
     form.transform((data) => ({ ...data, service_id: service.id.toString() }));
     form.post(`/servers/${server}/database/users`, {
       onSuccess: () => {
-        form.reset();
-        setOpen(false);
-        if (onDatabaseUserCreated) {
-          onDatabaseUserCreated();
-        }
+        onOpenChange(false);
+        onDatabaseUserCreated?.();
       },
     });
   };
@@ -79,17 +67,9 @@ export default function CreateDatabaseUser({
     form.setData({ ...form.data, service_id: value, remote: false, host: '' });
   };
 
-  const handleOpenChange = (value: boolean) => {
-    setOpen(value);
-    if (value && form.data.service_id) {
-      handleServiceChange('');
-    }
-  };
-
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger asChild>{children}</DialogTrigger>
-      <DialogContent className="sm:max-w-lg">
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-lg" onCloseAutoFocus={(e) => e.preventDefault()}>
         <DialogHeader>
           <DialogTitle>Create database user</DialogTitle>
           <DialogDescription className="sr-only">Create new database user</DialogDescription>

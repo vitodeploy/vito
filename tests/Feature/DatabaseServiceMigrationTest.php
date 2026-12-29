@@ -74,7 +74,7 @@ test('migration backfills service ids and keeps a single default database servic
         ->and($mysql->type_data)->not->toHaveKey('needs_sync')
         ->and($postgresql->type_data)->toBe(['defaultCharset' => 'UTF8', 'needs_sync' => ['databases', 'users']])
         ->and($failed->type_data)->toBeNull()
-        ->and($broken->refresh()->type_data)->toBeNull()
+        ->and($broken->refresh()->type_data)->toBe(['needs_sync' => ['databases', 'users']])
         ->and($disabled->refresh()->type_data)->toBe(['needs_sync' => ['databases', 'users']])
         ->and($installing->refresh()->type_data)->toBeNull();
 });

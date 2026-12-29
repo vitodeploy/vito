@@ -151,6 +151,7 @@ export interface EnvironmentResourceOptions {
     server_id: number;
     server_name: string;
     databases: { id: number; name: string }[];
+    taken_names: string[];
     charsets: Record<string, { default: string | null; list: string[] }>;
     default_charset: string;
   }[];

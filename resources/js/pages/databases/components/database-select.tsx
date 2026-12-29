@@ -1,10 +1,11 @@
 import { Database } from '@/types/database';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SelectTriggerProps } from '@radix-ui/react-select';
-import CreateDatabase from './create-database';
 import { Button } from '@/components/ui/button';
 import { PlusIcon } from 'lucide-react';
 import { useDatabaseServices, useDatabases } from '@/hooks/use-databases';
+import { useDialog } from '@/hooks/use-dialog';
+import { useDialogStore } from '@/stores/dialog-store';
 
 export default function DatabaseSelect({
   serverId,
@@ -24,6 +25,7 @@ export default function DatabaseSelect({
   engines?: string[];
   onValueChange: (value: string) => void;
 } & SelectTriggerProps) {
+  const dialog = useDialog();
   const query = useDatabases(serverId);
   const databases = (query.data ?? []).filter((database) => !engines || (database.service_name !== null && engines.includes(database.service_name)));
   const serviceIds = [...new Set(databases.map((database) => database.service_id))];
@@ -66,18 +68,22 @@ export default function DatabaseSelect({
           )}
         </SelectContent>
       </Select>
-      <CreateDatabase
-        server={serverId}
-        withUser={createWithUser}
-        defaultCharset={defaultCharset}
-        defaultCollation={defaultCollation}
-        engines={engines}
-        onDatabaseCreated={() => query.refetch()}
+      <Button
+        type="button"
+        variant="outline"
+        onClick={() =>
+          (useDialogStore.getState().active ? dialog.databaseCreate.openNested : dialog.databaseCreate.open)({
+            server: serverId,
+            withUser: createWithUser,
+            defaultCharset,
+            defaultCollation,
+            engines,
+            onDatabaseCreated: () => query.refetch(),
+          })
+        }
       >
-        <Button variant="outline">
-          <PlusIcon />
-        </Button>
-      </CreateDatabase>
+        <PlusIcon />
+      </Button>
     </div>
   );
 }

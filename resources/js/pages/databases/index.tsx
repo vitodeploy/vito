@@ -4,7 +4,6 @@ import type { Database } from '@/types/database';
 import Container from '@/components/container';
 import HeaderContainer from '@/components/header-container';
 import Heading from '@/components/heading';
-import CreateDatabase from '@/pages/databases/components/create-database';
 import { Button } from '@/components/ui/button';
 import ServerLayout from '@/layouts/server/layout';
 import { VitoTable } from '@/components/vito-table';
@@ -14,6 +13,7 @@ import { BookOpenIcon, MoreVerticalIcon, PlusIcon } from 'lucide-react';
 import SyncDatabases from '@/pages/databases/components/sync-databases';
 import type { InertiaTableData, Row } from '@forjedio/inertia-table-react';
 import { asRow } from '@/lib/inertia-table';
+import { useDialog } from '@/hooks/use-dialog';
 
 type Page = {
   server: Server;
@@ -22,6 +22,7 @@ type Page = {
 
 export default function Databases() {
   const page = usePage<Page>();
+  const dialog = useDialog();
 
   return (
     <ServerLayout>
@@ -38,12 +39,10 @@ export default function Databases() {
               </Button>
             </a>
             <SyncDatabases server={page.props.server} />
-            <CreateDatabase server={page.props.server.id}>
-              <Button>
-                <PlusIcon />
-                <span className="hidden lg:block">Create</span>
-              </Button>
-            </CreateDatabase>
+            <Button onClick={() => dialog.databaseCreate.open({ server: page.props.server.id })}>
+              <PlusIcon />
+              <span className="hidden lg:block">Create</span>
+            </Button>
           </div>
         </HeaderContainer>
 

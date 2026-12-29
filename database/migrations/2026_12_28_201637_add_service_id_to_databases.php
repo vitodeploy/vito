@@ -34,7 +34,7 @@ return new class extends Migration
             DB::table('database_users')->where('server_id', $serverId)->update(['service_id' => $first->id]);
 
             foreach ($services->skip(1) as $service) {
-                if (in_array($service->status, ['installing', 'installation_failed', 'uninstalling', 'failed'], true)) {
+                if (in_array($service->status, ['installing', 'installation_failed', 'uninstalling'], true)) {
                     continue;
                 }
 
