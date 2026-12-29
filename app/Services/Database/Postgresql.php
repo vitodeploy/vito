@@ -218,22 +218,12 @@ class Postgresql extends AbstractDatabase implements HasLogs, SupportsNetworking
      */
     private function reconcilePrivileges(string $database, array $revokeOnly = []): void
     {
-        if (preg_match('/^[A-Za-z0-9_-]+$/', $database) !== 1) {
-            return;
-        }
-
-        $revokeOnly = array_values(array_filter(
-            $revokeOnly,
-            fn (string $username): bool => preg_match('/^[A-Za-z0-9_-]+$/', $username) === 1
-        ));
-
         $roster = $this->service->databaseUsers()
             ->with('environmentAttachment')
             ->get()
             ->filter(fn (DatabaseUser $user): bool => $user->environment_attachment_id === null || $user->status === DatabaseUserStatus::READY)
             ->filter(fn (DatabaseUser $user): bool => in_array($database, (array) $user->databases, true))
             ->filter(fn (DatabaseUser $user): bool => ! in_array($user->username, $revokeOnly, true))
-            ->filter(fn (DatabaseUser $user): bool => preg_match('/^[A-Za-z0-9_-]+$/', $user->username) === 1)
             ->map(fn (DatabaseUser $user): array => [
                 'username' => $user->username,
                 'permission' => $user->permission->value,
