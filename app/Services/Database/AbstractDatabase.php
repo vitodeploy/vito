@@ -435,12 +435,12 @@ abstract class AbstractDatabase extends AbstractService implements Database
             'get-users-list'
         );
 
-        $users = $this->tableToArray($data);
+        $users = $this->tableToArray($data, columns: 3);
 
         $users = array_values(array_filter($users, fn ($users): bool => ! in_array($users[0], $this->systemUsers)));
 
         foreach ($users as $key => $user) {
-            $databases = array_slice($user, 2);
+            $databases = explode($this->separator, $user[2]);
             if ($this->usesHost()) {
                 $databases = preg_replace('/\\\\([\\\\_%])/', '$1', $databases);
             }
@@ -454,7 +454,7 @@ abstract class AbstractDatabase extends AbstractService implements Database
     /**
      * @return array<array<string>>
      */
-    protected function tableToArray(string $data, bool $keepHeader = false): array
+    protected function tableToArray(string $data, bool $keepHeader = false, int $columns = PHP_INT_MAX): array
     {
         $lines = explode("\n", trim($data));
 
@@ -471,7 +471,7 @@ abstract class AbstractDatabase extends AbstractService implements Database
         $rows = [];
         foreach ($lines as $line) {
             $separator = $this->separator === '' || $this->separator === '0' ? "\t" : $this->separator;
-            $row = explode($separator, $line);
+            $row = explode($separator, $line, $columns);
             $row = array_map('trim', $row);
             $rows[] = $row;
         }

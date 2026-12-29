@@ -25,9 +25,9 @@ test('get users shows the names of databases and not the patterns of grants', fu
     $database = $this->server->database();
     $database->update(['name' => $name]);
 
-    SSH::fake("User\tHost\tPrivileges\nvito\tlocalhost\tmy_db\tmy\\_db\ta\\\\b\t50\\%\tmy shop, v2\tperformance\\_schema");
+    SSH::fake("User\tHost\tPrivileges\nvito\tlocalhost\tmy_db\tmy\\_db\ta\\\\b\t50\\%\tmy shop, v2\t tenant \tperformance\\_schema");
 
-    expect($database->handler()->getUsers()[0][2])->toBe(['my_db', 'a\\b', '50%', 'my shop, v2']);
+    expect($database->handler()->getUsers()[0][2])->toBe(['my_db', 'a\\b', '50%', 'my shop, v2', ' tenant ']);
 })->with(['mysql', 'mariadb']);
 
 test('get users joins the databases with the column separator of the engine', function (string $name, string $separator) {
