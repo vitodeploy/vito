@@ -206,6 +206,7 @@ export default function CreateDatabase({
                   value={form.data.existing_user_id}
                   onValueChange={(value) => form.setData({ ...form.data, existing_user_id: value, service_id: service?.id.toString() ?? '' })}
                   create={!form.processing}
+                  disabled={!service}
                 />
                 <InputError className="wrap-anywhere" message={form.errors.existing_user_id} />
               </FormField>
@@ -218,7 +219,11 @@ export default function CreateDatabase({
               Cancel
             </Button>
           </DialogClose>
-          <Button form="create-database-form" type="submit" disabled={form.processing || noService}>
+          <Button
+            form="create-database-form"
+            type="submit"
+            disabled={form.processing || noService || charsetsQuery.isLoading || collationsQuery.isLoading}
+          >
             {form.processing && <LoaderCircle className="animate-spin" />}
             Create
           </Button>
