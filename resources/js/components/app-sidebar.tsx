@@ -32,6 +32,8 @@ import {
   ZapIcon,
 } from 'lucide-react';
 import AppLogo from './app-logo';
+import { PluginNavLink } from '@/components/plugin-nav-link';
+import { withPluginItems } from '@/lib/plugin-navigation';
 import { Icon } from '@/components/icon';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -41,58 +43,69 @@ import { BoxesIcon } from 'lucide-react';
 
 export function AppSidebar({ secondNavItems, secondNavTitle }: { secondNavItems?: NavItem[]; secondNavTitle?: string }) {
   const page = usePage<SharedData>();
-  const dashboardUrls = useConfigs()?.dashboard_urls;
+  const configs = useConfigs();
+  const dashboardUrls = configs?.dashboard_urls;
 
   const mainNavItems: NavItem[] = [
     {
       title: 'Networks',
       href: '/networks',
+      order: 50,
       icon: NetworkIcon,
     },
     {
       title: 'Servers',
       href: '/servers',
+      order: 100,
       icon: ServerIcon,
     },
     {
       title: 'Sites',
       href: '/sites',
+      order: 150,
       icon: MousePointerClickIcon,
     },
     {
       title: 'Applications',
       href: '/applications',
+      order: 200,
       icon: BoxesIcon,
       badge: 'Beta',
     },
     {
       title: 'Backups',
       href: '/backups',
+      order: 250,
       icon: CloudUploadIcon,
     },
     {
       title: 'Scripts',
       href: '/scripts',
+      order: 300,
       icon: ZapIcon,
     },
     {
       title: 'Workflows',
       href: '/workflows',
+      order: 350,
       icon: WorkflowIcon,
     },
     {
       title: 'Domains',
       href: '/domains',
+      order: 400,
       icon: Globe,
     },
     {
       title: 'Settings',
       href: '/settings',
+      order: 450,
       icon: CogIcon,
     },
     {
       title: 'Admin',
       href: '/admin',
+      order: 500,
       icon: Settings2Icon,
       hidden: !page.props.auth.user?.is_admin,
     },
@@ -146,7 +159,7 @@ export function AppSidebar({ secondNavItems, secondNavTitle }: { secondNavItems?
           <SidebarGroup>
             <SidebarGroupContent className="md:px-0">
               <SidebarMenu>
-                {mainNavItems.map((item) => (
+                {withPluginItems(mainNavItems, configs?.navigation_items, 'main').map((item) => (
                   <SidebarMenuItem key={`${item.title}-${item.href}`}>
                     <SidebarMenuButton
                       asChild
@@ -162,7 +175,9 @@ export function AppSidebar({ secondNavItems, secondNavTitle }: { secondNavItems?
                       }}
                       hidden={item.hidden}
                     >
-                      {item.external ? (
+                      {item.isPlugin ? (
+                        <PluginNavLink item={item} />
+                      ) : item.external ? (
                         <a href={item.href} target="_blank">
                           {item.icon && <item.icon />}
                           <span>{item.title}</span>
@@ -245,7 +260,9 @@ export function AppSidebar({ secondNavItems, secondNavTitle }: { secondNavItems?
                                         childItem.onlyActivePath ? currentPath() === childItem.href : currentPath().startsWith(childItem.href)
                                       }
                                     >
-                                      {childItem.external ? (
+                                      {childItem.isPlugin ? (
+                                        <PluginNavLink item={childItem} />
+                                      ) : childItem.external ? (
                                         <a href={childItem.href} target="_blank">
                                           {childItem.icon && <childItem.icon />}
                                           <span>{childItem.title}</span>
@@ -269,7 +286,9 @@ export function AppSidebar({ secondNavItems, secondNavTitle }: { secondNavItems?
                     return (
                       <SidebarMenuItem key={`${item.title}-${item.href}`} hidden={item.hidden}>
                         <SidebarMenuButton isActive={isActive} asChild>
-                          {item.external ? (
+                          {item.isPlugin ? (
+                            <PluginNavLink item={item} />
+                          ) : item.external ? (
                             <a href={item.href} target="_blank">
                               {item.icon && <item.icon />}
                               <span>{item.title}</span>

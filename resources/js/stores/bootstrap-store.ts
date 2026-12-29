@@ -62,6 +62,22 @@ function clearCache(): void {
 export const useBootstrapStore = create<BootstrapState>((set, get) => {
   let inflight: Promise<void> | null = null;
 
+  const resolvePluginIcons = async () => {
+    const { version, configs, publicKeyText } = get();
+    const items = configs?.navigation_items ?? [];
+    if (!configs || !version || items.every((item) => item.icon_node !== undefined)) return;
+
+    const library = await import('@/lib/lucide-icons').catch(() => null);
+    if (get().configs !== configs) return;
+
+    const resolved = {
+      ...configs,
+      navigation_items: items.map((item) => ({ ...item, icon_node: library?.findIconNode(item.icon) ?? null })),
+    };
+    set({ configs: resolved });
+    if (library) writeCache({ version, configs: resolved, public_key_text: publicKeyText });
+  };
+
   return {
     version: null,
     configs: null,
@@ -77,6 +93,7 @@ export const useBootstrapStore = create<BootstrapState>((set, get) => {
           publicKeyText: cached.public_key_text,
           status: 'ready',
         });
+        resolvePluginIcons();
       }
     },
 
@@ -92,6 +109,11 @@ export const useBootstrapStore = create<BootstrapState>((set, get) => {
           if (!response.ok) throw new Error(`bootstrap fetch failed: ${response.status}`);
           const payload = (await response.json()) as CachedBootstrap;
           if (!isCompatible(payload)) throw new Error('Incompatible bootstrap catalogue');
+          const knownItems = get().configs?.navigation_items ?? [];
+          payload.configs.navigation_items = payload.configs.navigation_items.map((item) => ({
+            ...item,
+            icon_node: knownItems.find((known) => known.icon === item.icon)?.icon_node || undefined,
+          }));
           writeCache(payload);
           set({
             version: payload.version,
@@ -99,6 +121,7 @@ export const useBootstrapStore = create<BootstrapState>((set, get) => {
             publicKeyText: payload.public_key_text,
             status: 'ready',
           });
+          resolvePluginIcons();
         } catch {
           if (get().status !== 'ready') set({ status: 'error' });
         } finally {

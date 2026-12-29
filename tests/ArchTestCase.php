@@ -152,9 +152,8 @@ abstract class ArchTestCase extends BaseTestCase
             ],
         ],
         'conventions.writes-without-bootstrap-bust' => [
-            'reason' => 'Writes a bootstrap-backed model without calling GetBootstrap::forgetVersion(). BootPlugins, CheckForUpdates and InstallGithubPlugin only touch non-catalogue fields or delegate; DiscoverPlugins adds and removes plugins, so in production clients can keep a stale catalogue forever.',
+            'reason' => 'Writes a bootstrap-backed model without calling GetBootstrap::forgetVersion(). CheckForUpdates and InstallGithubPlugin only touch non-catalogue fields or delegate; DiscoverPlugins adds and removes plugins, so in production clients can keep a stale catalogue forever.',
             'entries' => [
-                'BootPlugins.php',
                 'DiscoverPlugins.php',
                 'Github/CheckForUpdates.php',
                 'Github/InstallGithubPlugin.php',

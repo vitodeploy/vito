@@ -21,6 +21,7 @@ Plugins can change or extend the following features:
 - **Server Features**: Add new server features or modify existing ones.
 - **Workflow Actions**: Add new actions that can be used in workflows.
 - **Console Commands & Views**: Register console commands and views used by your plugin.
+- **Navigation Items**: Add links to the main sidebar, the server sidebar or the site submenu.
 
 :::warning
 If you are upgrading a plugin from 3.x, several provider contracts changed in v4.x, most notably for
@@ -856,6 +857,88 @@ class Plugin extends AbstractPlugin
     }
 }
 ```
+
+### Register Navigation Items
+
+Your plugin can add links to its own pages in the main sidebar, the server sidebar or the site submenu. Register the
+route and the navigation item in the `boot` method:
+
+```php
+use App\Models\Server;
+use App\Plugins\RegisterNavigationItem;
+use App\Plugins\RegisterViews;
+use Illuminate\Support\Facades\Route;
+
+public function boot(): void
+{
+    RegisterViews::make('my-plugin')
+        ->path(__DIR__.'/views')
+        ->register();
+
+    Route::middleware(['web', 'auth'])->group(function () {
+        Route::get('/my-plugin', fn () => view('my-plugin::index'));
+
+        Route::get('/servers/{server}/my-plugin', fn (Server $server) => view('my-plugin::server', ['server' => $server]))
+            ->can('view', 'server');
+    });
+
+    RegisterNavigationItem::make('my-plugin')
+        ->label('My Plugin')
+        ->url('/my-plugin')
+        ->icon('rocket')
+        ->register();
+
+    RegisterNavigationItem::make('my-plugin-server')
+        ->label('My Plugin')
+        ->url('/servers/{server}/my-plugin')
+        ->icon('chart-line')
+        ->order(150)
+        ->server()
+        ->register();
+}
+```
+
+The name passed to `make` must be unique across all plugins. The link opens your page in the same tab.
+
+#### Location
+
+| Method | Location | URL placeholders |
+| --- | --- | --- |
+| None | Main sidebar | None |
+| `server()` | Server sidebar | `{server}` |
+| `site()` | Site submenu, shown when a site is selected | `{server}` and `{site}` |
+
+The placeholders are replaced with the IDs of the server and site being viewed. Server and site links are greyed out
+and cannot be clicked while the server is not ready.
+
+#### Order
+
+`order` accepts a number from 0 to 950 and defaults to 950, which places the item last. If a plugin item has the same
+order as a built-in item, the built-in item comes first. Plugin items with the same order keep the order in which they
+were registered. An order outside this range throws an exception, which disables the plugin.
+
+The built-in items use these orders:
+
+| Menu | Orders |
+| --- | --- |
+| Main sidebar | Networks 50, Servers 100, Sites 150, Applications 200, Backups 250, Scripts 300, Workflows 350, Domains 400, Settings 450, Admin 500 |
+| Server sidebar | Overview 0, Database 50, Backups 100, Sites 150, PHP 200, Security 250, Network 300, CronJobs 350, Workers 400, SSH Keys 450, SSL 500, Services 550, Monitoring 600, Logs 650, Features 700, Settings 750 |
+| Site submenu | All sites 0, Application 0, Domains 50, Features 100, Tooling 150, Commands 200, Workers 250, CronJobs 300, Redirects 350, Logs 400, Stats 450, Settings 500 |
+
+#### Icon
+
+`icon` accepts the current name of a [Lucide](https://lucide.dev/icons) icon in kebab-case, such as `chart-line`. Unknown
+names and old aliases show a puzzle icon.
+
+#### Access
+
+:::warning
+Every signed-in user sees the link, so your route must do its own authorization. Use the `web` and `auth` middleware and
+check access to the server or site.
+:::
+
+Route parameters must be type-hinted models (`Server $server`, `Site $site`). Authorize server routes with
+`->can('view', 'server')` and site routes with `->can('view', ['site', 'server'])`.
 
 ### Register Commands
 

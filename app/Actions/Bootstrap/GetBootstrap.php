@@ -7,6 +7,7 @@ use App\ComponentCapabilities\Web;
 use App\Models\Application;
 use App\Models\ComponentCapability;
 use App\Models\GithubApp;
+use App\Plugins\RegisterNavigationItem;
 use App\Tooling\ToolingRegistry;
 use Illuminate\Support\Facades\Cache;
 
@@ -97,6 +98,7 @@ final class GetBootstrap
                 'installed' => GithubApp::query()->exists(),
             ],
             'tooling' => $this->tooling(),
+            'navigation_items' => array_values(RegisterNavigationItem::get()),
             'dashboard_urls' => [
                 'horizon' => $this->dashboardUrl(config('horizon.domain'), config('horizon.path')),
                 'logs' => $this->dashboardUrl(config('log-viewer.route_domain'), config('log-viewer.route_path')),
