@@ -22,6 +22,7 @@ Plugins can change or extend the following features:
 - **Workflow Actions**: Add new actions that can be used in workflows.
 - **Console Commands & Views**: Register console commands and views used by your plugin.
 - **Navigation Items**: Add links to the main sidebar, the server sidebar or the site submenu.
+- **Pages**: Show your own Blade views inside Vito, next to its sidebar.
 
 :::warning
 If you are upgrading a plugin from 3.x, several provider contracts changed in v4.x, most notably for
@@ -865,6 +866,7 @@ route and the navigation item in the `boot` method:
 
 ```php
 use App\Models\Server;
+use App\Plugins\PluginPage;
 use App\Plugins\RegisterNavigationItem;
 use App\Plugins\RegisterViews;
 use Illuminate\Support\Facades\Route;
@@ -875,11 +877,13 @@ public function boot(): void
         ->path(__DIR__.'/views')
         ->register();
 
-    Route::middleware(['web', 'auth'])->group(function () {
-        Route::get('/my-plugin', fn () => view('my-plugin::index'));
+    Route::middleware(['web', 'auth', 'has-project'])->group(function () {
+        Route::get('/my-plugin', fn () => PluginPage::make('my-plugin::index')->title('My Plugin'))
+            ->name('my-plugin.index');
 
-        Route::get('/servers/{server}/my-plugin', fn (Server $server) => view('my-plugin::server', ['server' => $server]))
-            ->can('view', 'server');
+        Route::get('/servers/{server}/my-plugin', fn (Server $server) => PluginPage::make('my-plugin::server', ['server' => $server])->title('My Plugin'))
+            ->can('view', 'server')
+            ->name('my-plugin.server');
     });
 
     RegisterNavigationItem::make('my-plugin')
@@ -898,7 +902,8 @@ public function boot(): void
 }
 ```
 
-The name passed to `make` must be unique across all plugins. The link opens your page in the same tab.
+The name passed to `make` must be unique across all plugins. The link opens your page in the same tab. `PluginPage` is
+described in [Show a Page Inside Vito](#show-a-page-inside-vito).
 
 #### Location
 
@@ -910,6 +915,9 @@ The name passed to `make` must be unique across all plugins. The link opens your
 
 The placeholders are replaced with the IDs of the server and site being viewed. Server and site links are greyed out
 and cannot be clicked while the server is not ready.
+
+A link to a `PluginPage` opens without reloading Vito, unless it is the page you are already on. Any other response,
+such as `view()`, is requested a second time as a normal page load.
 
 #### Order
 
@@ -957,6 +965,66 @@ RegisterViews::make('vitodeploy-reverb')
             ->path(__DIR__.'/views')
             ->register();
 ```
+
+### Show a Page Inside Vito
+
+A route that returns `view()` shows a page of its own, without Vito's sidebar. Return a `PluginPage` instead to show the
+same Blade view inside Vito:
+
+```php
+use App\Models\Server;
+use App\Plugins\PluginPage;
+use Illuminate\Support\Facades\Route;
+
+Route::middleware(['web', 'auth', 'has-project'])->group(function () {
+    Route::get('/servers/{server}/my-plugin', fn (Server $server) => PluginPage::make('my-plugin::server', ['server' => $server])->title('My Plugin'))
+        ->can('view', 'server')
+        ->name('my-plugin.server');
+});
+```
+
+`make` takes the same view name and data as `view()`. `title` sets the browser title and defaults to `Plugin`. The view
+can be a full HTML document or only a part of one. Forms submit in the whole window, so redirects, flash messages and
+`$errors` work as they do on any other page.
+
+Links to other Vito pages open without a reload, and a link to the same page reloads it. If the response is not a Vito
+page, such as `view()` or a file, it is requested a second time as a normal page load. Add `target="_top"` to a link to
+always use a normal page load.
+
+Name your routes, as above. When the user switches to another site or project, Vito uses the route name to stay on your
+page.
+
+#### Sidebar
+
+The route decides which sidebar appears:
+
+| Route parameters | Sidebar |
+| --- | --- |
+| None | Main sidebar |
+| `{server}` | Server sidebar and header |
+| `{server}` and `{site}` | Server sidebar and header, with Sites expanded |
+
+Site pages belong under `/servers/{server}/sites/{site}/`, otherwise Sites does not expand.
+
+#### Access
+
+:::warning
+`PluginPage` only checks that the user can view the server and site, and it does so after your route code has run.
+Routes that change data still need their own authorization.
+:::
+
+Use the `web`, `auth` and `has-project` middleware, and type-hint the route parameters as models (`Server $server`,
+`Site $site`).
+
+#### Limits
+
+- The page is shown in an iframe. Vito's styles and components are not available inside it.
+- In dark mode the `<html>` element of your page gets the `dark` class and a dark `color-scheme`. Set your own
+  `color-scheme` on `<html>` to opt out.
+- Links to a `#section` do not scroll the page. Use `scrollIntoView()` instead.
+- Give every form an `action`, especially if a script calls `submit()`.
+- Scripts must use `parent.location` instead of `location` to read the URL, reload or navigate. `location.reload()` shows
+  the old page again, and navigating with `location` loses flash messages.
 
 ## Publishing a Plugin
 
