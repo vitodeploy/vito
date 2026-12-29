@@ -883,6 +883,8 @@ test('postgresql links users and databases with unusual names', function (string
 
     SSH::assertExecutedContains(escapeshellarg(Sql::postgresConnection($database)));
     SSH::assertExecutedContains('psql -v ON_ERROR_STOP=1');
+    SSH::assertExecutedContains("BEGIN;\n");
+    SSH::assertExecutedContains("COMMIT;\n");
     SSH::assertExecutedContains('GRANT CONNECT ON DATABASE '.Sql::identifier($database, '"').' TO '.Sql::identifier($username, '"').';');
     SSH::assertExecutedContains('GRANT SELECT, INSERT, UPDATE, DELETE, REFERENCES, TRIGGER ON ALL TABLES IN SCHEMA public TO '.Sql::identifier($username, '"').';');
     SSH::assertExecutedContains('rolname = E'.Sql::literal($username));
@@ -915,6 +917,7 @@ test('postgresql unlink revokes access for unusual names', function () {
 
     SSH::assertExecutedContains('REVOKE ALL PRIVILEGES ON DATABASE "my shop.v2" FROM "odd.user" CASCADE');
     SSH::assertExecutedContains('REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM "odd.user" CASCADE');
+    SSH::assertExecutedContains("\\gexec\nBEGIN;\nCOMMIT;\n");
     SSH::assertNotExecutedContains('TO "odd.user"');
 });
 

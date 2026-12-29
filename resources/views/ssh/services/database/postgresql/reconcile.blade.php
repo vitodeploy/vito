@@ -7,11 +7,13 @@
     $ownerDefault = fn (string $action, string $username): string => "pg_catalog.format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public {$action} %I', pg_catalog.pg_get_userbyid(d.datdba), ".$text($username).')';
     $db = $id($database);
     $major = (int) $version;
+    $rosterNames = array_column($users, 'username');
+    $revokeSql = '';
     $sql = '';
 
     foreach ($scrubUsers as $scrubUser) {
         $role = $id($scrubUser);
-        $sql .= $gexec(array_map($text, [
+        $scrub = $gexec(array_map($text, [
             "REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM {$role} CASCADE",
             "REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM {$role} CASCADE",
             "REVOKE ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA public FROM {$role} CASCADE",
@@ -19,15 +21,20 @@
             "REVOKE ALL ON SCHEMA public FROM {$role} CASCADE",
         ]), 'WHERE '.$exists($scrubUser));
         foreach ($revokeCreators as $revokeCreator) {
-            $sql .= $gexec(array_map(
+            $scrub .= $gexec(array_map(
                 fn (string $kind): string => $text('ALTER DEFAULT PRIVILEGES FOR ROLE '.$id($revokeCreator)." IN SCHEMA public REVOKE ALL ON {$kind} FROM {$role}"),
                 ['TABLES', 'SEQUENCES', 'FUNCTIONS']
             ), 'WHERE '.$exists($scrubUser).' AND '.$exists($revokeCreator));
         }
-        $sql .= $gexec(array_map(
+        $scrub .= $gexec(array_map(
             fn (string $kind): string => $ownerDefault("REVOKE ALL ON {$kind} FROM", $scrubUser),
             ['TABLES', 'SEQUENCES', 'FUNCTIONS']
         ), $fromDatabase.' AND '.$exists($scrubUser));
+        if (in_array($scrubUser, $rosterNames, true)) {
+            $sql .= $scrub;
+        } else {
+            $revokeSql .= $scrub;
+        }
     }
 
     foreach ($users as $user) {
@@ -80,6 +87,7 @@
             $kinds
         ), $fromDatabase);
     }
+    $sql = "SELECT pg_catalog.pg_advisory_lock(pg_catalog.hashtext('vito-privileges'));\n{$revokeSql}BEGIN;\n{$sql}COMMIT;\n";
 @endphp
 if ! echo {{ base64_encode($sql) }} | base64 -d | sudo -u postgres psql -v ON_ERROR_STOP=1 -d {!! escapeshellarg(\App\Support\Sql::postgresConnection($database)) !!}; then
     echo 'VITO_SSH_ERROR' && exit 1
