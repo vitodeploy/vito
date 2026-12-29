@@ -160,7 +160,7 @@ export function AppSidebar({ secondNavItems, secondNavTitle }: { secondNavItems?
             <SidebarGroupContent className="md:px-0">
               <SidebarMenu>
                 {withPluginItems(mainNavItems, configs?.navigation_items, 'main').map((item) => (
-                  <SidebarMenuItem key={`${item.title}-${item.href}`}>
+                  <SidebarMenuItem key={item.pluginKey ?? `${item.title}-${item.href}`}>
                     <SidebarMenuButton
                       asChild
                       isActive={item.onlyActivePath ? currentPath() === item.href : currentPath().startsWith(item.href)}
@@ -175,7 +175,7 @@ export function AppSidebar({ secondNavItems, secondNavTitle }: { secondNavItems?
                       }}
                       hidden={item.hidden}
                     >
-                      {item.isPlugin ? (
+                      {item.pluginKey ? (
                         <PluginNavLink item={item} />
                       ) : item.external ? (
                         <a href={item.href} target="_blank">
@@ -253,14 +253,14 @@ export function AppSidebar({ secondNavItems, secondNavTitle }: { secondNavItems?
                             <CollapsibleContent>
                               <SidebarMenuSub>
                                 {item.children.map((childItem) => (
-                                  <SidebarMenuSubItem key={`${childItem.title}-${childItem.href}`} hidden={childItem.hidden}>
+                                  <SidebarMenuSubItem key={childItem.pluginKey ?? `${childItem.title}-${childItem.href}`} hidden={childItem.hidden}>
                                     <SidebarMenuButton
                                       asChild
                                       isActive={
                                         childItem.onlyActivePath ? currentPath() === childItem.href : currentPath().startsWith(childItem.href)
                                       }
                                     >
-                                      {childItem.isPlugin ? (
+                                      {childItem.pluginKey ? (
                                         <PluginNavLink item={childItem} />
                                       ) : childItem.external ? (
                                         <a href={childItem.href} target="_blank">
@@ -284,9 +284,9 @@ export function AppSidebar({ secondNavItems, secondNavTitle }: { secondNavItems?
                     }
 
                     return (
-                      <SidebarMenuItem key={`${item.title}-${item.href}`} hidden={item.hidden}>
+                      <SidebarMenuItem key={item.pluginKey ?? `${item.title}-${item.href}`} hidden={item.hidden}>
                         <SidebarMenuButton isActive={isActive} asChild>
-                          {item.isPlugin ? (
+                          {item.pluginKey ? (
                             <PluginNavLink item={item} />
                           ) : item.external ? (
                             <a href={item.href} target="_blank">

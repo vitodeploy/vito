@@ -33,7 +33,7 @@ export interface NavItem {
   external?: boolean;
   badge?: string;
   order?: number;
-  isPlugin?: boolean;
+  pluginKey?: string;
   pluginIconNode?: IconNode | null;
 }
 

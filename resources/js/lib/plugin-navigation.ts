@@ -12,7 +12,15 @@ export function withPluginItems(
     .map((item): NavItem => {
       const href = item.url.replace(/\{(\w+)\}/g, (placeholder, key) => String(params[key] ?? placeholder));
 
-      return { title: item.label, href, onlyActivePath: href, order: item.order, isPlugin: true, pluginIconNode: item.icon_node, isDisabled };
+      return {
+        title: item.label,
+        href,
+        onlyActivePath: href,
+        order: item.order,
+        pluginKey: `plugin:${item.name}`,
+        pluginIconNode: item.icon_node,
+        isDisabled,
+      };
     });
 
   return [...items, ...mapped].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));

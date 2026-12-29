@@ -24,6 +24,7 @@ use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
 
 uses(RefreshDatabase::class);
 
@@ -473,6 +474,7 @@ test('a plugin that fails to boot leaves no navigation item and clears the boots
 });
 
 test('updating a github plugin clears the bootstrap version', function () {
+    Http::fake();
     $plugin = vitoPestUnitPluginsPluginTestInstallDemoPlugin();
     Cache::forever(GetBootstrap::VERSION_CACHE_KEY, 'stale');
 
