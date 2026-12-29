@@ -1025,6 +1025,8 @@ Use the `web`, `auth` and `has-project` middleware, and type-hint the route para
 - Give every form an `action`, especially if a script calls `submit()`.
 - Scripts must use `parent.location` instead of `location` to read the URL, reload or navigate. `location.reload()` shows
   the old page again, and navigating with `location` loses flash messages.
+- Do not use `target="_self"` on links or forms that lead to a Vito page. They load inside the iframe first, which loses
+  flash messages and validation errors.
 
 ## Publishing a Plugin
 

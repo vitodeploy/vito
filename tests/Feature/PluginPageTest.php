@@ -4,6 +4,7 @@ use App\Models\Server;
 use App\Models\Site;
 use App\Models\User;
 use App\Plugins\PluginPage;
+use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\File;
@@ -93,17 +94,40 @@ test('the head block comes before a fragment', function () {
         ->toEndWith('</script><header>Top</header>');
 });
 
-test('the head block follows the head tag of a full document', function (string $head) {
+test('the head block goes inside the head of a full document', function (string $start) {
     $this->actingAs($this->user);
-    vitoPestFeaturePluginPageTestWriteView("<!doctype html><html>{$head}<title>Sample</title></head><body><header>Top</header></body></html>");
+    vitoPestFeaturePluginPageTestWriteView("{$start}<title>Sample</title><body class=\"page\"><header>Top</header></body></html>");
 
     $html = vitoPestFeaturePluginPageTestHtml();
+    $document = HTMLDocument::createFromString($html, LIBXML_NOERROR);
 
-    expect($html)
-        ->toStartWith("<!doctype html><html>{$head}<base target=\"_top\">")
-        ->toEndWith('</script><title>Sample</title></head><body><header>Top</header></body></html>');
-    expect(substr_count($html, '<base target="_top">'))->toBe(1);
-})->with(['<head>', '<HEAD>', '<head class="a" data-b>']);
+    expect($html)->toStartWith($start.'<base target="_top">');
+    expect($document->doctype?->name)->toBe('html');
+    expect($document->documentElement->className)->toBe('app');
+    expect($document->querySelectorAll('head > base[target="_top"]')->length)->toBe(1);
+    expect($document->querySelectorAll('head > script')->length)->toBe(1);
+    expect($document->querySelector('head > title')->textContent)->toBe('Sample');
+    expect($document->body->className)->toBe('page');
+})->with([
+    'plain head' => '<!doctype html><html class="app"><head>',
+    'upper case' => '<!DOCTYPE HTML><HTML class="app"><HEAD>',
+    'head attributes' => '<!doctype html><html class="app"><head class="a" data-b>',
+    'quoted angle bracket' => '<!doctype html><html class="app"><head data-note="a > b">',
+    'head in a comment' => "<!doctype html>\n<!-- <head> placeholder -->\n<html class=\"app\">\n<head>",
+    'empty comment' => '<!doctype html><!--><html class="app"><!---><head>',
+    'comment closed with a bang' => '<!doctype html><!-- note --!><html class="app"><head>',
+    'no head tag' => '<!doctype html><html class="app">',
+    'quote in an unquoted value' => '<!doctype html><html class="app" data-x=it\'s><head>',
+    'byte order mark' => "\u{FEFF}<!doctype html><html class=\"app\"><head>",
+]);
+
+test('an xml prolog stays in front of the head block', function () {
+    $this->actingAs($this->user);
+    $start = '<?xml version="1.0"?><!doctype html><html class="app"><head>';
+    vitoPestFeaturePluginPageTestWriteView('{!! base64_decode("'.base64_encode($start).'") !!}<title>Sample</title></head><body></body></html>');
+
+    expect(vitoPestFeaturePluginPageTestHtml())->toStartWith($start.'<base target="_top">');
+});
 
 test('the page shows validation errors and flash messages after a form post', function () {
     $this->actingAs($this->user);

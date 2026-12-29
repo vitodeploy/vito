@@ -25,6 +25,8 @@ class PluginPage implements Responsable
         })()</script>
         HTML;
 
+    private const string DOCUMENT_START = '/^(?:[\s\x{FEFF}]++|<!--(?:-?>|(?:[^-]++|-(?!-!?>))*+--!?>)|<[!?](?!--)[^>]*+>|<(?:html|head)(?:[\s\/](?:=\s*"[^"]*+"|=\s*\'[^\']*+\'|[^>])*+)?>)*+/iu';
+
     /**
      * @param  array<string, mixed>  $data
      */
@@ -74,8 +76,7 @@ class PluginPage implements Responsable
     private function html(): string
     {
         $html = mb_scrub(view($this->view, $this->data)->render(), 'UTF-8');
-        $page = preg_replace('/<head(?:\s[^>]*)?>/i', '$0'.self::HEAD, $html, 1, $count);
 
-        return $count ? $page : self::HEAD.$html;
+        return preg_replace(self::DOCUMENT_START, '$0'.self::HEAD, $html, 1) ?? self::HEAD.$html;
     }
 }
