@@ -3,6 +3,7 @@
 namespace App\Actions\Plugins\Github;
 
 use App\Actions\Plugins\InstallPlugin;
+use App\Actions\Plugins\PluginCache;
 use App\Models\Plugin;
 use Exception;
 use Illuminate\Support\Facades\File;
@@ -15,6 +16,7 @@ final readonly class InstallGithubPlugin
         private DownloadRelease $downloadRelease,
         private ExtractPlugin $extractZip,
         private InstallPlugin $installPlugin,
+        private PluginCache $cache,
     ) {}
 
     /**
@@ -63,6 +65,7 @@ final readonly class InstallGithubPlugin
 
         $this->downloadRelease->handle($release, $zipLocation);
         $this->extractZip->handle($zipLocation, $extractLocation);
+        $this->cache->clearRoutes();
 
         File::delete($zipLocation);
 

@@ -5,6 +5,7 @@ namespace App\Actions\Plugins;
 use App\Models\Plugin;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\File;
 use Throwable;
 
 final readonly class PluginCache
@@ -40,6 +41,11 @@ final readonly class PluginCache
     public function clear(): void
     {
         Cache::forget(self::CACHE_KEY);
+    }
+
+    public function clearRoutes(): void
+    {
+        File::delete(app()->getCachedRoutesPath());
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace App\Actions\Plugins;
 
 use App\Models\PluginError;
+use Illuminate\Support\Facades\Route;
 use Throwable;
 
 final readonly class BootPlugins
@@ -31,6 +32,10 @@ final readonly class BootPlugins
 
         if (count($booted) < count($plugins)) {
             $this->cache->set(collect($booted));
+            $this->cache->clearRoutes();
         }
+
+        Route::getRoutes()->refreshNameLookups();
+        Route::getRoutes()->refreshActionLookups();
     }
 }
