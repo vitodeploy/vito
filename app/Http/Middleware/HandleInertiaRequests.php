@@ -5,12 +5,12 @@ namespace App\Http\Middleware;
 use App\Actions\Bootstrap\GetBootstrap;
 use App\Actions\Server\RotateServerKey;
 use App\Http\Resources\ApplicationResource;
+use App\Http\Resources\DatabaseServiceResource;
 use App\Http\Resources\EnvironmentResource;
 use App\Http\Resources\EnvironmentSummaryResource;
 use App\Http\Resources\NetworkResource;
 use App\Http\Resources\ProjectResource;
 use App\Http\Resources\ServerResource;
-use App\Http\Resources\ServiceResource;
 use App\Http\Resources\SiteResource;
 use App\Http\Resources\UserResource;
 use App\Models\Application;
@@ -71,7 +71,7 @@ class HandleInertiaRequests extends Middleware
             $data['server'] = ServerResource::make($server);
 
             if ($user && $user->can('view', $server)) {
-                $data['serverDatabaseServices'] = fn () => ServiceResource::collection($server->databaseServices()->with('log')->get());
+                $data['serverDatabaseServices'] = fn () => DatabaseServiceResource::collection($server->databaseServices()->get());
             }
 
             if ($request->route('site')) {

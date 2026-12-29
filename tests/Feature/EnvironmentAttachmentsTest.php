@@ -180,6 +180,17 @@ test('attaching a database of a service that is not the default uses that servic
     SSH::assertExecutedContains('sudo -u postgres psql');
 });
 
+test('resource options resolve the default collation of the engine', function () {
+    $postgresql = $this->server->services()->create([
+        'type' => 'database', 'name' => 'postgresql', 'version' => '17', 'status' => ServiceStatus::READY, 'is_default' => 0,
+        'type_data' => ['charsets' => ['UTF8' => ['default' => null, 'list' => ['C', 'C.utf8', 'POSIX']]]],
+    ]);
+
+    $services = collect(app(GetEnvironmentResourceOptions::class)->get($this->environment)['services']);
+
+    expect($services->firstWhere('id', $postgresql->id)['charsets'])->toBe(['UTF8' => ['default' => 'C.utf8', 'list' => ['C', 'C.utf8', 'POSIX']]]);
+});
+
 test('resource options list database names taken on any service of the server', function () {
     $postgresql = $this->server->services()->create(['type' => 'database', 'name' => 'postgresql', 'version' => '17', 'status' => ServiceStatus::READY, 'is_default' => 0]);
     Database::factory()->for($this->server)->create(['name' => 'pg_data', 'service_id' => $postgresql->id]);

@@ -49,14 +49,12 @@ class CreateDatabase extends AbstractWorkflowAction
 
         if (empty($input['charset']) || empty($input['collation'])) {
             $service = $server->databaseServices()->find($input['service_id'] ?? null) ?? $server->database();
-            $charsets = $service?->type_data['charsets'] ?? [];
+            $handler = $service?->handler();
             if (empty($input['charset'])) {
-                $handler = $service?->handler();
                 $input['charset'] = $handler instanceof DatabaseHandler ? $handler->defaultCharset() : '';
             }
             if (empty($input['collation'])) {
-                $collations = $charsets[$input['charset']] ?? [];
-                $input['collation'] = $collations['default'] ?? ($collations['list'][0] ?? '');
+                $input['collation'] = $handler instanceof DatabaseHandler ? $handler->defaultCollation($input['charset']) : '';
             }
         }
 

@@ -25,7 +25,7 @@ function vitoPestFeatureDatabaseActionTestAddPostgresql(): Service
         'status' => ServiceStatus::READY,
         'is_default' => 0,
         'type_data' => [
-            'charsets' => ['UTF8' => ['default' => 'C.utf8', 'list' => ['C', 'C.utf8']]],
+            'charsets' => ['UTF8' => ['default' => null, 'list' => ['C', 'C.utf8', 'POSIX']]],
             'defaultCharset' => 'UTF8',
         ],
     ]);

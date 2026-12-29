@@ -6,7 +6,7 @@ use App\Actions\Database\CreateDatabase;
 use App\Actions\Database\DeleteDatabase;
 use App\Actions\Database\SyncDatabases;
 use App\Http\Resources\DatabaseResource;
-use App\Http\Resources\ServiceResource;
+use App\Http\Resources\DatabaseServiceResource;
 use App\Models\Database;
 use App\Models\Server;
 use App\Models\Service;
@@ -54,7 +54,7 @@ class DatabaseController extends Controller
     {
         $this->authorize('viewAny', [Database::class, $server]);
 
-        return ServiceResource::collection($server->databaseServices()->with('log')->get());
+        return DatabaseServiceResource::collection($server->databaseServices()->get());
     }
 
     #[Get('/charsets', name: 'databases.charsets')]
@@ -71,17 +71,17 @@ class DatabaseController extends Controller
         $this->authorize('view', $server);
 
         $service = $this->service($request, $server);
+        $handler = $service?->hasHandler() ? $service->handler() : null;
 
         if (! $charset) {
-            $handler = $service?->handler();
-            $charset = $handler instanceof DatabaseHandler ? $handler->defaultCharset() : null;
+            $charset = $handler instanceof DatabaseHandler ? $handler->defaultCharset() : '';
         }
 
-        $charsets = $service?->type_data['charsets'] ?? [];
+        $collations = $service?->type_data['charsets'][$charset] ?? [];
 
         return response()->json([
-            'default' => data_get($charsets, $charset.'.default'),
-            'list' => data_get($charsets, $charset.'.list', []),
+            'default' => $handler instanceof DatabaseHandler ? ($handler->defaultCollation($charset) ?: null) : ($collations['default'] ?? null),
+            'list' => $collations['list'] ?? [],
         ]);
     }
 

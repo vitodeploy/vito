@@ -459,7 +459,7 @@ test('a ready service gets the application database when the default is stopped'
     $this->server->database()->update(['status' => ServiceStatus::STOPPED]);
     $postgresql = $this->server->services()->create([
         'type' => 'database', 'name' => 'postgresql', 'version' => '17', 'status' => ServiceStatus::READY, 'is_default' => 0,
-        'type_data' => ['charsets' => ['UTF8' => ['default' => 'C.utf8', 'list' => ['C.utf8']]], 'defaultCharset' => 'UTF8'],
+        'type_data' => ['charsets' => ['UTF8' => ['default' => null, 'list' => ['C', 'C.utf8', 'POSIX']]], 'defaultCharset' => 'UTF8'],
     ]);
 
     $this->post(route('applications.store'), [...$this->input, 'database' => true, 'database_service_id' => $postgresql->id])->assertSessionDoesntHaveErrors();
@@ -622,7 +622,7 @@ test('laravel components get node on their path and keep it from being uninstall
 test('a chosen database service gets the application database', function () {
     $postgresql = $this->server->services()->create([
         'type' => 'database', 'name' => 'postgresql', 'version' => '17', 'status' => ServiceStatus::READY, 'is_default' => 0,
-        'type_data' => ['charsets' => ['UTF8' => ['default' => 'C.utf8', 'list' => ['C.utf8']]], 'defaultCharset' => 'UTF8'],
+        'type_data' => ['charsets' => ['UTF8' => ['default' => null, 'list' => ['C', 'C.utf8', 'POSIX']]], 'defaultCharset' => 'UTF8'],
     ]);
 
     $this->post(route('applications.store'), [...$this->input, 'database' => true, 'database_service_id' => $postgresql->id])->assertSessionDoesntHaveErrors();

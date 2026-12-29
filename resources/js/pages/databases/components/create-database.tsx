@@ -15,7 +15,6 @@ import { Checkbox } from '@/components/ui/checkbox';
 import DatabaseUserSelect from '@/pages/database-users/components/database-user-select';
 import { useDatabaseServices } from '@/hooks/use-databases';
 import { DialogControlProps } from '@/components/dialogs/registry';
-import { useDialogStore } from '@/stores/dialog-store';
 
 type CreateForm = {
   service_id: string;
@@ -53,7 +52,6 @@ export default function CreateDatabase({
   engines?: string[];
   onDatabaseCreated?: () => void;
 }) {
-  const nested = useDialogStore((state) => state.nested?.key === 'databaseCreate');
   const databaseServices = useDatabaseServices(server, open);
   const services = databaseServices.services.filter((item) => !engines || engines.includes(item.name));
 
@@ -207,7 +205,7 @@ export default function CreateDatabase({
                   serviceId={service?.id}
                   value={form.data.existing_user_id}
                   onValueChange={(value) => form.setData({ ...form.data, existing_user_id: value, service_id: service?.id.toString() ?? '' })}
-                  create={!nested}
+                  create={!form.processing}
                 />
                 <InputError className="wrap-anywhere" message={form.errors.existing_user_id} />
               </FormField>

@@ -26,6 +26,8 @@ class Postgresql extends AbstractDatabase implements HasLogs, SupportsNetworking
 
     protected string $defaultCharset = 'UTF8';
 
+    protected string $defaultCollation = 'C.utf8';
+
     protected int $headerLines = 2;
 
     protected string $separator = '|';

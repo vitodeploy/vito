@@ -1,6 +1,6 @@
 import { LucideIcon } from 'lucide-react';
 import type { Server } from '@/types/server';
-import type { Service } from '@/types/service';
+import type { DatabaseService } from '@/types/service';
 import { Project } from '@/types/project';
 import { User } from '@/types/user';
 import { Site, SiteType } from '@/types/site';
@@ -169,7 +169,7 @@ export interface SharedData {
   quote: { message: string; author: string };
   auth: Auth;
   server?: Server;
-  serverDatabaseServices?: Service[];
+  serverDatabaseServices?: DatabaseService[];
   site?: Site;
   application?: Application;
   projectApplications?: { id: number; name: string }[];

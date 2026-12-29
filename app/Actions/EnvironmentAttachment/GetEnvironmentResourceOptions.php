@@ -24,7 +24,23 @@ class GetEnvironmentResourceOptions
             'server_id' => $service->server_id, 'server_name' => $service->server->name,
             'databases' => $service->type === 'database' ? $service->databases->map(fn ($database): array => ['id' => $database->id, 'name' => $database->name])->all() : [],
             'taken_names' => $service->type === 'database' ? $service->server->databases->pluck('name')->values()->all() : [],
-            'charsets' => $service->type_data['charsets'] ?? [], 'default_charset' => $service->type === 'database' && ($handler = $service->handler()) instanceof Database ? $handler->defaultCharset() : '',
+            ...$this->charsets($service),
         ])->all()];
+    }
+
+    /** @return array{charsets: array<string, array{default: ?string, list: array<string>}>, default_charset: string} */
+    private function charsets(Service $service): array
+    {
+        $handler = $service->handler();
+        if (! $handler instanceof Database) {
+            return ['charsets' => [], 'default_charset' => ''];
+        }
+
+        $charsets = [];
+        foreach ($service->type_data['charsets'] ?? [] as $charset => $collations) {
+            $charsets[$charset] = [...$collations, 'default' => $handler->defaultCollation($charset)];
+        }
+
+        return ['charsets' => $charsets, 'default_charset' => $handler->defaultCharset()];
     }
 }

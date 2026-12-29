@@ -36,3 +36,14 @@ export interface Service {
   updated_at: string;
   [key: string]: unknown;
 }
+
+export interface DatabaseService {
+  id: number;
+  server_id: number;
+  name: string;
+  version: string;
+  status: string;
+  is_default: boolean;
+  uses_host: boolean | null;
+  default_charset: string | null;
+}

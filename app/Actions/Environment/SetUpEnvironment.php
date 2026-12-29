@@ -50,10 +50,8 @@ class SetUpEnvironment
     private function attachDatabase(Environment $environment, Server $server, mixed $serviceId): void
     {
         $service = $server->databaseServices()->find($serviceId) ?? $server->database();
-        $charsets = $service?->type_data['charsets'] ?? [];
         $handler = $service?->handler();
         $charset = $handler instanceof Database ? $handler->defaultCharset() : '';
-        $collations = $charsets[$charset] ?? [];
         $base = Str::limit(Str::slug($environment->application->name.' '.$environment->slug, '_'), 56, '') ?: 'app';
         $name = $base;
         for ($suffix = 2; $server->databases()->where('name', $name)->exists(); $suffix++) {
@@ -66,7 +64,7 @@ class SetUpEnvironment
                 'service_id' => $serviceId,
                 'name' => $name,
                 'charset' => $charset,
-                'collation' => $collations['default'] ?? ($collations['list'][0] ?? ''),
+                'collation' => $handler instanceof Database ? $handler->defaultCollation($charset) : '',
             ]);
         } catch (ValidationException $e) {
             throw ValidationException::withMessages(['database' => $e->validator->errors()->all()]);

@@ -476,7 +476,7 @@ function vitoPestFeatureDatabaseTestAddPostgresql(): Service
         'status' => ServiceStatus::READY,
         'is_default' => 0,
         'type_data' => [
-            'charsets' => ['UTF8' => ['default' => 'C.utf8', 'list' => ['C.utf8']]],
+            'charsets' => ['UTF8' => ['default' => null, 'list' => ['C', 'C.utf8', 'POSIX']]],
             'defaultCharset' => 'UTF8',
         ],
     ]);
@@ -779,7 +779,16 @@ test('server pages share the database services of the server', function () {
         ->assertInertia(fn (AssertableInertia $page) => $page
             ->has('serverDatabaseServices', 2)
             ->where('serverDatabaseServices', fn ($services) => collect($services)->pluck('name')->sort()->values()->all() === ['mysql', 'postgresql'])
-            ->where('serverDatabaseServices', fn ($services) => collect($services)->firstWhere('id', $postgresql->id)['uses_host'] === false));
+            ->where('serverDatabaseServices', fn ($services) => collect($services)->firstWhere('id', $postgresql->id) === [
+                'id' => $postgresql->id,
+                'server_id' => $this->server->id,
+                'name' => 'postgresql',
+                'version' => '17',
+                'status' => 'ready',
+                'is_default' => false,
+                'uses_host' => false,
+                'default_charset' => 'UTF8',
+            ]));
 });
 
 test('charsets and collations follow the requested database service', function () {
@@ -793,7 +802,7 @@ test('charsets and collations follow the requested database service', function (
 
     $this->getJson(route('databases.collations', ['server' => $this->server, 'charset' => 'UTF8', 'service' => $postgresql->id]))
         ->assertSuccessful()
-        ->assertExactJson(['default' => 'C.utf8', 'list' => ['C.utf8']]);
+        ->assertExactJson(['default' => 'C.utf8', 'list' => ['C', 'C.utf8', 'POSIX']]);
 
     $this->getJson(route('databases.charsets', $this->server))
         ->assertSuccessful()
@@ -846,6 +855,29 @@ test('database services expose the default charset of their engine', function ()
         ->and($services['postgresql']['default_charset'])->toBe('UTF8');
     $this->getJson(route('databases.collations', ['server' => $this->server, 'service' => $this->server->database()->id]))
         ->assertJson(['default' => 'utf8mb4_0900_ai_ci']);
+});
+
+test('collations are listed for a database service without a registered handler', function () {
+    $this->actingAs($this->user);
+    $service = $this->server->services()->create([
+        'type' => 'database', 'name' => 'removed-plugin', 'version' => '1', 'status' => ServiceStatus::READY, 'is_default' => 0,
+        'type_data' => ['charsets' => ['UTF8' => ['default' => 'b', 'list' => ['a', 'b']]]],
+    ]);
+
+    $this->getJson(route('databases.collations', ['server' => $this->server, 'charset' => 'UTF8', 'service' => $service->id]))
+        ->assertSuccessful()
+        ->assertExactJson(['default' => 'b', 'list' => ['a', 'b']]);
+});
+
+test('the default collation falls back to the first one when the engine default is not installed', function () {
+    $postgresql = vitoPestFeatureDatabaseTestAddPostgresql();
+
+    expect($postgresql->handler()->defaultCollation('UTF8'))->toBe('C.utf8')
+        ->and($postgresql->handler()->defaultCollation('LATIN1'))->toBe('');
+
+    $postgresql->update(['type_data' => ['charsets' => ['UTF8' => ['default' => null, 'list' => ['C', 'POSIX']]]]]);
+
+    expect($postgresql->handler()->defaultCollation('UTF8'))->toBe('C');
 });
 
 test('a database service without its default charset falls back to the stored one', function () {

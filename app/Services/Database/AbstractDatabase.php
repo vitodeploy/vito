@@ -34,6 +34,8 @@ abstract class AbstractDatabase extends AbstractService implements Database
 
     protected string $defaultCharset;
 
+    protected string $defaultCollation = '';
+
     protected string $separator = "\t";
 
     protected int $headerLines = 1;
@@ -395,6 +397,17 @@ abstract class AbstractDatabase extends AbstractService implements Database
         }
 
         return (string) ($this->service->type_data['defaultCharset'] ?? '') ?: (string) (array_key_first($charsets) ?? '');
+    }
+
+    public function defaultCollation(string $charset): string
+    {
+        $collations = $this->service->type_data['charsets'][$charset] ?? [];
+        $list = $collations['list'] ?? [];
+        if (! empty($collations['default'])) {
+            return $collations['default'];
+        }
+
+        return in_array($this->defaultCollation, $list, true) ? $this->defaultCollation : (string) ($list[0] ?? '');
     }
 
     /**
