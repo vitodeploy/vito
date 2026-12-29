@@ -391,11 +391,15 @@ test('database scripts never contain a name the shell could read', function (str
         'path' => '/tmp/backup',
         'version' => '16',
         'permission' => 'write',
+        'users' => [['username' => $name, 'permission' => 'write', 'owner' => $name]],
+        'grantCreators' => [$name],
+        'revokeCreators' => [$name],
+        'scrubUsers' => [$name],
     ];
 
     $scripts = collect(File::files(resource_path("views/ssh/services/database/$engine")))
         ->map(fn (SplFileInfo $file): string => $file->getBasename('.blade.php'))
-        ->reject(fn (string $script): bool => preg_match('/^(get-|install|uninstall|reconcile|.*-networking)/', $script) === 1);
+        ->reject(fn (string $script): bool => preg_match('/^(get-|install|uninstall|.*-networking)/', $script) === 1);
 
     expect($scripts)->toContain('create', 'create-user', 'update-user', 'delete-user', 'delete', 'backup', 'restore');
 
@@ -439,16 +443,16 @@ test('sync keeps unusual names and never lists names with control characters', f
 });
 
 test('the owner of a postgresql database is quoted in privilege changes', function () {
-    $script = (string) view('ssh.services.database.postgresql.reconcile', [
+    SSH::fake()->exec(view('ssh.services.database.postgresql.reconcile', [
         'database' => 'shop',
         'version' => '17',
         'users' => [['username' => 'app', 'permission' => 'admin', 'owner' => null]],
         'grantCreators' => ['postgres'],
         'revokeCreators' => ['postgres'],
         'scrubUsers' => ['app'],
-    ]);
+    ]));
 
-    expect($script)->toContain("SELECT replace(pg_catalog.pg_get_userbyid(d.datdba), '\\\"', '\\\"\\\"')");
+    SSH::assertExecutedContains("pg_catalog.format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT ALL PRIVILEGES ON TABLES TO %I', pg_catalog.pg_get_userbyid(d.datdba), E'app')");
 });
 
 test('mysql and mariadb restores only run sql', function (string $engine) {

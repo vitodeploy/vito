@@ -12,6 +12,7 @@ use App\Models\DatabaseUser;
 use App\Models\Server;
 use App\Services\Database\Mysql;
 use App\Services\Database\Postgresql;
+use App\Support\Sql;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -728,8 +729,8 @@ test('postgresql multiple admins get cross default privileges', function () {
         'databaseUser' => $adminB,
     ]), ['databases' => ['app']])->assertSessionDoesntHaveErrors();
 
-    SSH::assertExecutedContains('ALTER DEFAULT PRIVILEGES FOR ROLE \"admin_a\" IN SCHEMA public GRANT ALL PRIVILEGES ON TABLES TO \"admin_b\"');
-    SSH::assertExecutedContains('ALTER DEFAULT PRIVILEGES FOR ROLE \"admin_b\" IN SCHEMA public GRANT ALL PRIVILEGES ON TABLES TO \"admin_a\"');
+    SSH::assertExecutedContains('ALTER DEFAULT PRIVILEGES FOR ROLE "admin_a" IN SCHEMA public GRANT ALL PRIVILEGES ON TABLES TO "admin_b"');
+    SSH::assertExecutedContains('ALTER DEFAULT PRIVILEGES FOR ROLE "admin_b" IN SCHEMA public GRANT ALL PRIVILEGES ON TABLES TO "admin_a"');
 });
 
 test('postgresql write user is a creator with write default privileges', function () {
@@ -763,8 +764,8 @@ test('postgresql write user is a creator with write default privileges', functio
         'databaseUser' => $writer,
     ]), ['databases' => ['app']])->assertSessionDoesntHaveErrors();
 
-    SSH::assertExecutedContains('ALTER DEFAULT PRIVILEGES FOR ROLE \"admin_a\" IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE, REFERENCES, TRIGGER ON TABLES TO \"writer\"');
-    SSH::assertExecutedContains('ALTER DEFAULT PRIVILEGES FOR ROLE \"writer\" IN SCHEMA public GRANT ALL PRIVILEGES ON TABLES TO \"admin_a\"');
+    SSH::assertExecutedContains('ALTER DEFAULT PRIVILEGES FOR ROLE "admin_a" IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE, REFERENCES, TRIGGER ON TABLES TO "writer"');
+    SSH::assertExecutedContains('ALTER DEFAULT PRIVILEGES FOR ROLE "writer" IN SCHEMA public GRANT ALL PRIVILEGES ON TABLES TO "admin_a"');
 });
 
 test('postgresql read user is not a creator but is granted', function () {
@@ -798,8 +799,8 @@ test('postgresql read user is not a creator but is granted', function () {
         'databaseUser' => $reader,
     ]), ['databases' => ['app']])->assertSessionDoesntHaveErrors();
 
-    SSH::assertExecutedContains('ALTER DEFAULT PRIVILEGES FOR ROLE \"admin_a\" IN SCHEMA public GRANT SELECT ON TABLES TO \"reader\"');
-    SSH::assertNotExecutedContains('FOR ROLE \"reader\" IN SCHEMA public GRANT');
+    SSH::assertExecutedContains('ALTER DEFAULT PRIVILEGES FOR ROLE "admin_a" IN SCHEMA public GRANT SELECT ON TABLES TO "reader"');
+    SSH::assertNotExecutedContains('FOR ROLE "reader" IN SCHEMA public GRANT');
 });
 
 test('postgresql v15 user gets schema create', function () {
@@ -822,7 +823,7 @@ test('postgresql v15 user gets schema create', function () {
         'databaseUser' => $admin,
     ]), ['databases' => ['app']])->assertSessionDoesntHaveErrors();
 
-    SSH::assertExecutedContains('GRANT USAGE, CREATE ON SCHEMA public TO \"admin_a\"');
+    SSH::assertExecutedContains('GRANT USAGE, CREATE ON SCHEMA public TO "admin_a"');
 });
 
 test('postgresql deleting user revokes its default privileges before drop', function () {
@@ -854,9 +855,67 @@ test('postgresql deleting user revokes its default privileges before drop', func
         'databaseUser' => $adminB,
     ]))->assertSessionDoesntHaveErrors();
 
-    SSH::assertExecutedContains('ALTER DEFAULT PRIVILEGES FOR ROLE \"admin_b\" IN SCHEMA public REVOKE ALL ON TABLES FROM \"admin_b\"');
-    SSH::assertExecutedContains('ALTER DEFAULT PRIVILEGES FOR ROLE \"admin_a\" IN SCHEMA public GRANT ALL PRIVILEGES ON TABLES TO \"admin_a\"');
+    SSH::assertExecutedContains('ALTER DEFAULT PRIVILEGES FOR ROLE "admin_b" IN SCHEMA public REVOKE ALL ON TABLES FROM "admin_b"');
+    SSH::assertExecutedContains('ALTER DEFAULT PRIVILEGES FOR ROLE "admin_a" IN SCHEMA public GRANT ALL PRIVILEGES ON TABLES TO "admin_a"');
     $this->assertDatabaseMissing('database_users', ['id' => $adminB->id]);
+});
+
+test('postgresql links users and databases with unusual names', function (string $database, string $username) {
+    $this->actingAs($this->user);
+
+    vitoPestFeatureDatabaseUserTestUsePostgresql();
+
+    SSH::fake();
+
+    Database::factory()->create(['server_id' => $this->server, 'name' => $database]);
+
+    $databaseUser = DatabaseUser::factory()->create([
+        'server_id' => $this->server,
+        'username' => $username,
+        'permission' => 'write',
+        'host' => '',
+    ]);
+
+    $this->put(route('database-users.link', [
+        'server' => $this->server,
+        'databaseUser' => $databaseUser,
+    ]), ['databases' => [$database]])->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains(escapeshellarg(Sql::postgresConnection($database)));
+    SSH::assertExecutedContains('psql -v ON_ERROR_STOP=1');
+    SSH::assertExecutedContains('GRANT CONNECT ON DATABASE '.Sql::identifier($database, '"').' TO '.Sql::identifier($username, '"').';');
+    SSH::assertExecutedContains('GRANT SELECT, INSERT, UPDATE, DELETE, REFERENCES, TRIGGER ON ALL TABLES IN SCHEMA public TO '.Sql::identifier($username, '"').';');
+    SSH::assertExecutedContains('rolname = E'.Sql::literal($username));
+})->with([
+    'unusual' => ['my shop.v2', 'odd.user'],
+    'quotes and backslashes' => ['a"b\'c\\d', 'a"b\'c\\d'],
+]);
+
+test('postgresql unlink revokes access for unusual names', function () {
+    $this->actingAs($this->user);
+
+    vitoPestFeatureDatabaseUserTestUsePostgresql();
+
+    SSH::fake();
+
+    Database::factory()->create(['server_id' => $this->server, 'name' => 'my shop.v2']);
+
+    $databaseUser = DatabaseUser::factory()->create([
+        'server_id' => $this->server,
+        'username' => 'odd.user',
+        'permission' => 'write',
+        'host' => '',
+        'databases' => ['my shop.v2'],
+    ]);
+
+    $this->put(route('database-users.link', [
+        'server' => $this->server,
+        'databaseUser' => $databaseUser,
+    ]), ['databases' => []])->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains('REVOKE ALL PRIVILEGES ON DATABASE "my shop.v2" FROM "odd.user" CASCADE');
+    SSH::assertExecutedContains('REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM "odd.user" CASCADE');
+    SSH::assertNotExecutedContains('TO "odd.user"');
 });
 
 test('mysql link does not run privilege reconcile', function () {
