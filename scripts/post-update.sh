@@ -25,6 +25,8 @@ if dpkg -s php8.4-fpm > /dev/null 2>&1 && { grep -q "php8\.4-fpm\.sock" "$V_VHOS
   V_PHP85_INSTALLED=""
   V_MODULE_ERROR=""
   V_SWITCHED=""
+  V_NGINX_84=""
+  V_NGINX_84_FILES=""
   command -v gpg > /dev/null || sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y gnupg
   V_KEY_HOME=$(mktemp -d)
   chmod 700 "$V_KEY_HOME"
@@ -65,7 +67,7 @@ if dpkg -s php8.4-fpm > /dev/null 2>&1 && { grep -q "php8\.4-fpm\.sock" "$V_VHOS
     sudo systemctl start cron || echo "⚠️ Cron did not start again. Start it with 'sudo systemctl start cron'."
     trap - EXIT INT TERM HUP
     if V_MODULES_84=$(php8.4 -m 2> /dev/null) && V_MODULES_85=$(php8.5 -m 2> /dev/null) && [[ -n "$V_MODULES_84" && -n "$V_MODULES_85" ]]; then
-      V_MISSING_MODULES=$(comm -23 <(sort -u <<< "$V_MODULES_84") <(sort -u <<< "$V_MODULES_85") | tr '\n' ' ')
+      V_MISSING_MODULES=$(LC_ALL=C comm -23 <(LC_ALL=C sort -u <<< "$V_MODULES_84") <(LC_ALL=C sort -u <<< "$V_MODULES_85") | tr '\n' ' ')
       [[ -n "${V_MISSING_MODULES// /}" ]] && V_MODULE_ERROR="PHP 8.5 is missing these PHP 8.4 modules: ${V_MISSING_MODULES}"
     else
       V_MODULE_ERROR="the PHP 8.4 and 8.5 module lists could not be read"
@@ -85,7 +87,7 @@ if dpkg -s php8.4-fpm > /dev/null 2>&1 && { grep -q "php8\.4-fpm\.sock" "$V_VHOS
       && sudo sed -i "s/php8\.4-fpm\.sock/php8.5-fpm.sock/" "$V_VHOST" \
       && sudo nginx -t \
       && V_NGINX_DUMP=$(sudo nginx -T 2> /dev/null) \
-      && ! grep -q "php8\.4-fpm\.sock" <<< "$V_NGINX_DUMP" \
+      && { ! grep -q "php8\.4-fpm\.sock" <<< "$V_NGINX_DUMP" || { V_NGINX_84=1; V_NGINX_84_FILES=$(awk '/^# configuration file /{f=substr($4, 1, length($4) - 1)} /php8\.4-fpm\.sock/ && f{print f}' <<< "$V_NGINX_DUMP" | sort -u | paste -sd ' ' -); false; }; } \
       && sudo systemctl reload nginx \
       && sudo update-alternatives --set php /usr/bin/php8.5; then
       sudo rm -f "$V_VHOST_BACKUP"
@@ -99,6 +101,7 @@ if dpkg -s php8.4-fpm > /dev/null 2>&1 && { grep -q "php8\.4-fpm\.sock" "$V_VHOS
 
   if [[ -z "$V_SWITCHED" ]]; then
     [[ -n "$V_MODULE_ERROR" ]] && echo "❌ ${V_MODULE_ERROR}"
+    [[ -n "$V_NGINX_84" ]] && echo "❌ Another Nginx config still uses the PHP 8.4 socket (php8.4-fpm.sock)${V_NGINX_84_FILES:+: ${V_NGINX_84_FILES}}. Change it to php8.5-fpm.sock, then run the update again."
     sudo rm -f "$V_VHOST_BACKUP.tmp"
     V_CLI_RESTORED=""
     sudo update-alternatives --set php /usr/bin/php8.4 && V_CLI_RESTORED=1

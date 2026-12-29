@@ -121,6 +121,9 @@ install -D -m 644 "$V_KEY_HOME/keyring.gpg" /usr/share/keyrings/sury-php-archive
 rm -rf "$V_KEY_HOME"
 echo "deb [signed-by=/usr/share/keyrings/sury-php-archive-keyring.gpg] https://packages.sury.org/php/ ${V_DISTRO_CODENAME} main" > /etc/apt/sources.list.d/php.list
 apt update
+if ! apt-cache policy "php${V_PHP_VERSION}-fpm" | grep -q packages.sury.org; then
+  echo "packages.sury.org has no PHP ${V_PHP_VERSION} for '${V_DISTRO_CODENAME}'. Vito supports Ubuntu 24.04 and 26.04." && exit 1
+fi
 
 echo "Installing PHP ${V_PHP_VERSION}..."
 apt install -y php${V_PHP_VERSION} php${V_PHP_VERSION}-fpm php${V_PHP_VERSION}-mbstring php${V_PHP_VERSION}-gd php${V_PHP_VERSION}-xml php${V_PHP_VERSION}-curl php${V_PHP_VERSION}-zip php${V_PHP_VERSION}-bcmath php${V_PHP_VERSION}-soap php${V_PHP_VERSION}-redis php${V_PHP_VERSION}-sqlite3 php${V_PHP_VERSION}-intl
