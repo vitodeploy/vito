@@ -4,7 +4,7 @@ sudo rm -f /etc/apt/sources.list.d/mysql.list
 sudo rm -f /etc/apt/trusted.gpg.d/mysql.gpg
 
 sudo DEBIAN_FRONTEND=noninteractive apt-get update
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y wget lsb-release gnupg dirmngr ca-certificates
+sudo DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install -y wget lsb-release gnupg dirmngr ca-certificates
 
 @include('ssh.os.ensure-apt-source', $aptSource)
 
@@ -22,8 +22,8 @@ esac
 sudo systemctl stop mysql 2>/dev/null || true
 sudo systemctl stop mysql.service 2>/dev/null || true
 
-sudo DEBIAN_FRONTEND=noninteractive apt-get purge -y mysql-server mysql-server-* mysql-client mysql-common mysql-community-server 2>/dev/null || true
-sudo DEBIAN_FRONTEND=noninteractive apt-get autoremove -y 2>/dev/null || true
+sudo DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" purge -y mysql-server mysql-server-* mysql-client mysql-common mysql-community-server 2>/dev/null || true
+sudo DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" autoremove -y 2>/dev/null || true
 sudo DEBIAN_FRONTEND=noninteractive apt-get autoclean 2>/dev/null || true
 
 sudo DEBIAN_FRONTEND=noninteractive \

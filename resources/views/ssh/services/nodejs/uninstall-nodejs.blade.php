@@ -1,11 +1,11 @@
 echo "Uninstalling Node.js and npm..."
 
-sudo apt-get purge -y nodejs
+sudo DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" purge -y nodejs
 
 sudo rm -f /etc/apt/sources.list.d/nodesource.list
 sudo rm -f /usr/share/keyrings/nodesource.gpg
 
-sudo apt-get autoremove -y
+sudo DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" autoremove -y
 sudo apt-get clean
 
 if [ -d "$HOME/.nvm" ]; then

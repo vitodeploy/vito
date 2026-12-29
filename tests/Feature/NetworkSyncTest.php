@@ -165,7 +165,7 @@ test('remove last wireguard member tears down and uninstalls', function () {
     $this->assertDatabaseMissing('network_servers', ['id' => $member->id]);
     expect($this->server->fresh()->service('vpn'))->toBeNull();
     SSH::assertExecutedContains('wg-quick down wg-vito-'.$network->id);
-    SSH::assertExecutedContains('apt-get remove -y wireguard');
+    SSH::assertExecutedContains('remove -y wireguard');
 });
 
 test('delete network removes members and network', function () {
@@ -357,7 +357,7 @@ test('sync reinstalls wireguard when service not ready', function () {
         'servers' => [$this->server->id],
     ]);
 
-    SSH::assertExecutedContains('apt-get install -y wireguard');
+    SSH::assertExecutedContains('install -y wireguard');
     expect($this->server->fresh()->service('vpn')->status)->toBe(ServiceStatus::READY);
     expect($network->servers()->firstOrFail()->status)->toBe(NetworkServerStatus::ACTIVE);
 });

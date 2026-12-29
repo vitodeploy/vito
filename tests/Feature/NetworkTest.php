@@ -114,11 +114,11 @@ test('wireguard service installs and uninstalls via ssh', function () {
 
     $handler = $service->handler();
     $handler->install();
-    SSH::assertExecutedContains('apt-get install -y wireguard');
+    SSH::assertExecutedContains('install -y wireguard');
     expect($handler->version())->toBe('v1.0.20210914');
 
     $handler->uninstall();
-    SSH::assertExecutedContains('apt-get remove -y wireguard');
+    SSH::assertExecutedContains('remove -y wireguard');
 });
 
 test('wireguard cannot be installed via services store', function () {

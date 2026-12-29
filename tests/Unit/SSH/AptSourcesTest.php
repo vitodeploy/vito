@@ -135,7 +135,7 @@ test('the present check honours architecture restrictions and refuses a conflict
 test('the source check installs nothing and copies sources instead of linking them', function () {
     $script = view('ssh.os.apt-key-install', [...AptSources::escape(AptSources::render('postgresql', OperatingSystem::UBUNTU24)), 'installGpg' => false])->render();
 
-    expect($script)->not->toContain('apt-get install')
+    expect($script)->not->toContain('install -y gnupg')
         ->and($script)->toContain('VITO_APT_MSG|gpg is not installed');
 });
 

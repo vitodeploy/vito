@@ -386,7 +386,7 @@ test('mysql install refuses a different apt candidate before touching an existin
 
     expect($rendered)->toContain("mysql-{$version}-lts", "    {$version}.*) ;;", "VITO_SSH_ERROR: MySQL {$version} packages are not available")
         ->and(strpos($rendered, 'apt-cache policy mysql-server'))->toBeLessThan(strpos($rendered, 'sudo systemctl stop mysql'))
-        ->and(strpos($rendered, 'sudo systemctl stop mysql'))->toBeLessThan(strpos($rendered, 'apt-get purge -y mysql-server'));
+        ->and(strpos($rendered, 'sudo systemctl stop mysql'))->toBeLessThan(strpos($rendered, 'purge -y mysql-server'));
 })->with(['8.4', '9.7']);
 
 test('database scripts never contain a name the shell could read', function (string $engine, string $name) {

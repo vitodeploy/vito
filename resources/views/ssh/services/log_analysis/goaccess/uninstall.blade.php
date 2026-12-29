@@ -1,4 +1,4 @@
-sudo DEBIAN_FRONTEND=noninteractive apt-get purge goaccess -y
+sudo DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" purge goaccess -y
 
 sudo rm -rf /var/lib/goaccess
 

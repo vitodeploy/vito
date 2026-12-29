@@ -412,7 +412,7 @@ test('debian service installs use debian packaging', function (string $service, 
 })->with([
     'mysql' => ['mysql', 'database', '8.4', "'http://repo.mysql.com/apt/debian' \"\$VITO_CODENAME\" 'mysql-8.4-lts'", 'repo.mysql.com/apt/ubuntu'],
     'postgresql' => ['postgresql', 'database', '17', "sudo sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen", null],
-    'fail2ban' => ['fail2ban', 'firewall', 'latest', 'apt-get install -y fail2ban python3-systemd nftables', 'add-apt-repository'],
+    'fail2ban' => ['fail2ban', 'firewall', 'latest', 'install -y fail2ban python3-systemd nftables', 'add-apt-repository'],
 ]);
 
 test('ubuntu service installs keep ubuntu packaging', function (string $service, string $type, string $version, string $expected, ?string $unexpected) {

@@ -7,8 +7,8 @@ fi
 sudo systemctl stop postgresql 2>/dev/null || true
 sudo service postgresql stop 2>/dev/null || true
 
-sudo DEBIAN_FRONTEND=noninteractive apt-get purge -y postgresql-* 2>/dev/null || true
-sudo DEBIAN_FRONTEND=noninteractive apt-get autoremove -y 2>/dev/null || true
+sudo DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" purge -y postgresql-* 2>/dev/null || true
+sudo DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" autoremove -y 2>/dev/null || true
 sudo DEBIAN_FRONTEND=noninteractive apt-get autoclean -y 2>/dev/null || true
 
 sudo rm -f /etc/apt/sources.list.d/pgdg.list

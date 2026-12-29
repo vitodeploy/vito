@@ -8,7 +8,7 @@ sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get clean < /dev/null
 @include('ssh.os.apt-update', ['lockWait' => 300])
 @include('ssh.os.apt-update-output')
 sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a UCF_FORCE_CONFFOLD=1 apt-get -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" upgrade -y < /dev/null | tee "$UPGRADE_LOG"
-sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get autoremove -y < /dev/null
+sudo DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" autoremove -y < /dev/null
 vito_current_pins() {
   status=0
   for pin in "$@"; do

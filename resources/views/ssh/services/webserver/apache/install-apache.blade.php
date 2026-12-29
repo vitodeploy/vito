@@ -1,8 +1,8 @@
 export DEBIAN_FRONTEND=noninteractive
 
-sudo DEBIAN_FRONTEND=noninteractive apt-get install apache2 -y
+sudo DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install apache2 -y
 
-sudo DEBIAN_FRONTEND=noninteractive apt-get install certbot python3-certbot-apache -y
+sudo DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install certbot python3-certbot-apache -y
 
 sudo a2dismod mpm_prefork 2>/dev/null || true
 sudo a2enmod mpm_event
