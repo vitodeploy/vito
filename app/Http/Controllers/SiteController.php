@@ -18,12 +18,16 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\ResourceCollection;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\URL;
 use Inertia\Inertia;
 use Inertia\Response;
 use Spatie\RouteAttributes\Attributes\Get;
 use Spatie\RouteAttributes\Attributes\Middleware;
 use Spatie\RouteAttributes\Attributes\Post;
+use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Throwable;
 
 #[Middleware(['auth', 'has-project'])]
@@ -88,17 +92,21 @@ class SiteController extends Controller
 
         $previousUrl = URL::previous();
         $previousRequest = Request::create($previousUrl);
-        $previousRoute = app('router')->getRoutes()->match($previousRequest);
+        $fallback = redirect()->route('application', ['server' => $server->id, 'site' => $site->id]);
 
-        if ($previousRoute->hasParameter('site')) {
-            if (count($previousRoute->parameters()) > 2) {
-                return redirect()->route('application', ['server' => $server->id, 'site' => $site->id]);
-            }
-
-            return redirect()->route($previousRoute->getName(), ['server' => $server, 'site' => $site->id]);
+        try {
+            $previousRoute = app('router')->getRoutes()->match($previousRequest);
+        } catch (NotFoundHttpException|MethodNotAllowedHttpException) {
+            return $fallback;
         }
 
-        return redirect()->route('application', ['server' => $server->id, 'site' => $site->id]);
+        $parameters = $previousRoute->parameters();
+
+        if (! isset($parameters['site']) || Arr::except($parameters, ['server', 'site']) !== [] || ! Route::has((string) $previousRoute->getName())) {
+            return $fallback;
+        }
+
+        return redirect()->route($previousRoute->getName(), ['server' => $server, 'site' => $site->id]);
     }
 
     #[Post('/servers/{server}/sites/{site}/retry', name: 'sites.retry')]

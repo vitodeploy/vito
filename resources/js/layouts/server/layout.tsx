@@ -338,7 +338,7 @@ export default function ServerLayout({ children }: { children: ReactNode }) {
     >
       <ServerHeader server={server} site={page.props.site} />
 
-      <div>{children}</div>
+      <div className="flex flex-1 flex-col">{children}</div>
     </Layout>
   );
 }
