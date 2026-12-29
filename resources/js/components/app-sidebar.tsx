@@ -216,7 +216,7 @@ export function AppSidebar({ secondNavItems, secondNavTitle }: { secondNavItems?
       </Sidebar>
 
       {secondNavItems && secondNavItems.length > 0 && (
-        <Sidebar collapsible="none" className="flex flex-1">
+        <Sidebar collapsible="none" className="flex min-w-0 flex-1">
           <SidebarHeader className="hidden h-12 border-b p-0 md:flex">
             <div className="flex h-full items-center p-2">
               <span className="max-w-[200px] truncate overflow-ellipsis">{secondNavTitle}</span>

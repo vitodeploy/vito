@@ -927,8 +927,8 @@ The built-in items use these orders:
 
 #### Icon
 
-`icon` accepts the current name of a [Lucide](https://lucide.dev/icons) icon in kebab-case, such as `chart-line`. Unknown
-names and old aliases show a puzzle icon.
+`icon` accepts the name of a [Lucide](https://lucide.dev/icons) icon in kebab-case, such as `chart-line`. Vito ships
+Lucide 0.475.0, so icons added or renamed after that version show a puzzle icon, as do unknown names and old aliases.
 
 #### Access
 
