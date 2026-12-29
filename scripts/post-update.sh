@@ -6,7 +6,9 @@ rm -rf storage/plugins/*/
 echo "Updating the SSH key of the instance..."
 php artisan ssh-key:generate --upgrade
 
-if dpkg -s php8.4-fpm > /dev/null 2>&1 && ! dpkg -s php8.5-fpm > /dev/null 2>&1; then
+V_VHOST=/etc/nginx/sites-available/vito
+
+if dpkg -s php8.4-fpm > /dev/null 2>&1 && grep -q "php8\.4-fpm\.sock" "$V_VHOST" 2>/dev/null; then
   echo "Upgrading PHP 8.4 to 8.5..."
   . /etc/os-release
   V_DISTRO_CODENAME="${UBUNTU_CODENAME:-${VERSION_CODENAME}}"
@@ -23,6 +25,7 @@ if dpkg -s php8.4-fpm > /dev/null 2>&1 && ! dpkg -s php8.5-fpm > /dev/null 2>&1;
   sudo apt-get update
   sudo systemctl stop cron
   sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y php8.5 php8.5-fpm php8.5-mbstring php8.5-gd php8.5-xml php8.5-curl php8.5-zip php8.5-bcmath php8.5-soap php8.5-redis php8.5-sqlite3 php8.5-intl
+  sudo update-alternatives --set php /usr/bin/php8.4
   sudo systemctl start cron
 
   if [[ -f /etc/php/8.5/fpm/pool.d/www.conf ]]; then
@@ -31,17 +34,24 @@ if dpkg -s php8.4-fpm > /dev/null 2>&1 && ! dpkg -s php8.5-fpm > /dev/null 2>&1;
     sudo sed -i "s/upload_max_filesize = .*/upload_max_filesize = 1G/" /etc/php/8.5/fpm/php.ini
     sudo sed -i "s/post_max_size = .*/post_max_size = 1G/" /etc/php/8.5/fpm/php.ini
     sudo systemctl enable php8.5-fpm
-    sudo systemctl restart php8.5-fpm
-    sudo update-alternatives --set php /usr/bin/php8.5
-    sudo sed -i "s/php8\.4-fpm\.sock/php8.5-fpm.sock/" /etc/nginx/sites-available/vito
-    if sudo nginx -t; then
-      sudo systemctl reload nginx
+  fi
+
+  if sudo systemctl restart php8.5-fpm && [[ -S /run/php/php8.5-fpm.sock ]]; then
+    sudo cp "$V_VHOST" "$V_VHOST.php84.bak"
+    sudo sed -i "s/php8\.4-fpm\.sock/php8.5-fpm.sock/" "$V_VHOST"
+    if sudo nginx -t && sudo systemctl reload nginx; then
+      sudo rm -f "$V_VHOST.php84.bak"
+      sudo update-alternatives --set php /usr/bin/php8.5
       sudo systemctl disable --now php8.4-fpm
+      sudo supervisorctl restart worker:*
+      sudo supervisorctl restart websocket 2>/dev/null || true
+      echo "✅ PHP upgraded to 8.5"
+    else
+      sudo mv "$V_VHOST.php84.bak" "$V_VHOST"
+      sudo systemctl reload nginx
+      echo "❌ Nginx could not switch to PHP 8.5; Vito keeps running on PHP 8.4. The next update retries."
     fi
-    sudo supervisorctl restart worker:*
-    sudo supervisorctl restart websocket 2>/dev/null || true
-    echo "✅ PHP upgraded to 8.5"
   else
-    echo "❌ PHP 8.5 could not be installed; Vito keeps running on PHP 8.4."
+    echo "❌ PHP 8.5 could not be installed or started; Vito keeps running on PHP 8.4. The next update retries."
   fi
 fi
