@@ -83,10 +83,10 @@ class ValidateEnvironmentResource
         return true;
     }
 
-    public function databaseUser(DatabaseUser $user, ?EnvironmentAttachment $attachment = null): void
+    public function databaseUser(DatabaseUser $user, ?EnvironmentAttachment $attachment = null, string $field = 'database_user'): void
     {
         if ($user->environment_attachment_id !== null && $user->environment_attachment_id !== $attachment?->id) {
-            throw ValidationException::withMessages(['database_user' => 'This user is managed by an environment resource. Detach the resource to remove its access.']);
+            throw ValidationException::withMessages([$field => 'This user is managed by an environment resource. Detach the resource to remove its access.']);
         }
     }
 

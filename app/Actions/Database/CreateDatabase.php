@@ -2,6 +2,7 @@
 
 namespace App\Actions\Database;
 
+use App\Actions\EnvironmentAttachment\ValidateEnvironmentResource;
 use App\Enums\DatabaseStatus;
 use App\Enums\DatabaseUserPermission;
 use App\Enums\ServiceStatus;
@@ -30,6 +31,16 @@ class CreateDatabase
             : null;
         if ($existingUser) {
             app(ValidateGrantDatabases::class)->validate($service, $existingUser->databases ?? [], 'existing_user_id');
+            app(ValidateEnvironmentResource::class)->databaseUser($existingUser, field: 'existing_user_id');
+        }
+        $newUser = ! $existingUser && ! empty($input['username']) ? [
+            'service_id' => $service->id,
+            'username' => $input['username'],
+            'password' => $input['password'] ?? null,
+            'permission' => DatabaseUserPermission::ADMIN->value,
+        ] : null;
+        if ($newUser) {
+            app(CreateDatabaseUser::class)->validate($server, $service, $newUser);
         }
 
         $database = new Database([
@@ -48,21 +59,21 @@ class CreateDatabase
         }
         $this->provision($database);
 
-        $hasCreatedUser = false;
         if ($existingUser) {
-            $databases = $existingUser->refresh()->databases ?? [];
-            $databases[] = $database->name;
-            app(LinkUser::class)->link($existingUser, ['databases' => $databases], checked: true);
-            $hasCreatedUser = true;
-        }
-
-        if (! $hasCreatedUser && (isset($input['username']) && $input['username'])) {
-            app(CreateDatabaseUser::class)->create($server, [
-                'service_id' => $service->id,
-                'username' => $input['username'],
-                'password' => $input['password'],
-                'permission' => DatabaseUserPermission::ADMIN->value,
-            ], [$database->name]);
+            $existingUser->refresh();
+            if ($existingUser->service_id !== $service->id) {
+                throw ValidationException::withMessages([
+                    'existing_user_id' => __('The database was created, but the access of this user has just changed. Link the user to the database yourself.'),
+                ]);
+            }
+            app(ValidateEnvironmentResource::class)->databaseUser($existingUser, field: 'existing_user_id');
+            $existingUser->databases = array_values(array_unique([...$existingUser->databases ?? [], $database->name]));
+            $existingUser->save();
+            /** @var \App\Services\Database\Database $handler */
+            $handler = $service->handler();
+            $handler->link($existingUser->username, $existingUser->host, [$database->name], $existingUser->permission->value);
+        } elseif ($newUser) {
+            app(CreateDatabaseUser::class)->create($server, $newUser, [$database->name]);
         }
 
         return $database;

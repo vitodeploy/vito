@@ -3,12 +3,14 @@
 use App\Actions\Database\CreateDatabase;
 use App\Actions\Database\CreateDatabaseUser;
 use App\Actions\Database\ValidateGrantDatabases;
+use App\Enums\DatabaseStatus;
 use App\Enums\DatabaseUserPermission;
 use App\Enums\DatabaseUserStatus;
 use App\Enums\ServiceStatus;
 use App\Facades\SSH;
 use App\Models\Database;
 use App\Models\DatabaseUser;
+use App\Models\EnvironmentAttachment;
 use App\Models\Server;
 use App\Models\Service;
 use App\Services\Database\Mysql;
@@ -1320,3 +1322,72 @@ test('a user moved to another database service during the grant check is not cha
     'link' => ['database-users.link', ['databases' => ['app_db']]],
     'update' => ['database-users.update', ['permission' => 'write']],
 ]);
+
+test('creating a database for an existing user grants the new database only', function (string $engine, string $grant) {
+    $this->actingAs($this->user);
+    $engine === 'postgresql' ? vitoPestFeatureDatabaseUserTestUsePostgresql() : vitoPestFeatureDatabaseUserTestUseEngine($engine);
+    SSH::fake();
+    Database::factory()->create(['server_id' => $this->server, 'name' => 'legacy']);
+    $databaseUser = DatabaseUser::factory()->create(['server_id' => $this->server, 'username' => 'app', 'host' => 'localhost', 'permission' => 'admin', 'databases' => ['legacy']]);
+
+    $this->post(route('databases.store', ['server' => $this->server]), [
+        'name' => 'newdb',
+        'charset' => 'utf8mb4',
+        'collation' => 'utf8mb4_unicode_ci',
+        'user' => true,
+        'existing_user_id' => $databaseUser->id,
+    ])->assertSessionDoesntHaveErrors();
+
+    expect($databaseUser->refresh()->databases)->toBe(['legacy', 'newdb']);
+    SSH::assertExecutedContains($grant);
+    SSH::assertNotExecutedContains('legacy');
+    SSH::assertNotExecutedContains('REVOKE ALL PRIVILEGES, GRANT OPTION FROM');
+})->with([
+    'mysql' => ['mysql', "GRANT ALL PRIVILEGES ON `newdb`.* TO 'app'@'localhost'"],
+    'mariadb' => ['mariadb', "GRANT ALL PRIVILEGES ON `newdb`.* TO 'app'@'localhost'"],
+    'postgresql' => ['postgresql', 'GRANT ALL PRIVILEGES ON DATABASE "newdb" TO "app"'],
+]);
+
+test('a database is not created for a user that an environment manages', function () {
+    $this->actingAs($this->user);
+    SSH::fake();
+    $database = Database::factory()->create(['server_id' => $this->server, 'name' => 'legacy']);
+    $databaseUser = DatabaseUser::factory()->create([
+        'server_id' => $this->server,
+        'databases' => ['legacy'],
+        'environment_attachment_id' => EnvironmentAttachment::factory()->create(['attachable_id' => $database->id])->id,
+    ]);
+
+    $this->post(route('databases.store', ['server' => $this->server]), [
+        'name' => 'newdb',
+        'charset' => 'utf8mb4',
+        'collation' => 'utf8mb4_unicode_ci',
+        'user' => true,
+        'existing_user_id' => $databaseUser->id,
+    ])->assertSessionHasErrors('existing_user_id');
+
+    $this->assertDatabaseMissing('databases', ['name' => 'newdb']);
+    expect(SSH::getExecutedCommands())->toBeEmpty()
+        ->and($databaseUser->refresh()->databases)->toBe(['legacy']);
+});
+
+test('a user moved to another database service while its database is created gets no access', function () {
+    $this->actingAs($this->user);
+    $postgresql = vitoPestFeatureDatabaseUserTestAddPostgresql();
+    SSH::fake();
+    $databaseUser = DatabaseUser::factory()->create(['server_id' => $this->server, 'host' => 'localhost', 'databases' => ['legacy']]);
+    Database::created(fn () => DatabaseUser::query()->whereKey($databaseUser->id)->update(['service_id' => $postgresql->id]));
+
+    $this->post(route('databases.store', ['server' => $this->server]), [
+        'name' => 'newdb',
+        'charset' => 'utf8mb4',
+        'collation' => 'utf8mb4_unicode_ci',
+        'user' => true,
+        'existing_user_id' => $databaseUser->id,
+    ])->assertSessionHasErrors(['existing_user_id' => 'The database was created, but the access of this user has just changed. Link the user to the database yourself.']);
+
+    expect($databaseUser->refresh()->databases)->toBe(['legacy']);
+    $this->assertDatabaseHas('databases', ['name' => 'newdb', 'status' => DatabaseStatus::READY]);
+    SSH::assertExecutedContains('CREATE DATABASE');
+    SSH::assertNotExecutedContains('GRANT');
+});
