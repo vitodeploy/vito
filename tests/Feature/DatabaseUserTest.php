@@ -1405,8 +1405,9 @@ test('a user moved to another database service while its database is created get
     $this->actingAs($this->user);
     $postgresql = vitoPestFeatureDatabaseUserTestAddPostgresql();
     SSH::fake();
+    Database::factory()->create(['server_id' => $this->server, 'name' => 'legacy']);
     $databaseUser = DatabaseUser::factory()->create(['server_id' => $this->server, 'host' => 'localhost', 'databases' => ['legacy']]);
-    Database::created(fn () => DatabaseUser::query()->whereKey($databaseUser->id)->update(['service_id' => $postgresql->id]));
+    Database::created(fn (Database $database) => $database->name === 'newdb' && DatabaseUser::query()->whereKey($databaseUser->id)->update(['service_id' => $postgresql->id]));
 
     $this->post(route('databases.store', ['server' => $this->server]), [
         'name' => 'newdb',
@@ -1419,5 +1420,26 @@ test('a user moved to another database service while its database is created get
     expect($databaseUser->refresh()->databases)->toBe(['legacy']);
     $this->assertDatabaseHas('databases', ['name' => 'newdb', 'status' => DatabaseStatus::READY]);
     SSH::assertExecutedContains('CREATE DATABASE');
+    SSH::assertNotExecutedContains('GRANT');
+});
+
+test('a user that an environment starts to manage while its database is created gets no access', function () {
+    $this->actingAs($this->user);
+    SSH::fake();
+    Database::factory()->create(['server_id' => $this->server, 'name' => 'legacy']);
+    $databaseUser = DatabaseUser::factory()->create(['server_id' => $this->server, 'host' => 'localhost', 'databases' => ['legacy']]);
+    $attachment = EnvironmentAttachment::factory()->create();
+    Database::created(fn (Database $database) => $database->name === 'newdb' && DatabaseUser::query()->whereKey($databaseUser->id)->update(['environment_attachment_id' => $attachment->id]));
+
+    $this->post(route('databases.store', ['server' => $this->server]), [
+        'name' => 'newdb',
+        'charset' => 'utf8mb4',
+        'collation' => 'utf8mb4_unicode_ci',
+        'user' => true,
+        'existing_user_id' => $databaseUser->id,
+    ])->assertSessionHasErrors(['existing_user_id' => 'The database was created, but this user is now managed by an environment resource. Detach the resource to link the user to the database.']);
+
+    expect($databaseUser->refresh()->databases)->toBe(['legacy']);
+    $this->assertDatabaseHas('databases', ['name' => 'newdb', 'status' => DatabaseStatus::READY]);
     SSH::assertNotExecutedContains('GRANT');
 });

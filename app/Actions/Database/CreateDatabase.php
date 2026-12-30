@@ -67,7 +67,11 @@ class CreateDatabase
                     'existing_user_id' => __('The database was created, but the access of this user has just changed. Link the user to the database yourself.'),
                 ]);
             }
-            app(ValidateEnvironmentResource::class)->databaseUser($existingUser, field: 'existing_user_id');
+            if ($existingUser->environment_attachment_id !== null) {
+                throw ValidationException::withMessages([
+                    'existing_user_id' => __('The database was created, but this user is now managed by an environment resource. Detach the resource to link the user to the database.'),
+                ]);
+            }
             $existingUser->databases = array_values(array_unique([...$existingUser->databases ?? [], $database->name]));
             $existingUser->save();
             /** @var \App\Services\Database\Database $handler */
