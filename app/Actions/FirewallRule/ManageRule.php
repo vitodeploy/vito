@@ -179,6 +179,10 @@ class ManageRule
             $rules['mask'] = ['required', 'numeric', 'min:1', 'max:'.$maxMask];
         }
 
+        if (($input['source_any'] ?? false) === true) {
+            return Arr::except($rules, ['source', 'mask']);
+        }
+
         return $rules;
     }
 

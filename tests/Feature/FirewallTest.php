@@ -231,3 +231,83 @@ test('get cloudflare ips falls back to bundled list', function () {
         ->assertSuccessful()
         ->assertJsonFragment(['173.245.48.0/20']);
 });
+
+test('firewall table sends the stored source next to the displayed one', function (?string $source, string $displayed) {
+    $this->actingAs($this->user);
+
+    FirewallRule::factory()->create([
+        'server_id' => $this->server->id,
+        'source' => $source,
+    ]);
+
+    $this->get(route('firewall', $this->server))
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('rules.data.0.source', $source)
+            ->where('rules.data.0._source', $displayed));
+})->with([
+    'any source' => [null, 'any'],
+    'single source' => ['203.0.113.4', '203.0.113.4'],
+]);
+
+test('rule open to any source can be edited', function (?string $source, string $mask) {
+    SSH::fake();
+
+    $this->actingAs($this->user);
+
+    $rule = FirewallRule::factory()->create([
+        'server_id' => $this->server->id,
+        'port' => '8091',
+        'source' => null,
+        'mask' => null,
+    ]);
+
+    $this->put(route('firewall.update', [
+        'server' => $this->server,
+        'firewallRule' => $rule,
+    ]), [
+        'name' => 'Test',
+        'type' => 'allow',
+        'protocol' => 'tcp',
+        'port' => '8092',
+        'source_any' => true,
+        'source' => $source,
+        'mask' => $mask,
+    ])->assertSessionDoesntHaveErrors();
+
+    $this->assertDatabaseHas('firewall_rules', [
+        'id' => $rule->id,
+        'port' => '8092',
+        'source' => null,
+        'mask' => null,
+        'status' => FirewallRuleStatus::READY,
+    ]);
+
+    SSH::assertExecutedContains('from any to any proto tcp port 8092');
+})->with([
+    'empty source' => ['', '32'],
+    'leftover source and mask' => ['any', '999'],
+]);
+
+test('editing a rule with a specific source still validates the source', function () {
+    $this->actingAs($this->user);
+
+    $rule = FirewallRule::factory()->create([
+        'server_id' => $this->server->id,
+        'source' => '203.0.113.4',
+    ]);
+
+    $this->put(route('firewall.update', [
+        'server' => $this->server,
+        'firewallRule' => $rule,
+    ]), [
+        'name' => 'Test',
+        'type' => 'allow',
+        'protocol' => 'tcp',
+        'port' => '8092',
+        'source_any' => false,
+        'source' => 'any',
+        'mask' => '32',
+    ])->assertSessionHasErrors('source');
+
+    expect($rule->refresh()->source)->toBe('203.0.113.4');
+});
