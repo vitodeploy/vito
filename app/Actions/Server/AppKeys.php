@@ -3,8 +3,10 @@
 namespace App\Actions\Server;
 
 use Dotenv\Dotenv;
+use Dotenv\Exception\InvalidFileException;
 use Illuminate\Encryption\Encrypter;
 use Illuminate\Support\Facades\File;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Keeps imported data readable on an instance with another APP_KEY. New data is encrypted with the key of the instance,
@@ -48,10 +50,17 @@ class AppKeys
      * Exports before version 4.5.0 only have the keys in their `.env`.
      *
      * @return array<int, string>
+     *
+     * @throws ValidationException
      */
     public function fromBackup(string $directory): array
     {
-        $environment = File::exists($directory.'/.env') ? Dotenv::parse(File::get($directory.'/.env')) : [];
+        try {
+            $environment = File::exists($directory.'/.env') ? Dotenv::parse(File::get($directory.'/.env')) : [];
+        } catch (InvalidFileException) {
+            throw ValidationException::withMessages(['backup_file' => 'The .env file in the backup is not valid.']);
+        }
+
         $keys = File::exists($directory.'/'.self::BACKUP_NAME) ? explode("\n", File::get($directory.'/'.self::BACKUP_NAME)) : [];
 
         return $this->usable([

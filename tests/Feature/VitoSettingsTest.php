@@ -221,3 +221,54 @@ test('import refuses a backup that is not complete and changes nothing', functio
 
     expect(File::get($this->root.'/storage/database.sqlite'))->toBe('current');
 })->with(['database.sqlite', 'ssh-public.key', 'ssh-private.pem']);
+
+test('import refuses a backup with an invalid environment file and changes nothing', function () {
+    $this->root = vitoImportRoot();
+    File::put($this->root.'/storage/database.sqlite', 'current');
+    Artisan::shouldReceive('call')->never();
+
+    $this->actingAs($this->user)->post(route('vito-settings.import'), [
+        'backup_file' => vitoBackup($this->root, [
+            'database.sqlite' => 'db',
+            '.env' => 'APP_NAME=My Vito',
+            'ssh-public.key' => 'public',
+            'ssh-private.pem' => 'private',
+        ]),
+    ])->assertSessionHasErrors(['backup_file' => 'The .env file in the backup is not valid.']);
+
+    expect(File::get($this->root.'/storage/database.sqlite'))->toBe('current');
+});
+
+test('import refuses a backup with a folder in place of a required file and changes nothing', function () {
+    $this->root = vitoImportRoot();
+    File::put($this->root.'/storage/database.sqlite', 'current');
+    Artisan::shouldReceive('call')->never();
+
+    $this->actingAs($this->user)->post(route('vito-settings.import'), [
+        'backup_file' => vitoBackup($this->root, [
+            'database.sqlite' => 'db',
+            'ssh-public.key/file' => 'public',
+            'ssh-private.pem' => 'private',
+        ]),
+    ])->assertSessionHasErrors('backup_file');
+
+    expect(File::get($this->root.'/storage/database.sqlite'))->toBe('current');
+});
+
+test('an import that stops halfway keeps the keys of the database it replaced', function () {
+    $encrypted = (new Encrypter(str_repeat('s', 32), 'AES-256-CBC'))->encryptString('secret');
+    $this->root = vitoImportRoot();
+    File::makeDirectory($this->root.'/storage/ssh-private.pem');
+
+    $this->actingAs($this->user)->post(route('vito-settings.import'), [
+        'backup_file' => vitoBackup($this->root, [
+            'database.sqlite' => 'db',
+            'app-keys' => 'base64:'.base64_encode(str_repeat('s', 32)),
+            'ssh-public.key' => 'public',
+            'ssh-private.pem' => 'private',
+        ]),
+    ])->assertServerError();
+
+    expect(File::get($this->root.'/storage/database.sqlite'))->toBe('db')
+        ->and(restartedVitoDecrypts($encrypted))->toBe('secret');
+});

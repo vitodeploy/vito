@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Actions\Bootstrap\GetBootstrap;
 use App\Actions\Server\AppKeys;
+use App\Actions\Server\CheckBackup;
 use App\Actions\Server\GenerateInstanceKey;
 use App\Http\Controllers\Controller;
 use Exception;
@@ -123,10 +124,11 @@ class VitoSettingController extends Controller
             $zip->extractTo($extractPath);
             $zip->close();
 
-            $this->ensureComplete($extractPath);
+            app(CheckBackup::class)->check($extractPath);
             $appKeys = app(AppKeys::class)->fromBackup($extractPath);
 
             File::move($extractPath.'/database.sqlite', storage_path('database.sqlite'));
+            app(AppKeys::class)->store($appKeys);
             if ($hasEnvironmentFile && File::exists($extractPath.'/.env')) {
                 File::move($extractPath.'/.env', app()->environmentFilePath());
             }
@@ -140,7 +142,6 @@ class VitoSettingController extends Controller
                 move_directory($extractPath.'/server-logs', storage_path('app/server-logs'));
             }
 
-            app(AppKeys::class)->store($appKeys);
             $this->restrictSecretPermissions();
         } finally {
             umask($umask);
@@ -156,18 +157,6 @@ class VitoSettingController extends Controller
 
         return redirect()->route('vito-settings')
             ->with('success', 'Settings imported successfully.');
-    }
-
-    /**
-     * @throws ValidationException
-     */
-    private function ensureComplete(string $extractPath): void
-    {
-        foreach (['database.sqlite', 'ssh-public.key', 'ssh-private.pem'] as $file) {
-            if (! File::exists($extractPath.'/'.$file)) {
-                throw ValidationException::withMessages(['backup_file' => "The backup has no {$file}. Upload a file made with Export, without unpacking it."]);
-            }
-        }
     }
 
     private function makeWorkspace(): string
