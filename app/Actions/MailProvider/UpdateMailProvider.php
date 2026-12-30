@@ -39,7 +39,7 @@ class UpdateMailProvider
 
         $mailProvider->save();
 
-        if ($mailProvider->is_active) {
+        if ($mailProvider->refresh()->is_active) {
             Artisan::call('queue:restart');
         }
 

@@ -8,6 +8,9 @@ password resets. The choice applies to the whole instance, and only admins can s
 SMTP is always available and is the default. Its settings come from the environment, so the page shows the host, port and from
 address but you cannot edit them there. See [Configuration](/docs/4.x/getting-started/configuration#email).
 
+The SMTP option uses the mailer named in `MAIL_MAILER`. It only sends over SMTP when that is `smtp`, which is the default. With
+`log`, `array` or another configured mailer, Vito uses that mailer instead.
+
 [Plugins](/docs/4.x/admin/plugins) can add other mail providers. This is useful when your server provider blocks the SMTP ports.
 To build one, see [Register mail providers](/docs/4.x/plugins#register-mail-providers).
 

@@ -19,6 +19,7 @@ use App\DTOs\GitHub\ReleaseDto;
 use App\Models\Plugin;
 use App\Models\PluginError;
 use App\Plugins\AbstractPlugin;
+use App\Plugins\RegisterMailProvider;
 use App\Plugins\RegisterNavigationItem;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -44,6 +45,16 @@ class FailingNavigationPlugin extends AbstractPlugin
     {
         RegisterNavigationItem::make('failing')->register();
         RegisterNavigationItem::make('out-of-range')->order(951)->register();
+    }
+}
+
+class FailingMailProviderPlugin extends AbstractPlugin
+{
+    public function boot(): void
+    {
+        RegisterMailProvider::make('failing')->register();
+
+        throw new RuntimeException('Boot failed');
     }
 }
 
@@ -521,6 +532,16 @@ test('a plugin that fails to boot leaves no navigation item and clears the boots
     expect($failing->fresh()->is_enabled)->toBeFalse();
     expect(PluginError::where('plugin_id', $failing->id)->count())->toBe(1);
     expect(Cache::has(GetBootstrap::VERSION_CACHE_KEY))->toBeFalse();
+});
+
+test('a plugin that fails to boot leaves no mail provider', function () {
+    $failing = vitoPestUnitPluginsPluginTestCreateEnabledPlugin(FailingMailProviderPlugin::class);
+    app(PluginCache::class)->clear();
+
+    app(BootPlugins::class)->handle();
+
+    expect(array_keys(config('mail-provider.providers')))->toBe(['smtp']);
+    expect($failing->fresh()->is_enabled)->toBeFalse();
 });
 
 test('updating a github plugin clears the bootstrap version', function () {

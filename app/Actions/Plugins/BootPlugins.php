@@ -24,6 +24,7 @@ final readonly class BootPlugins
 
         foreach ($plugins as $plugin) {
             $navigationItems = RegisterNavigationItem::get();
+            $mailProviders = config('mail-provider.providers');
 
             try {
                 $instance = $this->getInstance->handle($plugin);
@@ -31,6 +32,7 @@ final readonly class BootPlugins
                 $booted[] = $plugin;
             } catch (Throwable $exception) {
                 config([RegisterNavigationItem::CONFIG_KEY => $navigationItems]);
+                config(['mail-provider.providers' => $mailProviders]);
                 $plugin->is_enabled = false;
                 $plugin->save();
                 PluginError::createFromException($exception, $plugin);

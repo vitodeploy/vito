@@ -4,7 +4,9 @@ namespace App\Actions\MailProvider;
 
 use App\MailProviders\Smtp;
 use App\Models\MailProvider;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -21,9 +23,35 @@ class ActivateMailProvider
      */
     public function activate(string $provider): ?array
     {
+        try {
+            $error = Cache::lock('mail-providers:activate', 30)->block(10, fn (): ?array => $this->activateLocked($provider));
+        } catch (LockTimeoutException) {
+            throw ValidationException::withMessages(['provider' => __('Another mail provider change is in progress. Please retry.')]);
+        }
+
+        if ($error === null) {
+            Artisan::call('queue:restart');
+        }
+
+        return $error;
+    }
+
+    public function isConfigured(MailProvider $provider): bool
+    {
+        $data = $provider->data ?? [];
+
+        return Validator::make($data, $provider->provider()->validationRules($data))->passes();
+    }
+
+    /**
+     * @return ?array{message: string, exception: class-string, trace: string}
+     *
+     * @throws ValidationException
+     */
+    private function activateLocked(string $provider): ?array
+    {
         if ($provider === Smtp::id()) {
             MailProvider::query()->where('is_active', true)->update(['is_active' => false]);
-            Artisan::call('queue:restart');
 
             return null;
         }
@@ -55,15 +83,6 @@ class ActivateMailProvider
             $mailProvider->save();
         });
 
-        Artisan::call('queue:restart');
-
         return null;
-    }
-
-    public function isConfigured(MailProvider $provider): bool
-    {
-        $data = $provider->data ?? [];
-
-        return Validator::make($data, $provider->provider()->validationRules($data))->passes();
     }
 }

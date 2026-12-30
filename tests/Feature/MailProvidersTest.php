@@ -411,20 +411,23 @@ test('a failing test email reports the error without secrets', function (string 
     storeTestMailProvider(active: true);
     $ignoreArgs = ini_set('zend.exception_ignore_args', '0');
 
-    $this->actingAs($this->user)
-        ->post(route('mail.test'))
-        ->assertSessionMissing('success')
-        ->assertSessionHas('data');
+    try {
+        $this->actingAs($this->user)
+            ->post(route('mail.test'))
+            ->assertSessionMissing('success')
+            ->assertSessionHas('data');
 
-    ini_set('zend.exception_ignore_args', (string) $ignoreArgs);
-    $error = session('data')['mail_error'];
+        $error = session('data')['mail_error'];
 
-    expect($error['message'])->toBe($message)
-        ->and($error['exception'])->toBe(RuntimeException::class)
-        ->and($error['trace'])->toStartWith('tests/Feature/MailProvidersTest.php:')
-        ->and($error['trace'])->toContain('SendTestMail')
-        ->and($error['trace'])->not->toContain(base_path())
-        ->and(json_encode($error, JSON_THROW_ON_ERROR))->not->toContain(substr(MAIL_TEST_SECRET, 0, 15));
+        expect($error['message'])->toBe($message)
+            ->and($error['exception'])->toBe(RuntimeException::class)
+            ->and($error['trace'])->toStartWith('tests/Feature/MailProvidersTest.php:')
+            ->and($error['trace'])->toContain('SendTestMail')
+            ->and($error['trace'])->not->toContain(base_path())
+            ->and(json_encode($error, JSON_THROW_ON_ERROR))->not->toContain(substr(MAIL_TEST_SECRET, 0, 15));
+    } finally {
+        ini_set('zend.exception_ignore_args', (string) $ignoreArgs);
+    }
 })->with([
     'building the transport' => [MailTestBrokenTransportProvider::class, 'Cannot connect with [redacted]'],
     'sending' => [MailTestBrokenSendProvider::class, 'Rejected ? [redacted]'],
