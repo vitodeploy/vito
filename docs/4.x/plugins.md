@@ -291,7 +291,7 @@ Additional extension points:
   the component's current release/web directory, its user/version FPM socket or its loopback proxy port.
   `SyncComponentVhost` remains the only vhost writer; presets must not write configuration themselves.
 - `detect(RepositoryFiles $files): ?array` recognizes the runtime in a repository and returns compatible versions, newest first, or null. Presets are asked in reverse registration order, so a plugin preset wins over the built-in ones.
-- `additionalTooling(): array` installs extra tooling on every component, keyed by tooling id with the version.
+- `additionalTooling(): array` installs extra tooling on every component, keyed by tooling id with the version. It runs when a component is first set up; later runtime changes keep the version the component has.
 - `defaultVariables(Environment $environment, array $input): array` seeds variables into new environments. `creationForm()` and `creationRules()` add optional fields for them.
 - `suggestsDatabase(): bool` turns the database option on by default when creating an application.
 - Source control plugins can implement `App\SourceControlProviders\SupportsRepositoryInspection` to enable detection. Without it, or when `getFileContents()` keeps the default empty result, Vito asks the user to pick a runtime.
