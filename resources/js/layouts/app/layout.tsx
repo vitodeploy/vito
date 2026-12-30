@@ -1,7 +1,7 @@
 import { AppSidebar } from '@/components/app-sidebar';
 import { AppHeader } from '@/components/app-header';
 import { NavItem, SharedData } from '@/types';
-import { type PropsWithChildren, useCallback, useEffect, useState } from 'react';
+import { type PropsWithChildren, type ReactNode, useCallback, useEffect, useState } from 'react';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { usePage } from '@inertiajs/react';
 import { Toaster } from '@/components/ui/sonner';
@@ -17,9 +17,11 @@ import ServerKeyBanner from '@/components/server-key-banner';
 
 export default function Layout({
   children,
+  header,
   secondNavItems,
   secondNavTitle,
 }: PropsWithChildren<{
+  header?: ReactNode;
   secondNavItems?: NavItem[];
   secondNavTitle?: string;
 }>) {
@@ -94,6 +96,7 @@ export default function Layout({
                 </div>
               ) : bootstrapConfigsLoaded ? (
                 <>
+                  {header}
                   <ServerKeyBanner />
                   {children}
                   <DialogHost />
