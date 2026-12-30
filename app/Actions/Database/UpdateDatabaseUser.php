@@ -111,26 +111,9 @@ class UpdateDatabaseUser
         }
 
         if ($handler->usesHost() && ($newHost !== null || $input['permission'] !== $databaseUser->permission->value)) {
-            $this->validateDatabases($databaseUser, $service);
+            app(ValidateKnownDatabases::class)->validate($service, $databaseUser->databases ?? [], 'permission');
+            app(ValidateGrantDatabases::class)->validate($service, $databaseUser->databases ?? [], 'permission');
         }
-    }
-
-    /**
-     * A synced name can stand for a grant with wildcards. Granting it as a database name would take the access away.
-     */
-    private function validateDatabases(DatabaseUser $databaseUser, Service $service): void
-    {
-        $unknown = array_diff($databaseUser->databases ?? [], $service->databases()->pluck('name')->all());
-
-        if ($unknown !== []) {
-            throw ValidationException::withMessages([
-                'permission' => __('Vito does not know these databases of the user: :databases. Sync the databases and the database users, or link the user to its databases again.', [
-                    'databases' => implode(', ', $unknown),
-                ]),
-            ]);
-        }
-
-        app(ValidateGrantDatabases::class)->validate($service, $databaseUser->databases ?? [], 'permission');
     }
 
     /**
