@@ -31,7 +31,7 @@ until sudo DEBIAN_FRONTEND=noninteractive apt-get update; do
     __vito_apt_attempts=$(( ${__vito_apt_attempts:-0} + 1 ))
     sleep 10
 done
-sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout={{ $timeout }} install -y sudo psmisc openssl
+sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout={{ $timeout }} -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install -y sudo psmisc openssl
 
 if ! sudo grep -q '^PATH=' /etc/environment 2>/dev/null; then
     echo 'PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"' | sudo tee -a /etc/environment > /dev/null

@@ -40,10 +40,12 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia;
+use Symfony\Component\Finder\SplFileInfo;
 
 uses(RefreshDatabase::class);
 
@@ -205,7 +207,7 @@ test('install fail2ban', function () {
         'bantime' => '1h',
     ])->assertSessionDoesntHaveErrors();
 
-    SSH::assertExecutedContains('apt-get install -y fail2ban');
+    SSH::assertExecutedContains('install -y fail2ban');
     SSH::assertExecutedContains('backend = systemd');
     SSH::assertExecutedContains('jail.d/vito.local');
 
@@ -528,6 +530,17 @@ test('upgrade script never prompts', function () {
     collect(explode("\n", $script))
         ->filter(fn (string $line) => str_contains($line, 'apt-get '))
         ->each(fn (string $line) => expect($line)->toContain('DEBIAN_FRONTEND=noninteractive')->toContain('< /dev/null'));
+});
+
+test('every apt command that can configure packages never prompts', function () {
+    $commands = collect(File::allFiles(resource_path('views/ssh')))
+        ->flatMap(fn (SplFileInfo $file) => collect(preg_split('/\n|&&|\|\||;|\|/', (string) preg_replace(['/\{\{.*?\}\}|\{!!.*?!!\}/', '/\s*\\\\\n\s*/'], ['blade', ' '], $file->getContents())))
+            ->filter(fn (string $command) => preg_match('/\bapt(-get)?(?![^(]*\s-s\s)(\s+(blade|["$-]\S+(\s+[^\s-]\S*)?))*\s+(install|reinstall|upgrade|dist-upgrade|full-upgrade|remove|purge|autoremove|autopurge|build-dep|satisfy)\b|\bdpkg\s+(-\S+\s+)*(-i|--install|--configure)\b/', $command) === 1)
+            ->map(fn (string $command) => $file->getRelativePathname().': '.trim($command)))
+        ->values();
+
+    expect($commands)->not->toBeEmpty()
+        ->and($commands->reject(fn (string $command) => preg_match('/sudo DEBIAN_FRONTEND=noninteractive ([A-Z_]+=\S+ )*(apt(-get)?|dpkg) .*--force-confdef.*--force-confold/', $command) === 1)->all())->toBe([]);
 });
 
 test('detection script skips pinned packages and survives a failed simulation', function () {
@@ -1012,7 +1025,7 @@ test('upgrade script installs regular, then held-back, then kernel packages', fu
     $lines = collect(explode("\n", view('ssh.os.upgrade', ['packages' => "'libfoo=1.1'", 'packageNames' => "'libfoo'", 'kernelPackages' => "'linux-generic=6.8.0.50'", 'kernelPackageNames' => "'linux-generic'"])->render()));
 
     $upgrade = $lines->search(fn (string $line) => str_contains($line, ' upgrade -y'));
-    $autoremove = $lines->search(fn (string $line) => str_contains($line, 'apt-get autoremove -y'));
+    $autoremove = $lines->search(fn (string $line) => str_contains($line, 'autoremove -y'));
     $heldBack = $lines->search(fn (string $line) => str_contains($line, 'install --only-upgrade --no-remove -y $HELD_BACK'));
     $kernel = $lines->search(fn (string $line) => str_contains($line, 'install --only-upgrade --no-remove -y $KERNEL'));
 
@@ -2533,7 +2546,7 @@ test('check an outdated source', function () {
     SSH::assertExecutedContains('Dir::State::Lists="$T/lists"');
     SSH::assertExecutedContains('APT::Sandbox::User=root');
     SSH::assertExecutedContains('sudo cp -rL /etc/apt/sources.list.d/. "$T/etc/sources.list.d/"');
-    SSH::assertNotExecutedContains('apt-get install -y gnupg');
+    SSH::assertNotExecutedContains('install -y gnupg');
     SSH::assertExecutedContains('#clear APT::Update::Post-Invoke-Success;');
     SSH::assertNotExecutedContains('APT::Update::Post-Invoke-Success::=');
     SSH::assertExecutedContains('15058500A0235D97F5D10063B188E2B695BD4743');
