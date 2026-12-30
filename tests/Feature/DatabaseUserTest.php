@@ -414,6 +414,36 @@ test('a user with a database that vito does not know keeps its grants', function
     'host' => [['permission' => 'admin', 'remote' => true, 'host' => '%']],
 ]);
 
+test('a database is not created for a user with a database that vito does not know', function (string $unknown) {
+    $this->actingAs($this->user);
+
+    SSH::fake();
+
+    Database::factory()->create(['server_id' => $this->server, 'name' => 'app_db']);
+
+    $databaseUser = DatabaseUser::factory()->create([
+        'server_id' => $this->server,
+        'host' => 'localhost',
+        'databases' => ['app_db', $unknown],
+    ]);
+    $attributes = $databaseUser->refresh()->getAttributes();
+
+    $this->post(route('databases.store', ['server' => $this->server]), [
+        'name' => 'new_db',
+        'charset' => 'utf8mb4',
+        'collation' => 'utf8mb4_unicode_ci',
+        'user' => true,
+        'existing_user_id' => $databaseUser->id,
+    ])->assertSessionHasErrors(['existing_user_id' => "Vito does not know these databases of the user: $unknown. Sync the databases and the database users, or link the user to its databases again."]);
+
+    expect($databaseUser->refresh()->getAttributes())->toBe($attributes)
+        ->and($this->server->databases()->where('name', 'new_db')->exists())->toBeFalse()
+        ->and(SSH::getExecutedCommands())->toBe([]);
+})->with([
+    'a pattern' => ['tenant_%'],
+    'the name of the new database' => ['new_db'],
+]);
+
 test('sync database users creates rows per host for mysql', function () {
     $this->actingAs($this->user);
 
