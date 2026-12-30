@@ -18,7 +18,8 @@ class CheckServerAddress
             return;
         }
 
-        if (app(RotateServerKey::class)->isPending($server) && ! $editor?->can('moveUnrotated', $server)) {
+        $rotate = app(RotateServerKey::class);
+        if (($rotate->usesSharedKey($server) || $rotate->isHalfSwitched($server)) && ! $editor?->can('moveUnrotated', $server)) {
             throw ValidationException::withMessages([
                 'ip' => 'Vito has not replaced the SSH key of this server yet. Ask an instance admin to change the address.',
             ]);

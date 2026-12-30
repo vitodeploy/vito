@@ -195,7 +195,7 @@ class SSH
             Log::error('Error connecting', [
                 'msg' => $e->getMessage(),
             ]);
-            throw new SSHConnectionError($e->getMessage());
+            throw new SSHConnectionError($e->getMessage(), previous: $e);
         }
     }
 

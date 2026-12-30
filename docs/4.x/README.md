@@ -142,6 +142,7 @@ databases, deploy sites, and more — all from a clean dashboard.
 | [Export & Import](admin/export-import.md) | Back up and migrate config |
 | [Plugins](admin/plugins.md) | Manage installed plugins |
 | [GitHub App](admin/github-app.md) | Configure the GitHub App |
+| [Server Keys](admin/server-keys.md) | Rotate the SSH keys of your servers |
 | [Terminal](admin/terminal.md) | Instance terminal |
 
 ## Diagnoses

@@ -2,6 +2,7 @@
 
 namespace App\Support\Testing;
 
+use App\Exceptions\SSHAuthenticationError;
 use App\Exceptions\SSHCommandError;
 use App\Exceptions\SSHConnectionError;
 use App\Helpers\SSH;
@@ -83,8 +84,11 @@ class SSHFake extends SSH
 
     public function connect(bool $sftp = false): void
     {
-        if ($this->connectionWillFail || ($this->failingKeyPath && $this->failingKeyPath === ($this->keyPath ?? $this->server->sshKey()['private_key_path']))) {
+        if ($this->connectionWillFail) {
             throw new SSHConnectionError('Connection failed');
+        }
+        if ($this->failingKeyPath && $this->failingKeyPath === ($this->keyPath ?? $this->server->sshKey()['private_key_path'])) {
+            throw new SSHConnectionError('Connection failed', previous: new SSHAuthenticationError('Error authenticating'));
         }
     }
 

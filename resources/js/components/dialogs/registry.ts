@@ -58,6 +58,9 @@ import AttachResource from '@/pages/applications/components/attach-resource';
 import EnvironmentSheet from '@/pages/applications/components/environment-sheet';
 import WorkflowActionForm from '@/pages/workflows/components/action-form';
 import WorkflowRun from '@/pages/workflows/components/run';
+import ServerKeyRotateDialog from '@/pages/server-keys/components/rotate-dialog';
+import ServerKeyScheduleDialog from '@/pages/server-keys/components/schedule-dialog';
+import ServerKeyHeldDialog from '@/pages/server-keys/components/held-dialog';
 
 export type DialogControlProps = { open: boolean; onOpenChange: (open: boolean) => void };
 
@@ -121,6 +124,9 @@ export const dialogs = {
   environmentSheet: EnvironmentSheet,
   workflowActionForm: WorkflowActionForm,
   workflowRun: WorkflowRun,
+  serverKeyRotate: ServerKeyRotateDialog,
+  serverKeySchedule: ServerKeyScheduleDialog,
+  serverKeyHeld: ServerKeyHeldDialog,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 } as const satisfies Record<string, ComponentType<any>>;
 

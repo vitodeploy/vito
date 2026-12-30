@@ -79,7 +79,9 @@ keeps the previous key on the server until you remove it. This command starts th
 php artisan servers:rotate-keys
 ```
 
-Instance admins see a notice in the panel while a server needs their attention.
+The hourly run also starts [scheduled rotations](./server-keys.md#schedules) and removes previous keys whose time has passed, for servers
+of every provider. Instance admins can do all of this in the panel on the [Server Keys](./server-keys.md) page, and see a notice while a
+server needs their attention.
 
 | State | Meaning |
 |---|---|

@@ -14,23 +14,42 @@ class RotateServerKeyJob implements ShouldQueue
     use Queueable;
     use UniqueQueue;
 
+    protected ?string $rotatedAt = null;
+
     public function __construct(
         protected Server $server,
         protected bool $finish = false,
         protected bool $force = false,
-    ) {}
+    ) {
+        $this->rotatedAt = app(RotateServerKey::class)->rotatedAt($server);
+    }
 
     public function handle(): void
     {
         $this->run("server-{$this->server->id}", function (): void {
-            $this->finish
-                ? app(RotateServerKey::class)->finish($this->server)
-                : app(RotateServerKey::class)->rotate($this->server, $this->force);
+            $rotate = app(RotateServerKey::class);
+
+            if ($this->finish) {
+                if ($rotate->rotatedAt($this->server->refresh()) === $this->rotatedAt) {
+                    $rotate->finish($this->server);
+                }
+
+                return;
+            }
+
+            $rotate->rotate($this->server, $this->force);
+
+            if (! $rotate->isPending($this->server) && $rotate->isRemovalDue($this->server)) {
+                $rotate->finish($this->server);
+            }
         });
     }
 
     public function failed(Throwable $e): void
     {
-        app(RotateServerKey::class)->remember($this->server, ['error' => $e->getMessage()]);
+        app(RotateServerKey::class)->remember($this->server, [
+            'error' => $e->getMessage(),
+            ...($this->finish ? [] : ['held' => null]),
+        ]);
     }
 }
