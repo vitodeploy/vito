@@ -8,6 +8,7 @@ import InputError from '@/components/ui/input-error';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { type SharedKeyServer, sharedKeyWarning } from '@/pages/server-keys/components/shared-key-warning';
+import { serversError } from '@/pages/server-keys/components/servers-error';
 import { ServerKey } from '@/types/server-key';
 
 function providerNotice(count: number, total: number) {
@@ -81,7 +82,7 @@ export default function RotateDialog({
                   Skipped: {skipped.map((server) => `${server.name} (${server.skip_reason})`).join(', ')}
                 </p>
               )}
-              <InputError message={form.errors.servers} />
+              <InputError message={serversError(form.errors)} />
             </FormField>
             <FormField>
               <Label htmlFor="remove_previous_after">Previous key</Label>

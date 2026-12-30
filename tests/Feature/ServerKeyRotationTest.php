@@ -831,6 +831,46 @@ test('the removal time follows the choice of the rotation', function (?int $hour
     'keep' => [null, null],
 ]);
 
+test('the latest choice for the previous key wins over the one the rotation started with', function () {
+    useOwnKey($this->server);
+    SSH::swap(new class(machine()) extends SSHFake
+    {
+        public function publicKey(): string
+        {
+            app(RotateServerKey::class)->remember(Server::query()->findOrFail($this->server->id), ['remove_previous_after' => null]);
+
+            return parent::publicKey();
+        }
+    });
+
+    $this->rotate->start($this->server, ['remove_previous_after' => 0]);
+
+    expect($this->rotate->isPending($this->server->refresh()))->toBeFalse()
+        ->and($this->rotate->lastError($this->server))->toBeNull()
+        ->and($this->rotate->removesPreviousAt($this->server))->toBeNull()
+        ->and($this->rotate->hasPreviousKey($this->server))->toBeTrue()
+        ->and(executedTimes('VITO_KEY_MATCH'))->toBe(0);
+});
+
+test('a due schedule does not replace a choice made while the hourly run starts', function () {
+    useOwnKey($this->server);
+    $state = ['rotated_at' => '2020-01-01T00:00:00Z', 'schedule' => ['days' => 30, 'remove_previous_after' => 0]];
+    $this->rotate->remember($this->server, $state);
+    Queue::fake();
+    $changed = false;
+    Server::retrieved(function (Server $server) use (&$changed, $state): void {
+        if (! $changed) {
+            $changed = true;
+            Server::query()->whereKey($server->id)->update(['feature_data' => json_encode(['key_rotation' => [...$state, 'requested' => true]])]);
+        }
+    });
+
+    $this->artisan('servers:rotate-keys')->assertSuccessful();
+
+    Queue::assertPushed(RotateServerKeyJob::class, 1);
+    expect(keyState($this->server))->toEqualCanonicalizing([...$state, 'requested' => true]);
+});
+
 test('the previous key is also removed from the login user of the provider', function (string $provider, array $users, int $removals) {
     useOwnKey($this->server, $provider);
     $previous = material($this->server->sshKey()['public_key']);

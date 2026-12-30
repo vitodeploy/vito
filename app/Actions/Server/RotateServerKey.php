@@ -209,11 +209,11 @@ class RotateServerKey
     }
 
     /**
-     * @param  KeyRotationState  $changes
+     * @param  KeyRotationState|Closure(KeyRotationState): KeyRotationState  $changes
      */
-    public function start(Server $server, array $changes = [], bool $force = false): void
+    public function start(Server $server, array|Closure $changes = [], bool $force = false): void
     {
-        $this->remember($server, ['held' => null, 'error' => null, 'requested' => true, ...$changes]);
+        $this->remember($server, fn (array $state): array => ['held' => null, 'error' => null, 'requested' => true, ...value($changes, $state)]);
         dispatch(new RotateServerKeyJob($server, force: $force))->onQueue('ssh');
     }
 
@@ -259,14 +259,13 @@ class RotateServerKey
         $this->move($key['next_public_key_path'], $key['public_key_path']);
         $this->move($key['next_private_key_path'], $key['private_key_path']);
 
-        $removeAfter = $this->stored($server)['remove_previous_after'] ?? null;
-        $this->remember($server, [
+        $this->remember($server, fn (array $state): array => [
             'held' => null,
             'error' => null,
             'requested' => null,
             'remove_previous_after' => null,
             'rotated_at' => now()->toISOString(),
-            'remove_previous_at' => $removeAfter === null ? null : now()->addHours($removeAfter)->toISOString(),
+            'remove_previous_at' => isset($state['remove_previous_after']) ? now()->addHours($state['remove_previous_after'])->toISOString() : null,
         ]);
 
         $this->deploy($server, $next, $this->inspect($server)['users']);
@@ -307,12 +306,13 @@ class RotateServerKey
     /**
      * Sets the given keys, removes those given as null and leaves the others alone.
      *
-     * @param  KeyRotationState  $changes
+     * @param  KeyRotationState|Closure(KeyRotationState): KeyRotationState  $changes  A closure gets the latest stored state.
      */
-    public function remember(Server $server, array $changes): void
+    public function remember(Server $server, array|Closure $changes): void
     {
         $server->withPackageUpdatesLock(function () use ($server, $changes): void {
-            $state = array_filter([...$this->stored($server), ...$changes], fn (mixed $value): bool => $value !== null);
+            $stored = $this->stored($server);
+            $state = array_filter([...$stored, ...value($changes, $stored)], fn (mixed $value): bool => $value !== null);
 
             $state === []
                 ? $server->jsonForget('feature_data', 'key_rotation')

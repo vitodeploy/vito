@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Form } from '@/components/ui/form';
 import InputError from '@/components/ui/input-error';
+import { serversError } from '@/pages/server-keys/components/servers-error';
 import { ServerKey } from '@/types/server-key';
 
 export default function HeldDialog({
@@ -64,7 +65,7 @@ export default function HeldDialog({
               )}
             </div>
           )}
-          <InputError message={form.errors.servers} />
+          <InputError message={serversError(form.errors)} />
         </Form>
         <DialogFooter>
           <DialogClose asChild>

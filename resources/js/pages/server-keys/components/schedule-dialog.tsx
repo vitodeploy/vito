@@ -8,6 +8,7 @@ import InputError from '@/components/ui/input-error';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { type SharedKeyServer, sharedKeyWarning } from '@/pages/server-keys/components/shared-key-warning';
+import { serversError } from '@/pages/server-keys/components/servers-error';
 import { ServerKey } from '@/types/server-key';
 
 function sharedValue(values: string[]): string {
@@ -114,7 +115,7 @@ export default function ScheduleDialog({
                 at least as often as you rotate.
               </p>
             </div>
-            <InputError message={form.errors.servers} />
+            <InputError message={serversError(form.errors)} />
           </FormFields>
         </Form>
         <DialogFooter>
