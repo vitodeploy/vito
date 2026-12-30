@@ -36,6 +36,39 @@ function MailErrorAlert({ title, error }: { title: string; error: MailError }) {
   );
 }
 
+function environmentWarnings(environment: MailEnvironment, smtpInUse: boolean, activeLabel: string): string[] {
+  const warnings: string[] = [];
+  const scope = smtpInUse
+    ? 'SMTP is the active provider, so emails are not being delivered.'
+    : `${activeLabel} is sending your emails, so this only matters if Vito falls back to SMTP.`;
+
+  if (!environment.mailer_usable) {
+    warnings.push(
+      `MAIL_MAILER is set to "${environment.mailer ?? ''}", which is not a mailer the SMTP option can use, so it cannot send emails. ${scope} Set MAIL_MAILER=smtp in the environment to send over SMTP.`,
+    );
+  }
+
+  if (['log', 'array'].includes(environment.mailer)) {
+    warnings.push(
+      `MAIL_MAILER is set to "${environment.mailer}", so the SMTP option ${
+        environment.mailer === 'log' ? 'writes emails to the application log' : 'discards emails'
+      } instead of sending them. ${scope} Set MAIL_MAILER=smtp in the environment to send over SMTP.`,
+    );
+  }
+
+  if (environment.mailer === 'smtp' && !environment.host) {
+    warnings.push(`MAIL_HOST is not set, so the SMTP option cannot send emails. ${scope}`);
+  }
+
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s.]+$/.test(environment.from ?? '') || /@example\.com$/i.test(environment.from)) {
+    warnings.push(
+      `MAIL_FROM_ADDRESS is ${environment.from ? `set to "${environment.from}", which is not a real email address` : 'not set'}. Mail providers usually reject emails from an address they do not know.`,
+    );
+  }
+
+  return warnings;
+}
+
 function ProviderRow({ provider, active, environment }: { provider: MailProvider; active: boolean; environment: MailEnvironment }) {
   const dialog = useDialog();
   const configurable = provider.form.some((field) => field.type !== 'alert' && field.type !== 'guide');
@@ -54,7 +87,7 @@ function ProviderRow({ provider, active, environment }: { provider: MailProvider
               <p>
                 Mailer: {environment.mailer}
                 {environment.host && ` · Host: ${environment.host}`}
-                {environment.port && ` · Port: ${environment.port}`} · From: {environment.from}
+                {environment.port && ` · Port: ${environment.port}`}
               </p>
               <p>These values come from the environment and cannot be changed here.</p>
             </div>
@@ -94,7 +127,9 @@ function ProviderRow({ provider, active, environment }: { provider: MailProvider
 }
 
 export default function Mail() {
-  const { providers, active, unavailable, environment, flash } = usePage<Page>().props;
+  const { providers, active, unavailable, environment, flash, auth } = usePage<Page>().props;
+  const activeLabel = providers.find((provider) => provider.id === active)?.label ?? active;
+  const warnings = environmentWarnings(environment, active === 'smtp', activeLabel);
   const testForm = useForm({});
   const smtpForm = useForm({});
   const mailError = (flash?.data as { mail_error?: MailError } | null | undefined)?.mail_error;
@@ -113,6 +148,18 @@ export default function Mail() {
         </div>
 
         {mailError && <MailErrorAlert title="The mail provider reported an error" error={mailError} />}
+
+        {warnings.length > 0 && (
+          <Alert>
+            <TriangleAlertIcon className="text-warning!" />
+            <AlertTitle>Check the mail settings in the environment</AlertTitle>
+            <AlertDescription>
+              {warnings.map((warning) => (
+                <p key={warning}>{warning}</p>
+              ))}
+            </AlertDescription>
+          </Alert>
+        )}
 
         {unavailable && (
           <Alert>
@@ -136,6 +183,25 @@ export default function Mail() {
             </AlertDescription>
           </Alert>
         )}
+
+        <Card>
+          <CardContent>
+            <dl className="grid gap-4 p-4 text-sm sm:grid-cols-3">
+              <div className="flex min-w-0 flex-col gap-1">
+                <dt className="text-muted-foreground">Sent through</dt>
+                <dd className="break-words">{activeLabel}</dd>
+              </div>
+              <div className="flex min-w-0 flex-col gap-1">
+                <dt className="text-muted-foreground">From</dt>
+                <dd className="break-words">{environment.from_name ? `${environment.from_name} <${environment.from}>` : environment.from}</dd>
+              </div>
+              <div className="flex min-w-0 flex-col gap-1">
+                <dt className="text-muted-foreground">Test email goes to</dt>
+                <dd className="break-words">{auth.user.email}</dd>
+              </div>
+            </dl>
+          </CardContent>
+        </Card>
 
         <Card>
           <CardContent>

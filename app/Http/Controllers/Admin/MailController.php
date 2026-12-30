@@ -8,6 +8,7 @@ use App\Actions\MailProvider\SendTestMail;
 use App\Actions\MailProvider\UpdateMailProvider;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\MailProviderResource;
+use App\MailProviders\Smtp;
 use App\Models\MailProvider;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
@@ -30,17 +31,20 @@ class MailController extends Controller
         $this->authorize('manageMail', User::class);
 
         $active = MailProvider::active();
+        $available = $active?->hasProviderHandler() ?? false;
         $mailer = config('mail.environment');
 
         return Inertia::render('mail/index', [
             'providers' => MailProviderResource::collection(app(ListMailProviders::class)->handle()),
-            'active' => MailProvider::current()->provider,
-            'unavailable' => $active && ! $active->hasProviderHandler() ? $active->provider : null,
+            'active' => $active && $available ? $active->provider : Smtp::id(),
+            'unavailable' => $active && ! $available ? $active->provider : null,
             'environment' => [
                 'mailer' => $mailer,
+                'mailer_usable' => Smtp::hasUsableMailer(),
                 'host' => config('mail.mailers')[$mailer]['host'] ?? null,
                 'port' => config('mail.mailers')[$mailer]['port'] ?? null,
                 'from' => config('mail.from.address'),
+                'from_name' => config('mail.from.name'),
             ],
         ]);
     }

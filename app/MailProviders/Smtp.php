@@ -14,6 +14,14 @@ class Smtp extends AbstractMailProvider
         return 'smtp';
     }
 
+    public static function hasUsableMailer(): bool
+    {
+        $mailer = config('mail.environment');
+        $transport = is_string($mailer) ? (config('mail.mailers')[$mailer]['transport'] ?? null) : null;
+
+        return $transport !== null && $transport !== 'vito';
+    }
+
     /**
      * @throws InvalidArgumentException
      */

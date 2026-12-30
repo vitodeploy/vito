@@ -17,7 +17,9 @@ export interface MailProvider {
 
 export interface MailEnvironment {
   mailer: string;
+  mailer_usable: boolean;
   host: string | null;
   port: string | number | null;
   from: string;
+  from_name: string | null;
 }

@@ -265,6 +265,7 @@ test('the page lists providers without secrets', function (): void {
             ->where('active', 'smtp')
             ->where('unavailable', null)
             ->where('environment.host', 'smtp.example.com')
+            ->where('environment.mailer_usable', true)
             ->has('providers', 2)
             ->where('providers.0.id', 'smtp')
             ->where('providers.0.configured', true)
@@ -273,6 +274,15 @@ test('the page lists providers without secrets', function (): void {
             ->where('providers.1.data', ['region' => 'eu'])
             ->where('providers.1.error', null));
 });
+
+test('the mail page reports an environment mailer that cannot send', function (?string $mailer): void {
+    config(['mail.environment' => $mailer]);
+
+    $this->actingAs($this->user)
+        ->get(route('mail'))
+        ->assertSuccessful()
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('environment.mailer_usable', false));
+})->with(['vito', 'missing', '', null]);
 
 test('a provider without stored settings is listed as not configured', function (): void {
     registerTestMailProvider();
