@@ -93,29 +93,31 @@ function ProviderRow({ provider, active, environment }: { provider: MailProvider
             </div>
           )}
         </div>
-        <div className="flex items-center gap-2">
-          {configurable && (
-            <Button variant="outline" onClick={() => dialog.mailProviderEdit.open({ provider })}>
-              Configure
-            </Button>
-          )}
-          {provider.configured && !active && (
-            <Button
-              variant="outline"
-              onClick={() =>
-                dialog.confirm.open({
-                  title: `Make ${provider.label} active`,
-                  description: `All outgoing mail will be sent through ${provider.label}.`,
-                  confirmLabel: 'Make active',
-                  method: 'post',
-                  url: `/admin/mail/${encodeURIComponent(provider.id)}/activate`,
-                })
-              }
-            >
-              Make active
-            </Button>
-          )}
-        </div>
+        {(configurable || (provider.configured && !active)) && (
+          <div className="flex items-center gap-2">
+            {configurable && (
+              <Button variant="outline" onClick={() => dialog.mailProviderEdit.open({ provider })}>
+                Configure
+              </Button>
+            )}
+            {provider.configured && !active && (
+              <Button
+                variant="outline"
+                onClick={() =>
+                  dialog.confirm.open({
+                    title: `Make ${provider.label} active`,
+                    description: `All outgoing mail will be sent through ${provider.label}.`,
+                    confirmLabel: 'Make active',
+                    method: 'post',
+                    url: `/admin/mail/${encodeURIComponent(provider.id)}/activate`,
+                  })
+                }
+              >
+                Make active
+              </Button>
+            )}
+          </div>
+        )}
       </CardRow>
       {provider.error && (
         <div className="px-4 pb-4">

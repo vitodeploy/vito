@@ -12,6 +12,14 @@ import { MailProvider } from '@/types/mail-provider';
 
 const isSecret = (field: DynamicFieldConfig) => field.type === 'password' || field.type === 'password-with-toggle';
 
+const initialValue = (field: DynamicFieldConfig, provider: MailProvider): DynamicFieldValue => {
+  if (isSecret(field)) {
+    return '';
+  }
+
+  return Object.hasOwn(provider.data, field.name) ? (provider.data[field.name] ?? '') : (field.default ?? '');
+};
+
 export default function MailProviderEditDialog({
   open,
   onOpenChange,
@@ -22,7 +30,7 @@ export default function MailProviderEditDialog({
   provider: MailProvider;
 }) {
   const form = useForm<Record<string, DynamicFieldValue>>(
-    Object.fromEntries(provider.form.map((field) => [field.name, isSecret(field) ? '' : (provider.data[field.name] ?? field.default ?? '')])),
+    Object.fromEntries(provider.form.map((field) => [field.name, initialValue(field, provider)])),
   );
 
   const submit = (e: FormEvent) => {
