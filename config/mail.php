@@ -2,9 +2,15 @@
 
 return [
 
-    'default' => env('MAIL_MAILER', 'smtp'),
+    'default' => 'vito',
+
+    'environment' => env('MAIL_MAILER', 'smtp'),
 
     'mailers' => [
+        'vito' => [
+            'transport' => 'vito',
+        ],
+
         'smtp' => [
             'transport' => 'smtp',
             'scheme' => env('MAIL_SCHEME', strtolower((string) env('MAIL_ENCRYPTION')) === 'ssl' ? 'smtps' : null),
