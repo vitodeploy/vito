@@ -167,8 +167,9 @@ In MySQL and MariaDB, a user can have access to databases by a pattern, such as 
 change the permission or host of this user until you link it to databases. After that, it has access to only those databases.
 
 You also can't link a new database to a user while you create it, if the user has access to a pattern or to another database
-that Vito doesn't know. Create the database without a user. For a missing database, [sync](#sync-databases) the databases
-and the database users first. A pattern stays until you link the user to databases.
+that Vito doesn't know. If that database exists on the server, [sync](#sync-databases) the databases and the database users
+first. A pattern, or access left over from a deleted database, stays until you link the user to databases. You can still create
+the database without a user.
 
 ## Backup
 
