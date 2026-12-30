@@ -2716,10 +2716,11 @@ test('service installers and uninstallers leave apt sources alone while a failed
     expect(fn () => AptSources::view($this->server, 'mysql', '8.4'))->toThrow(SSHCommandError::class, AptSources::RESTORE_HELD);
 
     SSH::fake();
-    (new Mise($this->server))->ensureInstalled();
+    (new Mise($this->server))->ensureInstalled('2026.4.27');
     $mise = (string) SSH::getExecutedCommands()[0];
     expect(strpos($mise, 'exit 0'))->toBeLessThan(strpos($mise, AptSources::RESTORE_HELD))
-        ->and($mise)->not->toContain('sudo apt update');
+        ->and($mise)->not->toContain('sudo apt update')
+        ->and($mise)->not->toContain('dpkg --compare-versions');
 
     $nodejs = $this->server->services()->where('type', 'nodejs')->first() ?? Service::factory()->create(['server_id' => $this->server->id, 'type' => 'nodejs', 'name' => 'nodejs', 'version' => '22']);
     SSH::fake();

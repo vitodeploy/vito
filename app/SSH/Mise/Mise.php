@@ -16,11 +16,12 @@ class Mise
     /**
      * @throws SSHError
      */
-    public function ensureInstalled(): void
+    public function ensureInstalled(?string $minimumVersion = null): void
     {
         $this->server->ssh()->exec(
             view('ssh.mise.ensure-installed', [
                 'aptSource' => AptSources::restoreHeld($this->server) ? null : AptSources::view($this->server, 'mise'),
+                'minimumVersion' => $minimumVersion,
             ]),
             'ensure-mise-installed'
         );

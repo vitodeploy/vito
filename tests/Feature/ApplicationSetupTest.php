@@ -93,12 +93,12 @@ test('detection prefers the node package manager preset without changing existin
     ]);
 })->with([
     'pnpm lockfile' => [['package.json' => '{"engines":{"node":"^22"}}', 'pnpm-lock.yaml' => 'lockfileVersion: 9.0'], 'pnpm', ['22']],
-    'yarn lockfile' => [['package.json' => '{"engines":{"node":">=23"}}', 'yarn.lock' => '# yarn lockfile v1'], 'yarn', ['24', '23']],
-    'pnpm metadata wins over stale locks' => [['package.json' => '{"packageManager":"pnpm@10.0.0"}', 'yarn.lock' => '', 'bun.lock' => ''], 'pnpm', ['24', '23', '22']],
-    'yarn metadata wins over stale locks' => [['package.json' => '{"packageManager":"yarn@4.9.2"}', 'pnpm-lock.yaml' => '', 'bun.lock' => ''], 'yarn', ['24', '23', '22']],
-    'npm metadata wins over stale locks' => [['package.json' => '{"packageManager":"npm@11.0.0"}', 'pnpm-lock.yaml' => '', 'yarn.lock' => ''], 'node', ['24', '23', '22']],
-    'npm without metadata' => [['package.json' => '{}', 'package-lock.json' => '{}'], 'node', ['24', '23', '22']],
-    'bun lockfile' => [['package.json' => '{}', 'bun.lock' => '{}'], 'bun', ['1.2', '1.1', '1.0']],
+    'yarn lockfile' => [['package.json' => '{"engines":{"node":">=23"}}', 'yarn.lock' => '# yarn lockfile v1'], 'yarn', ['26', '25', '24', '23']],
+    'pnpm metadata wins over stale locks' => [['package.json' => '{"packageManager":"pnpm@10.0.0"}', 'yarn.lock' => '', 'bun.lock' => ''], 'pnpm', ['26', '25', '24', '23', '22']],
+    'yarn metadata wins over stale locks' => [['package.json' => '{"packageManager":"yarn@4.9.2"}', 'pnpm-lock.yaml' => '', 'bun.lock' => ''], 'yarn', ['26', '25', '24', '23', '22']],
+    'npm metadata wins over stale locks' => [['package.json' => '{"packageManager":"npm@11.0.0"}', 'pnpm-lock.yaml' => '', 'yarn.lock' => ''], 'node', ['26', '25', '24', '23', '22']],
+    'npm without metadata' => [['package.json' => '{}', 'package-lock.json' => '{}'], 'node', ['26', '25', '24', '23', '22']],
+    'bun lockfile' => [['package.json' => '{}', 'bun.lock' => '{}'], 'bun', ['1.5', '1.4', '1.3', '1.2', '1.1', '1.0']],
     'laravel keeps priority' => [['composer.json' => '{"require":{"php":"^8.4","laravel/framework":"^13.0"}}', 'package.json' => '{"packageManager":"pnpm@10.0.0"}', 'pnpm-lock.yaml' => ''], 'laravel', ['8.5', '8.4']],
     'php keeps priority' => [['composer.json' => '{"require":{"php":"^8.4"}}', 'package.json' => '{"packageManager":"yarn@4.9.2"}', 'yarn.lock' => ''], 'php', ['8.5', '8.4']],
 ]);
@@ -536,7 +536,7 @@ test('compiled and python application runtimes are detected ahead of frontend as
     [['Cargo.toml' => '[package]', 'rust-toolchain.toml' => "[toolchain]\nchannel = \"1.98.0\""], 'rust', ['1.98']],
     [['requirements.txt' => '', '.python-version' => '3.13'], 'python', ['3.13']],
     [['pyproject.toml' => "[project]\nrequires-python = \">=3.12,<3.14\""], 'python', ['3.13', '3.12']],
-    [['Cargo.toml' => "[package]\nrust-version = \"1.98\"\n\n[dependencies]\nlaravel-rust = { version = \"0.2\" }"], 'laravel-rust', ['1.99']],
+    [['Cargo.toml' => "[package]\nrust-version = \"1.98\"\n\n[dependencies]\nlaravel-rust = { version = \"0.2\" }"], 'laravel-rust', ['1.101', '1.100', '1.99']],
 ]);
 
 test('compiled and python applications provision isolated tooling and editable deployment defaults', function (string $runtime, string $version, string $start) {

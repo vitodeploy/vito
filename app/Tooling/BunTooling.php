@@ -21,7 +21,7 @@ class BunTooling extends AbstractMiseTooling
 
     public static function supportedVersions(): array
     {
-        return ['1.2', '1.1', '1.0'];
+        return ['1.5', '1.4', '1.3', '1.2', '1.1', '1.0'];
     }
 
     public static function commands(): array

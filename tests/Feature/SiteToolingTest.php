@@ -126,25 +126,32 @@ test('install dispatches and propagates to siblings', function () {
     ])->assertRedirect();
 
     SSH::assertExecutedContains('mise use -g node@24');
+    SSH::assertNotExecutedContains('dpkg --compare-versions "$MISE_VERSION"');
 
     $iuser = vitoPestFeatureSiteToolingTestIuser();
     expect($iuser->toolingVersion('node'))->toBe('24');
     expect($this->sibling->refresh()->isolatedUser?->toolingVersion('node'))->toBe('24');
 });
 
-test('install pnpm works for new tool', function () {
+test('install pnpm works for new tool', function (string $version, bool $checksMise) {
     SSH::fake();
     $this->actingAs($this->user);
 
     $this->post(route('site-tooling.install', ['server' => $this->server, 'site' => $this->isolatedSite, 'tool' => 'pnpm']), [
-        'version' => '9',
+        'version' => $version,
     ])->assertRedirect();
 
-    SSH::assertExecutedContains('mise use -g pnpm@9');
+    if ($checksMise) {
+        SSH::assertExecutedContains('dpkg --compare-versions "$MISE_VERSION" ge \'2026.4.27\'');
+    } else {
+        SSH::assertNotExecutedContains('dpkg --compare-versions "$MISE_VERSION"');
+    }
+
+    SSH::assertExecutedContains('mise use -g pnpm@'.$version);
 
     $iuser = vitoPestFeatureSiteToolingTestIuser();
-    expect($iuser->toolingVersion('pnpm'))->toBe('9');
-});
+    expect($iuser->toolingVersion('pnpm'))->toBe($version);
+})->with([['12', true], ['11', true], ['9', false]]);
 
 test('uninstall removes tool entry from iuser', function () {
     SSH::fake();
