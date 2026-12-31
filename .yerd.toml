@@ -14,6 +14,8 @@ secure = true
 idle_timeout = 60
 
 # The WebSocket server (terminal and live events) behind the site's own domain.
+# Set WS_URL in .env to the same value as APP_URL to use it. Without WS_URL a
+# local install sends the browser straight to port 8085, which has no HTTPS.
 [proxy_rules]
 "/ws" = "http://127.0.0.1:8085"
 
