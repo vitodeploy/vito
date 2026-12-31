@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Actions\Bootstrap\GetBootstrap;
+use App\Actions\Server\AppKeys;
+use App\Actions\Server\CheckBackup;
 use App\Actions\Server\GenerateInstanceKey;
 use App\Http\Controllers\Controller;
 use Exception;
@@ -83,6 +85,8 @@ class VitoSettingController extends Controller
             $zip->addFile(app()->environmentFilePath(), '.env');
         }
 
+        $zip->addFromString(AppKeys::BACKUP_NAME, implode("\n", app(AppKeys::class)->all()));
+
         $zip->close();
 
         return $zipPath;
@@ -109,18 +113,23 @@ class VitoSettingController extends Controller
 
         $zip = new ZipArchive;
         if ($zip->open($uploadedFile->getPathname()) !== true) {
-            throw ValidationException::withMessages(['file' => 'The uploaded file is not a valid zip archive.']);
+            throw ValidationException::withMessages(['backup_file' => 'The uploaded file is not a valid zip archive.']);
         }
 
         $extractPath = $this->makeWorkspace();
         $umask = umask(0077);
+        $hasEnvironmentFile = File::exists(app()->environmentFilePath());
 
         try {
             $zip->extractTo($extractPath);
             $zip->close();
 
+            app(CheckBackup::class)->check($extractPath);
+            $appKeys = app(AppKeys::class)->fromBackup($extractPath);
+
             File::move($extractPath.'/database.sqlite', storage_path('database.sqlite'));
-            if (File::exists($extractPath.'/.env')) {
+            app(AppKeys::class)->store($appKeys);
+            if ($hasEnvironmentFile && File::exists($extractPath.'/.env')) {
                 File::move($extractPath.'/.env', app()->environmentFilePath());
             }
             File::move($extractPath.'/ssh-public.key', storage_path('ssh-public.key'));
@@ -143,7 +152,8 @@ class VitoSettingController extends Controller
             GetBootstrap::forgetVersion();
         }
 
-        Artisan::call('optimize');
+        Artisan::call('optimize', $hasEnvironmentFile ? [] : ['--except' => 'config']);
+        Artisan::call('queue:restart');
 
         return redirect()->route('vito-settings')
             ->with('success', 'Settings imported successfully.');
