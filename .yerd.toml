@@ -1,11 +1,24 @@
-# Yerd project file. Commit it, then teammates run `yerd init`.
+# Yerd project file. Run `yerd init` in this folder to apply it.
 # Reference: https://yerd.app/reference/project-file
+#
+# No `name` on purpose: the site takes the name of your folder, so a checkout
+# in `vito` is served at vito.test and one in `vito4` at vito4.test.
+#
+# Settings you change in Yerd are saved to .yerd.local.toml, which is not
+# committed. Use it for a second checkout that needs another WebSocket port.
 
 php = "8.5"
 secure = true
 
+# Minutes without a request before the processes below are stopped.
+idle_timeout = 60
+
+# The WebSocket server (terminal and live events) behind the site's own domain.
 [proxy_rules]
 "/ws" = "http://127.0.0.1:8085"
+
+# All four start together on the first request to the site and stop when it
+# has been idle.
 
 [[processes]]
 name = "vite"
@@ -17,6 +30,8 @@ name = "ws"
 command = "php artisan ws:serve"
 ready = { tcp = 8085 }
 
+# Restarts Horizon when PHP code, config or .env changes. Needs `npm install`
+# for chokidar; the watched paths are `watch` in config/horizon.php.
 [[processes]]
 name = "horizon"
 command = "php artisan horizon:listen"
