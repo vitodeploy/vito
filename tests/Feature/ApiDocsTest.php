@@ -44,4 +44,4 @@ test('api docs name every site type that requires a create site field', function
 
     expect(collect($documented[1])->diff(['use_source_control', 'true', 'none'])->sort()->values()->all())
         ->toBe($types->sort()->values()->all());
-})->with(['repository', 'branch', 'source_control', 'port', 'node_version', 'bun_version', 'rust_version']);
+})->with(['repository', 'branch', 'source_control', 'port', 'node_version', 'bun_version', 'rust_version', 'go_version']);

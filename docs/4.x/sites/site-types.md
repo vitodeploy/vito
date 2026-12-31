@@ -16,6 +16,7 @@ types for provide more features out of the box for some specific PHP application
 - PHP Blank
 - Laravel
 - Laravel Rust
+- Laravel Go
 - Node.js
 - Bun
 - Blank (Reverse Proxy)
@@ -77,6 +78,31 @@ runs `./target/release/app migrate --force`. The start command is
 - For queues, add a worker that runs `env ./target/release/app queue:work`. For scheduled tasks, add a cron job that runs
   `cd /home/<user>/<domain> && ./target/release/app schedule:run` every minute.
 - Builds run on the server. Allow about 4 GB of memory and 4 GB of disk for the starter.
+
+### Laravel Go
+
+Deploys a [Laravel Go](https://laravel.com/go/docs) application as a reverse proxy site. You pick the Go
+(1.27 or later) and Node.js versions, the port, and the repository. Install a webserver and Supervisor on the server
+first; PHP is not needed. Vito installs the Go toolchain and Node.js with [Site Tooling](./site-tooling.md) and creates
+`.env` from `.env.example` when the site has none.
+
+The default deployment script builds the frontend with `npm run build`, builds the binary with `go build -o app .`,
+generates `APP_KEY` when `.env` has none, and runs `./app migrate --force`. The start command is
+`env SERVER_HOST=127.0.0.1 SERVER_PORT=<port> ./app`. Vito restarts the app and the site's workers after a deploy.
+
+- Review `.env` before the first deploy. It starts as a copy of `.env.example`, so set `APP_ENV=production`,
+  `APP_DEBUG=false`, `APP_URL` and `DATABASE_URL`. Outside `local` and `testing`, the app answers only requests for the
+  `APP_URL` host and its subdomains, except `/up`, its health check. To serve aliases, list them **and** the `APP_URL`
+  host in `middleware.TrustHosts` in `bootstrap/app.go`, because that list replaces the default.
+- The starter registers only the PostgreSQL driver. For MySQL or MariaDB, add `mysql.Driver` to `Drivers` in
+  `bootstrap/app.go`. `DATABASE_URL` must start with `mysql://` for MySQL and `mariadb://` for MariaDB.
+- Set `m.TrustedProxies = []string{"127.0.0.1"}` in the `Middleware` option in `bootstrap/app.go`, so the app sees the
+  visitor's IP address and `https`. Behind a [load balancer](./load-balancer.md), add its local IP address too.
+- Changing the site's port updates the default start command and restarts the app. If you wrote your own start command,
+  change the port there too.
+- For queues, add a worker that runs `env ./app queue:work`. For scheduled tasks, add a cron job that runs
+  `cd /home/<user>/<domain> && ./app schedule:run` every minute.
+- Builds run on the server. Allow about 2 GB of memory and 2 GB of disk for the starter.
 
 ### Node.js & Bun
 

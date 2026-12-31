@@ -1,0 +1,1 @@
+./app migrate --force

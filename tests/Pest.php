@@ -3,6 +3,7 @@
 use App\Enums\LoadBalancerMethod;
 use App\SiteTypes\BunSite;
 use App\SiteTypes\Laravel;
+use App\SiteTypes\LaravelGo;
 use App\SiteTypes\LaravelRust;
 use App\SiteTypes\LoadBalancer;
 use App\SiteTypes\NodeSite;
@@ -23,6 +24,7 @@ pest()->extend(TestCase::class)->in(
     'Unit/AbstractProxiedSiteTypeTest.php',
     'Unit/BunSiteTest.php',
     'Unit/IsolatedUserModelTest.php',
+    'Unit/LaravelGoSiteTest.php',
     'Unit/LaravelRustSiteTest.php',
     'Unit/NodeSiteTest.php',
     'Unit/SiteEnvPathTest.php',
@@ -194,6 +196,18 @@ function vitoPestSiteCreateData(): array
                 'type' => LaravelRust::id(),
                 'domain' => 'example.com',
                 'rust_version' => '1.99',
+                'node_version' => '24',
+                'port' => '3000',
+                'repository' => 'test/test',
+                'branch' => 'main',
+                'user' => 'example',
+            ],
+        ],
+        [
+            [
+                'type' => LaravelGo::id(),
+                'domain' => 'example.com',
+                'go_version' => '1.27',
                 'node_version' => '24',
                 'port' => '3000',
                 'repository' => 'test/test',

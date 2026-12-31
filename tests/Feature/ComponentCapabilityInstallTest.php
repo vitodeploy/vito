@@ -363,6 +363,7 @@ test('a synced component keeps its additional tooling when the runtime version c
     'pnpm' => ['pnpm', '22', '24', "'node@24'"],
     'laravel' => ['laravel', '8.2', '8.3', 'php8.3 "$INSTALL_DIR/composer" --version'],
     'laravel rust' => ['laravel-rust', '1.99', '1.100', "'rust@1.100'"],
+    'laravel go' => ['laravel-go', '1.26', '1.27', "'go@1.27'"],
 ])->with(['runtime change' => false, 'retry after a failed change' => true]);
 
 test('fpm runtime resync provisions new pool before removing unused old pool', function () {
