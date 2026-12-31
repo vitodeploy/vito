@@ -37,8 +37,10 @@ package is held or Mise was not installed from apt.
 :::warning
 pnpm 11 and later do not run dependency build scripts that your project has not approved, so
 `pnpm install` fails with `ERR_PNPM_IGNORED_BUILDS` for dependencies such as esbuild or sharp.
-Approve them with the `allowBuilds` setting in your project's `pnpm-workspace.yaml`, or select
-pnpm 10.
+Approve them with the `allowBuilds` setting in your project's `pnpm-workspace.yaml`. Approvals
+written for pnpm 10 with `pnpm.onlyBuiltDependencies` in `package.json` are not read by pnpm 11 and
+later, so move them to `allowBuilds`. To stay on pnpm 10 instead, select pnpm 10, or pin it with
+`packageManager` in `package.json`, for example `"packageManager": "pnpm@10.20.0"`.
 :::
 
 :::info

@@ -173,6 +173,7 @@ test('runtime suggestions are empty unless the preset supplies them', function (
         ->and((new Laravel)->schedulerCommand())->toBe('php artisan schedule:run')
         ->and((new NodeJS)->startCommand())->toBe('npm start')
         ->and((new Pnpm)->startCommand())->toBe('pnpm start')
+        ->and((new Pnpm)->additionalTooling())->toBe(['pnpm' => '10'])
         ->and((new Yarn)->startCommand())->toBe('yarn start')
         ->and((new Bun)->startCommand())->toBe('bun run start')
         ->and((new Go)->startCommand())->toBe('./app')

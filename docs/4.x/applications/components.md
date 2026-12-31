@@ -18,6 +18,8 @@ Choose a ready server, Linux user and capabilities. Required server services mus
 
 Runtime versions managed through Mise are selected per component directory, not globally for the Linux user. PHP and Laravel components install their own compatible Composer 2 executable and select the environment's PHP CLI through a component-local executable path for deployments, workers and cron jobs. Two environments can share a Linux user without forcing the same Node or PHP CLI version, or replacing each other's Composer installation. For stronger filesystem isolation, use separate users. A user's PHP-FPM pools and Site tooling may still be shared; Vito prevents removing infrastructure that another owner needs.
 
+Node.js (pnpm) components install pnpm 10. To build with another pnpm version, pin it with `packageManager` in `package.json`, for example `"packageManager": "pnpm@12.0.0"`, and pnpm switches to that version when it runs. pnpm 11 and later do not run dependency build scripts that your project has not approved, so approve them with the `allowBuilds` setting in `pnpm-workspace.yaml` before you pin one of those versions.
+
 Repository and source control changes must wait until app components finish installation or synchronization, including runtime and capability changes. Application renames remain available while this work is pending.
 
 | Capability | What it does | Requirements |
