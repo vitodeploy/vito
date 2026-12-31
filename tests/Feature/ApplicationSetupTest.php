@@ -27,6 +27,7 @@ use App\Models\GitHook;
 use App\Models\Project;
 use App\Models\SourceControl;
 use App\RuntimePresets\Laravel;
+use App\RuntimePresets\LaravelGo;
 use App\RuntimePresets\LaravelRust;
 use App\SourceControlProviders\SupportsApplications;
 use App\SSH\OS\AptSources;
@@ -537,6 +538,7 @@ test('compiled and python application runtimes are detected ahead of frontend as
     [['requirements.txt' => '', '.python-version' => '3.13'], 'python', ['3.13']],
     [['pyproject.toml' => "[project]\nrequires-python = \">=3.12,<3.14\""], 'python', ['3.13', '3.12']],
     [['Cargo.toml' => "[package]\nrust-version = \"1.98\"\n\n[dependencies]\nlaravel-rust = { version = \"0.2\" }"], 'laravel-rust', ['1.101', '1.100', '1.99']],
+    [['go.mod' => "module app\ngo 1.27\nrequire go.laravel.com v0.7.0"], 'laravel-go', ['1.27']],
 ]);
 
 test('compiled and python applications provision isolated tooling and editable deployment defaults', function (string $runtime, string $version, string $start) {
@@ -590,6 +592,32 @@ test('laravel rust applications provision rust and node, seed laravel variables 
     (new InstallComponentJob($component->id, $this->server->id))->withFakeQueueInteractions()->handle();
 
     SSH::assertExecutedContains('mise use --path '.escapeshellarg($component->path.'/mise.toml').' '.escapeshellarg('rust@1.99'));
+    SSH::assertExecutedContains('mise use --path '.escapeshellarg($component->path.'/mise.toml').' '.escapeshellarg('node@'.NodeTooling::supportedVersions()[0]));
+});
+
+test('laravel go applications provision go and node, seed laravel variables and share storage', function () {
+    $this->post(route('applications.store'), [
+        ...$this->input,
+        'runtime' => 'laravel-go',
+        'database' => true,
+        'environment' => ['name' => 'Production', 'branch' => 'main', 'runtime_version' => '1.27', 'app_key' => $this->appKey],
+    ])->assertRedirect()->assertSessionDoesntHaveErrors()->assertSessionMissing('error');
+
+    $component = Component::query()->sole();
+    $environment = $component->environment;
+    expect($environment->shared_paths)->toBe(['storage'])
+        ->and($environment->variables()->pluck('value', 'key')->all())->toMatchArray(['APP_KEY' => $this->appKey, 'APP_ENV' => 'production', 'APP_DEBUG' => 'false'])
+        ->and($component->capabilities()->sole()->config['start_command'])->toBe('SERVER_HOST=127.0.0.1 SERVER_PORT=$PORT ./app');
+    expect((new LaravelGo)->warnings($environment))->sequence(
+        fn ($warning) => $warning->toContain('APP_URL', 'Laravel Go'),
+        fn ($warning) => $warning->toContain('mysql.Driver'),
+    );
+    $this->assertDatabaseHas('databases', ['server_id' => $this->server->id, 'name' => 'shop_production']);
+    $this->assertDatabaseHas('deployment_scripts', ['environment_id' => $environment->id, 'name' => 'pre-release', 'content' => "./app migrate --force\n"]);
+
+    (new InstallComponentJob($component->id, $this->server->id))->withFakeQueueInteractions()->handle();
+
+    SSH::assertExecutedContains('mise use --path '.escapeshellarg($component->path.'/mise.toml').' '.escapeshellarg('go@1.27'));
     SSH::assertExecutedContains('mise use --path '.escapeshellarg($component->path.'/mise.toml').' '.escapeshellarg('node@'.NodeTooling::supportedVersions()[0]));
 });
 

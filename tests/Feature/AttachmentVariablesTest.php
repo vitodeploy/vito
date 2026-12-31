@@ -24,6 +24,7 @@ use App\Models\EnvironmentAttachment;
 use App\Models\EnvironmentDeployment;
 use App\Models\EnvironmentVariable;
 use App\Models\SourceControl;
+use App\RuntimePresets\LaravelGo;
 use App\RuntimePresets\LaravelRust;
 use App\Support\Testing\SSHFake;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -71,15 +72,18 @@ test('resource variables encode credentials prefix aliases and expose Laravel al
     expect(ComponentVariables::resolve($this->component->fresh()))->toHaveCount(1);
 })->with(['custom', 'laravel'])->with([null, 'ANALYTICS']);
 
-test('laravel rust gets a mariadb scheme and a warning for databases the starter cannot use', function (string $engine, string $scheme, bool $warns) {
-    $this->application->update(['runtime' => 'laravel-rust']);
+test('compiled laravel runtimes get a mariadb scheme and a warning for databases the starter cannot use', function (string $runtime, string $preset, string $hint, string $engine, string $scheme, bool $warns) {
+    $this->application->update(['runtime' => $runtime]);
     $this->server->database()->update(['name' => $engine]);
     app(AttachDatabase::class)->attach($this->environment, ['server_id' => $this->server->id, 'database_id' => $this->database->id]);
     EnvironmentVariable::factory()->for($this->environment)->create(['key' => 'APP_URL', 'value' => 'https://shop.example.com']);
 
     expect(ComponentVariables::resolve($this->component->fresh())['DATABASE_URL']['value'])->toStartWith($scheme.'://')
-        ->and((new LaravelRust)->warnings($this->environment->fresh()))->toHaveCount($warns ? 1 : 0)->each->toContain('database-mysql');
+        ->and((new $preset)->warnings($this->environment->fresh()))->toHaveCount($warns ? 1 : 0)->each->toContain($hint);
 })->with([
+    ['laravel-rust', LaravelRust::class, 'database-mysql'],
+    ['laravel-go', LaravelGo::class, 'mysql.Driver'],
+])->with([
     ['mysql', 'mysql', true],
     ['mariadb', 'mariadb', true],
     ['postgresql', 'postgresql', false],

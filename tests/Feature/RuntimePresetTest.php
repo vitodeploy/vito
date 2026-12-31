@@ -16,6 +16,7 @@ use App\RuntimePresets\Bun;
 use App\RuntimePresets\Custom;
 use App\RuntimePresets\Go;
 use App\RuntimePresets\Laravel;
+use App\RuntimePresets\LaravelGo;
 use App\RuntimePresets\LaravelRust;
 use App\RuntimePresets\NodeJS;
 use App\RuntimePresets\PHP;
@@ -73,6 +74,7 @@ test('built-in runtime presets resolve and expose public bootstrap descriptors',
     ['custom', Custom::class, WebMode::PROXY, null],
     ['laravel', Laravel::class, WebMode::FPM, 'composer'],
     ['laravel-rust', LaravelRust::class, WebMode::PROXY, 'rust'],
+    ['laravel-go', LaravelGo::class, WebMode::PROXY, 'go'],
 ]);
 
 test('runtime requirements use the selected version without imposing server-wide mise services', function (string $id, array $services) {
@@ -94,6 +96,7 @@ test('runtime requirements use the selected version without imposing server-wide
     ['go', []],
     ['rust', []],
     ['laravel-rust', []],
+    ['laravel-go', []],
     ['python', []],
     ['static', []],
     ['custom', []],
@@ -155,6 +158,25 @@ test('laravel rust suggests release-local build, migration, process and schedule
         ->and($preset->suggestsDatabase())->toBeTrue()
         ->and($preset->additionalTooling())->toBe((new Laravel)->additionalTooling())
         ->and($preset->creationForm()->toArray())->toBe((new Laravel)->creationForm()->toArray());
+});
+
+test('laravel go suggests release-local build, migration, process and scheduler defaults', function () {
+    $preset = new LaravelGo;
+
+    expect($preset->versions())->toBe(['1.27'])
+        ->and($preset->defaultScripts())->toBe([
+            'build' => File::get(resource_path('deployment-scripts/presets/laravel-go/build.sh')),
+            'pre-release' => "./app migrate --force\n",
+            'post-release' => '',
+        ])
+        ->and($preset->startCommand())->toBe('SERVER_HOST=127.0.0.1 SERVER_PORT=$PORT ./app')
+        ->and($preset->schedulerCommand())->toBe('./app schedule:run')
+        ->and($preset->sharedPaths())->toBe(['storage'])
+        ->and($preset->webRoot())->toBeNull()
+        ->and($preset->suggestsDatabase())->toBeTrue()
+        ->and($preset->additionalTooling())->toBe((new Laravel)->additionalTooling())
+        ->and($preset->creationForm()->toArray())->toBe((new Laravel)->creationForm()->toArray())
+        ->and(Validator::make(['app_key' => 'base64:'.base64_encode(str_repeat('a', 16))], $preset->creationRules())->passes())->toBeFalse();
 });
 
 test('runtime suggestions are empty unless the preset supplies them', function () {
@@ -300,6 +322,14 @@ test('runtime detection recognizes repositories and narrows versions to their co
     'laravel rust ignores features' => ['laravel-rust', ['Cargo.toml' => "[package]\nname = \"app\"\n\n[features]\nlaravel-rust = []"], null],
     'laravel rust ignores plain rust' => ['laravel-rust', ['Cargo.toml' => "[package]\nname = \"app\"\n\n[dependencies]\n# laravel-rust = \"0.2\"\nlaravel-rust-helpers = \"1\""], null],
     'laravel rust skips php repositories' => ['laravel-rust', ['Cargo.toml' => "[dependencies]\nlaravel-rust = \"0.2\"", 'composer.json' => '{}'], null],
+    'laravel go starter manifest' => ['laravel-go', ['go.mod' => "module app\n\ngo 1.27\n\nignore ./node_modules\n\nrequire go.laravel.com v0.7.0\n\nrequire (\n\tgithub.com/google/uuid v1.6.0 // indirect\n)\n"], ['1.27']],
+    'laravel go require block' => ['laravel-go', ['go.mod' => "module app\r\ngo 1.27\r\nrequire (\r\n\tgithub.com/google/uuid v1.6.0\r\n\tgo.laravel.com v0.7.0 // pinned\r\n)\r\n"], ['1.27']],
+    'laravel go ignores replacements' => ['laravel-go', ['go.mod' => "module app\nreplace go.laravel.com v0.7.0 => ../framework\nreplace (\n\tgo.laravel.com v0.6.0 => ../old\n)"], null],
+    'laravel go ignores comments' => ['laravel-go', ['go.mod' => "module app\n// require go.laravel.com v0.7.0\n"], null],
+    'laravel go ignores other modules' => ['laravel-go', ['go.mod' => "module app\nrequire go.laravel.com/extra v1.0.0"], null],
+    'laravel go ignores plain go' => ['laravel-go', ['go.mod' => "module example.com/app\ngo 1.27"], null],
+    'laravel go requires a manifest' => ['laravel-go', ['main.go' => 'package main'], null],
+    'laravel go skips php repositories' => ['laravel-go', ['go.mod' => 'require go.laravel.com v0.7.0', 'composer.json' => '{}'], null],
     'python requirements' => ['python', ['requirements.txt' => 'gunicorn'], ['3.15', '3.14', '3.13', '3.12', '3.11']],
     'python pyproject with version' => ['python', ['pyproject.toml' => '[project]', '.python-version' => "3.12.4\n"], ['3.12']],
     'python project bounded range' => ['python', ['pyproject.toml' => "[project]\nrequires-python = \">=3.12,<3.14\""], ['3.13', '3.12']],

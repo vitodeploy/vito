@@ -27,6 +27,7 @@ The deployment core is runtime-agnostic. Presets suggest editable scripts, comma
 | Node | Proxy | Per-component Node tooling and a managed application process |
 | Bun | Proxy | Per-component Bun tooling and a managed application process |
 | Go | Proxy | Per-component Go toolchain; builds `./app` from the root package |
+| Laravel Go | Proxy | Go toolchain and Node; builds the assets and binary, migrates before release, shares storage |
 | Rust | Proxy | Per-component Rust toolchain; builds with Cargo in release mode |
 | Python | Proxy | Per-component Python tooling and a virtual environment in each release |
 | Static | Static | Files served directly by the webserver |
@@ -34,7 +35,7 @@ The deployment core is runtime-agnostic. Presets suggest editable scripts, comma
 
 **FPM** sends requests to a PHP-FPM pool. **Proxy** forwards to a process listening on the component's `PORT`. **Static** serves files only. Plugins can register additional presets and must choose a web mode explicitly. Custom does not install an arbitrary runtime for you: prepare its tools on the server or provide a plugin preset.
 
-Go is detected from `go.mod`, Laravel Rust from a `laravel-rust` dependency in `Cargo.toml`, Rust from `Cargo.toml`, and Python from `requirements.txt`, `pyproject.toml` or `setup.py`. Version hints come from `.go-version` (or the minimum Go version in `go.mod`), the channel in `rust-toolchain` or `rust-toolchain.toml` (or the minimum `rust-version` under `[package]` in `Cargo.toml` when no toolchain channel is found), and `.python-version` (or `[project].requires-python` in `pyproject.toml` when the pin file is absent). Rust's legacy plain-text `rust-toolchain` format is also supported, and that filename takes precedence when both toolchain files exist. TOML hints are read from unescaped single-line quoted values; escaped or multiline hint values are not interpreted. Missing or unsupported hints leave all supported versions available. PHP/Composer repositories keep their existing detection priority, even when they include tooling for another language.
+Laravel Go is detected from a `go.laravel.com` requirement in `go.mod`, Go from `go.mod`, Laravel Rust from a `laravel-rust` dependency in `Cargo.toml`, Rust from `Cargo.toml`, and Python from `requirements.txt`, `pyproject.toml` or `setup.py`. Version hints come from `.go-version` (or the minimum Go version in `go.mod`), the channel in `rust-toolchain` or `rust-toolchain.toml` (or the minimum `rust-version` under `[package]` in `Cargo.toml` when no toolchain channel is found), and `.python-version` (or `[project].requires-python` in `pyproject.toml` when the pin file is absent). Rust's legacy plain-text `rust-toolchain` format is also supported, and that filename takes precedence when both toolchain files exist. TOML hints are read from unescaped single-line quoted values; escaped or multiline hint values are not interpreted. Missing or unsupported hints leave all supported versions available. PHP/Composer repositories keep their existing detection priority, even when they include tooling for another language.
 
 Go, Rust and Python version choices select a minor release series, not an exact patch. Detection is a best-effort suggestion: a strict Python requirement such as `==3.12.4` is not guaranteed by selecting `3.12`, because Mise installs a patch release from that series. Projects requiring an exact toolchain need a prepared Custom runtime or a plugin preset rather than relying on automatic detection.
 
@@ -49,6 +50,14 @@ Laravel Rust needs Rust 1.99 or later. It builds with Cargo (`--locked` when `Ca
 - Give each environment that shares a Redis server its own `REDIS_DB` and `REDIS_CACHE_DB`, because queue names have no application prefix.
 
 If the app's binary is not built from `src/main.rs`, or a workspace has several, change `app` in the scripts and commands to its name.
+
+Laravel Go needs Go 1.27 or later. It runs `npm ci` (or `npm install`) and `npm run build` when `package.json` exists, then `go build -o app .`. The pre-release script runs `./app migrate --force`. The web command is `SERVER_HOST=127.0.0.1 SERVER_PORT=$PORT ./app`, and the scheduler command is `./app schedule:run`; add a worker running `./app queue:work` for queues. Vito restarts the component's processes after each release. `storage` is shared between releases. Like Laravel, it gets a generated `APP_KEY`, `APP_ENV` and `APP_DEBUG=false`. Before it serves traffic:
+
+- Add `APP_URL` with the environment's URL. Outside `local` and `testing`, Laravel Go answers only requests for that host and its subdomains, except its health check at `/up`; to serve other domains, list them **and** the `APP_URL` host in `middleware.TrustHosts` in `bootstrap/app.go`, because that list replaces the default. The overview warns until `APP_URL` is set. If the application is already deployed, deploy again to apply it.
+- Trust Vito's proxy with `m.TrustedProxies = []string{"127.0.0.1"}` in the `Middleware` option in `bootstrap/app.go`, so the app sees the visitor's IP address and `https`. Behind a load balancer, add its address too.
+- Database attachments supply `DATABASE_URL` and Redis attachments `REDIS_URL`, which Laravel Go reads directly. The starter registers only the PostgreSQL driver; add `mysql.Driver` to `Drivers` in `bootstrap/app.go` for MySQL or MariaDB.
+- Set `CACHE_STORE` to `database` or `redis`. The default keeps the cache in each process's memory, so workers and web processes don't share it.
+- Give each environment that shares a Redis server its own `REDIS_DB` and `REDIS_CACHE_DB`, because they would otherwise share queues and cached values.
 
 ## Getting started
 

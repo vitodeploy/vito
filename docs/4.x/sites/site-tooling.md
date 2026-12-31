@@ -27,6 +27,7 @@ Vito ships with the following tools out of the box:
 | **pnpm**     | 12, 11, 10, 9, 8               | `pnpm`, `pnpx`                       |
 | **Python**   | 3.15, 3.14, 3.13, 3.12, 3.11   | `python`, `python3`, `pip`, `pip3`  |
 | **Rust**     | 1.101, 1.100, 1.99, 1.98, 1.97 | `cargo`, `rustc`, `rustup`, `rustfmt` |
+| **Go**       | 1.27, 1.26, 1.25               | `go`, `gofmt`                       |
 | **.NET**     | 11, 10, 9, 8                   | `dotnet`                            |
 | **Composer** | 2                              | `composer`                          |
 
