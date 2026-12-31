@@ -1,0 +1,22 @@
+# Yerd project file. Commit it, then teammates run `yerd init`.
+# Reference: https://yerd.app/reference/project-file
+
+php = "8.5"
+secure = true
+
+[proxy_rules]
+"/ws" = "http://127.0.0.1:8085"
+
+[[processes]]
+name = "vite"
+command = "npm run dev"
+ready = { file = "public/hot" }
+
+[[processes]]
+name = "ws"
+command = "php artisan ws:serve"
+ready = { tcp = 8085 }
+
+[[processes]]
+name = "horizon"
+command = "php artisan horizon:listen"
