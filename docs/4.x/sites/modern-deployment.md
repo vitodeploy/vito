@@ -34,6 +34,8 @@ Vito moves the current existing code into the `source` directory and then create
 
 Then it links the shared resources like `storage` and `.env` that you've provided during enabling modern deployment from the `source` directory to the `initial` release directory.
 
+Vito also removes the cached files in the release's `bootstrap/cache` directory, such as the ones `php artisan optimize` creates, because they can hold the old paths. Your next deployment creates them again if your scripts cache them.
+
 And lastly it points the `current` symlink to the `releases/initial` directory.
 
 Then it updates the VHost configuration to use the `current` symlink as the document root.
@@ -108,6 +110,8 @@ You can change the modern deployment configuration by clicking the Configuration
 Disabling modern deployment will revert your site structure to the previous one.
 
 When disabling modern deployment, Vito will take the last active release and move it to the same structure as before enabling modern deployment.
+
+The cached files in `bootstrap/cache` hold the paths of that release, so Vito removes them. To cache them again, deploy with a deployment script that caches them, or run `php artisan optimize` in a [Site Command](commands.md).
 
 :::warning
 Your website might face a little downtime during disabling modern deployment depending on the size of your website.

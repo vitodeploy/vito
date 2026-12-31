@@ -16,5 +16,7 @@ rsync -a {{ $site->basePath() }}/source/ {{ $site->basePath() }}/releases/initia
     @endforeach
 @endif
 
+rm -f {!! escapeshellarg($site->basePath().'/releases/initial/bootstrap/cache') !!}/*.php
+
 ln -sfn {{ $site->basePath() }}/releases/initial {{ $site->basePath() }}/current
 echo "Version initial activated! 🎉"

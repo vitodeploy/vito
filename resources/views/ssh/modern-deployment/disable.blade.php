@@ -72,7 +72,7 @@ for LINK in "${SHARED_LINKS[@]}"; do
     esac
 done
 
-rm -f "$RELEASE_PATH"/.vito-assets
+rm -f "$RELEASE_PATH"/.vito-assets "$RELEASE_PATH"/bootstrap/cache/*.php
 
 if [ "$RELEASE_PATH" != {!! escapeshellarg($tmpPath) !!} ]; then
     mv "$RELEASE_PATH" {!! escapeshellarg($tmpPath) !!}
