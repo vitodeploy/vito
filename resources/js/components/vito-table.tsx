@@ -89,7 +89,7 @@ export function VitoTable({ tableData, children, modal, isFetching, ...props }: 
 
   return (
     <div>
-      {tableData.searchable && (
+      {tableData.searchable && !props.searchRef && (
         <div className="mb-4 flex items-center gap-2">
           <Input placeholder="Search..." className="max-w-sm" value={searchTerm} onChange={(e) => onSearch(e.target.value)} />
           {processing && <LoaderCircleIcon className="text-muted-foreground animate-spin" />}
@@ -102,12 +102,14 @@ export function VitoTable({ tableData, children, modal, isFetching, ...props }: 
             <TableRow>
               {tableData.columns
                 .filter((c) => !c.hidden)
-                .map((colDef) => {
+                .map((colDef, index) => {
                   const sortState = getSortState(colDef.sort_key);
 
                   return (
                     <TableHead key={colDef.name} className={colDef.fit ? 'w-0' : undefined}>
-                      {colDef.sortable ? (
+                      {props.headerRenderers?.[colDef.name] ? (
+                        props.headerRenderers[colDef.name]({ column: colDef, sortState, onSort, index })
+                      ) : colDef.sortable ? (
                         <button type="button" className="flex cursor-pointer items-center gap-2" onClick={() => onSort(colDef.sort_key)}>
                           {colDef.header}
                           {sortState.active ? (

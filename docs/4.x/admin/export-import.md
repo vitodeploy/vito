@@ -57,6 +57,7 @@ you import one, give the new instance the `APP_KEY` of the instance that made it
 Because the SSH key pairs are part of the backup, an imported instance can continue to connect to your
 existing servers without re-adding them. Make a new export after you
 [remove the previous keys of your servers](./terminal#rotate-server-ssh-keys), because older exports can no longer log in to them.
+Make one after each [key rotation](./server-keys.md) too.
 
 If the export was made before version 4.4.0, Vito replaces the instance's SSH key pair right after the import. Your servers keep
 working, but new custom servers need the new public key.
