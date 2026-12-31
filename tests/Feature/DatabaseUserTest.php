@@ -1,6 +1,5 @@
 <?php
 
-use App\Actions\Database\CreateDatabase;
 use App\Actions\Database\CreateDatabaseUser;
 use App\Actions\Database\ValidateGrantDatabases;
 use App\Enums\DatabaseStatus;
@@ -416,34 +415,40 @@ test('a user with a database that vito does not know keeps its grants', function
     'host' => [['permission' => 'admin', 'remote' => true, 'host' => '%']],
 ]);
 
-test('a database is not created for a user with a database that vito does not know', function (string $unknown) {
+test('creating a database for an existing user does not check the databases it already has', function (string $other, bool $known) {
     $this->actingAs($this->user);
 
     SSH::fake();
 
-    Database::factory()->create(['server_id' => $this->server, 'name' => 'app_db']);
+    if ($known) {
+        Database::factory()->create(['server_id' => $this->server, 'name' => $other]);
+    }
 
     $databaseUser = DatabaseUser::factory()->create([
         'server_id' => $this->server,
+        'username' => 'app',
         'host' => 'localhost',
-        'databases' => ['app_db', $unknown],
+        'permission' => 'admin',
+        'databases' => [$other],
     ]);
-    $attributes = $databaseUser->refresh()->getAttributes();
 
     $this->post(route('databases.store', ['server' => $this->server]), [
-        'name' => 'new_db',
+        'name' => 'newdb',
         'charset' => 'utf8mb4',
         'collation' => 'utf8mb4_unicode_ci',
         'user' => true,
         'existing_user_id' => $databaseUser->id,
-    ])->assertSessionHasErrors(['existing_user_id' => "Vito does not know these databases of the user: $unknown. Sync the databases and the database users, or link the user to its databases again."]);
+    ])->assertSessionDoesntHaveErrors();
 
-    expect($databaseUser->refresh()->getAttributes())->toBe($attributes)
-        ->and($this->server->databases()->where('name', 'new_db')->exists())->toBeFalse()
-        ->and(SSH::getExecutedCommands())->toBe([]);
+    expect($databaseUser->refresh()->databases)->toBe(array_values(array_unique([$other, 'newdb'])))
+        ->and(SSH::getExecutedCommands())->toHaveCount(2);
+    SSH::assertExecutedContains("GRANT ALL PRIVILEGES ON `newdb`.* TO 'app'@'localhost'");
+    SSH::assertNotExecutedContains('REVOKE ALL PRIVILEGES, GRANT OPTION FROM');
 })->with([
-    'a pattern' => ['tenant_%'],
-    'the name of the new database' => ['new_db'],
+    'a pattern' => ['tenant_%', false],
+    'a deleted database' => ['old_db', false],
+    'the name of the new database' => ['newdb', false],
+    'a name too long to grant' => [str_repeat('a', 63).'%', true],
 ]);
 
 test('sync database users creates rows per host for mysql', function () {
@@ -1085,18 +1090,15 @@ test('a database name too long to grant is refused before anything changes', fun
     [$method, $input, $error] = match ($route) {
         'database-users.link' => ['put', ['databases' => [$name]], 'databases'],
         'database-users.update' => ['put', ['permission' => 'read', 'password' => 'new_password'], 'permission'],
-        'databases.store' => ['post', ['name' => 'new_db', 'charset' => 'utf8mb4', 'collation' => 'utf8mb4_unicode_ci', 'user' => true, 'existing_user_id' => $databaseUser->id], 'existing_user_id'],
     };
 
     $this->$method(route($route, ['server' => $this->server, 'databaseUser' => $databaseUser]), $input)
         ->assertSessionHasErrors([$error => "The database server can't grant access to $name. A grant takes at most 64 characters, and each % and \\ in the name counts twice. Link the user to databases without such a name."]);
 
-    expect($databaseUser->refresh()->getAttributes())->toBe($attributes)
-        ->and($this->server->databases()->where('name', 'new_db')->exists())->toBeFalse();
+    expect($databaseUser->refresh()->getAttributes())->toBe($attributes);
     SSH::assertNotExecutedContains('REVOKE');
-    SSH::assertNotExecutedContains('CREATE DATABASE');
     SSH::assertNotExecutedContains('ALTER USER');
-})->with(['mysql', 'mariadb'])->with(['database-users.link', 'database-users.update', 'databases.store']);
+})->with(['mysql', 'mariadb'])->with(['database-users.link', 'database-users.update']);
 
 test('a database user is not created for a database name too long to grant', function () {
     SSH::fake();
@@ -1181,25 +1183,16 @@ test('a user deleted during the grant check gets no access', function (string $r
     'update' => ['database-users.update', ['permission' => 'read']],
 ]);
 
-test('creating a database or a user checks the grant only before it changes anything', function (string $create, array $input) {
-    $this->actingAs($this->user);
+test('creating a database user checks the grant only before it changes anything', function () {
     SSH::fake();
-    $databaseUser = DatabaseUser::factory()->create(['server_id' => $this->server, 'host' => 'localhost', 'databases' => []]);
+    Database::factory()->create(['server_id' => $this->server, 'name' => 'app_db']);
     $this->mock(ValidateGrantDatabases::class)->shouldReceive('validate')->once()
         ->andReturnUsing(fn () => expect(SSH::getExecutedCommands())->toBeEmpty());
 
-    if ($create === 'database') {
-        app(CreateDatabase::class)->create($this->server, [...$input, 'existing_user_id' => $databaseUser->id]);
-    } else {
-        Database::factory()->create(['server_id' => $this->server, 'name' => 'app_db']);
-        app(CreateDatabaseUser::class)->create($this->server, $input, ['app_db']);
-    }
+    app(CreateDatabaseUser::class)->create($this->server, ['username' => 'app', 'password' => 'password'], ['app_db']);
 
     SSH::assertExecutedContains('GRANT ALL PRIVILEGES ON');
-})->with([
-    'database' => ['database', ['name' => 'app_db', 'charset' => 'utf8mb4', 'collation' => 'utf8mb4_unicode_ci', 'user' => true]],
-    'user' => ['user', ['username' => 'app', 'password' => 'password']],
-]);
+});
 
 function vitoPestFeatureDatabaseUserTestUseEngine(string $engine): void
 {

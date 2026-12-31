@@ -138,8 +138,8 @@ Vito provides a simple interface to link users to databases. You can simply link
 
 MySQL and MariaDB take at most 64 characters for a database name in a grant, and each `%` and `\` in it counts twice. Vito
 refuses to link a user to a database with a longer name, which can only come from a [sync](#sync-databases). A user who
-already has such a database can't get another permission, host or new database until you link it without that one. This
-doesn't apply to MySQL with partial revokes on.
+already has such a database can't get another permission or host until you link it without that one. This doesn't apply to
+MySQL with partial revokes on. You can still link such a user to a new database while you [create it](#create-database).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-database-users-link.dark.webp" />
@@ -163,13 +163,14 @@ command line.
 Vito allows you to sync the database users that are created manually on the server with the Vito's database management
 system.
 
-In MySQL and MariaDB, a user can have access to databases by a pattern, such as `tenant_%`. Vito shows the pattern, but can't
-change the permission or host of this user until you link it to databases. After that, it has access to only those databases.
+In MySQL and MariaDB, a user can have access to databases by a pattern, such as `tenant_%`, or to a database that Vito
+doesn't know. Vito shows these names, but can't change the permission or host of such a user until you link it to databases.
+After that, it has access to only those databases. If a database exists on the server, [sync](#sync-databases) the databases
+and the database users first.
 
-You also can't link a new database to a user while you create it, if the user has access to a pattern or to another database
-that Vito doesn't know. If that database exists on the server, [sync](#sync-databases) the databases and the database users
-first. A pattern, or access left over from a deleted database, stays until you link the user to databases. You can still create
-the database without a user.
+You can still link such a user to a new database while you [create it](#create-database). The user's other access stays as it
+is, unless the new database has the same name as a pattern. For example, the pattern `my_app` also covers `my-app`. If you
+create `my_app` for this user, it loses the access to `my-app`.
 
 ## Backup
 
