@@ -20,3 +20,7 @@ ready = { tcp = 8085 }
 [[processes]]
 name = "horizon"
 command = "php artisan horizon:listen"
+
+[[processes]]
+name = "schedule"
+command = "php artisan schedule:work"
