@@ -16,11 +16,15 @@ class RotateServerKeyJob implements ShouldQueue
 
     protected ?string $rotatedAt = null;
 
+    protected bool $whenDue = false;
+
     public function __construct(
         protected Server $server,
         protected bool $finish = false,
         protected bool $force = false,
+        bool $whenDue = false,
     ) {
+        $this->whenDue = $whenDue;
         $this->rotatedAt = app(RotateServerKey::class)->rotatedAt($server);
     }
 
@@ -30,8 +34,9 @@ class RotateServerKeyJob implements ShouldQueue
             $rotate = app(RotateServerKey::class);
 
             if ($this->finish) {
-                if ($rotate->rotatedAt($this->server->refresh()) === $this->rotatedAt) {
-                    $rotate->finish($this->server);
+                $server = $this->server->refresh();
+                if ($this->whenDue ? $rotate->isAutomaticRemovalDue($server) : $rotate->rotatedAt($server) === $this->rotatedAt) {
+                    $rotate->finish($server);
                 }
 
                 return;

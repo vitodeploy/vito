@@ -44,14 +44,12 @@ class RotateServerKeysCommand extends Command
             $due = $rotate->isRotationDue($server);
             $pending = $rotate->isPending($server) && $rotate->heldReason($server) === null;
 
-            if ($rotate->isRemovalDue($server)) {
-                dispatch(new RotateServerKeyJob($server, finish: true))->onQueue('ssh');
+            if (! $due && $rotate->isAutomaticRemovalDue($server)) {
+                dispatch(new RotateServerKeyJob($server, finish: true, whenDue: true))->onQueue('ssh');
             }
 
             if ($due) {
-                $rotate->start($server, fn (array $state): array => ($state['requested'] ?? false)
-                    ? []
-                    : ['remove_previous_after' => $state['schedule']['remove_previous_after'] ?? null]);
+                $rotate->startDue($server);
             } elseif ($pending) {
                 dispatch(new RotateServerKeyJob($server))->onQueue('ssh');
             }

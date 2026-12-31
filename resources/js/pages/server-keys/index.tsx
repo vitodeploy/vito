@@ -162,7 +162,7 @@ export default function ServerKeys() {
         />
 
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <Tabs value={filter} onValueChange={changeFilter}>
+          <Tabs value={filter} onValueChange={changeFilter} className="max-w-full overflow-x-auto">
             <TabsList>
               {tabs.map((tab) => (
                 <TabsTrigger key={tab.value} value={tab.value} className="px-3">
@@ -250,7 +250,7 @@ export default function ServerKeys() {
               <div className="flex items-center justify-end">
                 <DropdownMenu modal={false}>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="outline" className="h-8 w-8 p-0">
+                    <Button variant="ghost" className="h-8 w-8 p-0">
                       <span className="sr-only">Open menu</span>
                       <MoreVerticalIcon />
                     </Button>

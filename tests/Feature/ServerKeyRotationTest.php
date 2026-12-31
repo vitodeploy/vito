@@ -852,23 +852,46 @@ test('the latest choice for the previous key wins over the one the rotation star
         ->and(executedTimes('VITO_KEY_MATCH'))->toBe(0);
 });
 
-test('a due schedule does not replace a choice made while the hourly run starts', function () {
+test('a due schedule does not start a rotation once the hourly run is out of date', function (array $change) {
     useOwnKey($this->server);
     $state = ['rotated_at' => '2020-01-01T00:00:00Z', 'schedule' => ['days' => 30, 'remove_previous_after' => 0]];
     $this->rotate->remember($this->server, $state);
+    File::put($this->server->sshKey()['previous_public_key_path'], IDENTITY);
     Queue::fake();
     $changed = false;
-    Server::retrieved(function (Server $server) use (&$changed, $state): void {
+    Server::retrieved(function (Server $server) use (&$changed, $state, $change): void {
         if (! $changed) {
             $changed = true;
-            Server::query()->whereKey($server->id)->update(['feature_data' => json_encode(['key_rotation' => [...$state, 'requested' => true]])]);
+            Server::query()->whereKey($server->id)->update(['feature_data' => json_encode(['key_rotation' => [...$state, ...$change]])]);
         }
     });
 
     $this->artisan('servers:rotate-keys')->assertSuccessful();
 
-    Queue::assertPushed(RotateServerKeyJob::class, 1);
-    expect(keyState($this->server))->toEqualCanonicalizing([...$state, 'requested' => true]);
+    Queue::assertNothingPushed();
+    expect(keyState($this->server))->toEqualCanonicalizing([...$state, ...$change]);
+})->with([
+    'a rotation was requested' => [['requested' => true]],
+    'a rotation that keeps the previous key finished' => [['rotated_at' => '2999-01-01T00:00:00Z']],
+]);
+
+test('an automatic removal that is already queued leaves the keys to a waiting rotation', function () {
+    useOwnKey($this->server);
+    SSH::fake(machine());
+    $this->rotate->start($this->server, ['remove_previous_after' => 0]);
+    File::put($this->server->sshKey()['previous_public_key_path'], IDENTITY);
+    $this->rotate->remember($this->server->refresh(), ['remove_previous_at' => '2020-01-01T00:00:00Z']);
+    $automatic = new RotateServerKeyJob($this->server->refresh(), finish: true, whenDue: true);
+    $removals = executedTimes('VITO_KEY_MATCH');
+
+    $this->rotate->remember($this->server, ['requested' => true]);
+    $automatic->handle();
+
+    expect($this->rotate->hasPreviousKey($this->server->refresh()))->toBeTrue()
+        ->and(executedTimes('VITO_KEY_MATCH'))->toBe($removals);
+
+    (new RotateServerKeyJob($this->server, finish: true))->handle();
+    expect($this->rotate->hasPreviousKey($this->server->refresh()))->toBeFalse();
 });
 
 test('the previous key is also removed from the login user of the provider', function (string $provider, array $users, int $removals) {
@@ -1005,6 +1028,9 @@ test('the hourly run starts what is left to do for every provider', function (st
     'requested' => [['requested' => true], false, 1],
     'held' => [['requested' => true, 'held' => 'reason'], false, 0],
     'removal due' => [['remove_previous_at' => '2020-01-01T00:00:00Z'], true, 1],
+    'removal due, rotation waits' => [['remove_previous_at' => '2020-01-01T00:00:00Z', 'requested' => true], true, 1],
+    'removal due, rotation held' => [['remove_previous_at' => '2020-01-01T00:00:00Z', 'requested' => true, 'held' => 'reason'], true, 1],
+    'removal and schedule due' => [['remove_previous_at' => '2020-01-01T00:00:00Z', 'rotated_at' => '2020-01-01T00:00:00Z', 'schedule' => ['days' => 30, 'remove_previous_after' => 24]], true, 1],
     'removal later' => [['remove_previous_at' => '2999-01-01T00:00:00Z'], true, 0],
     'kept' => [[], true, 0],
 ]);
@@ -1264,6 +1290,19 @@ test('a server that stopped while switching keys cannot be moved', function () {
 
     expect($this->server->refresh()->port)->toBe(22);
 });
+
+test('a private key file that cannot be read does not stop a move', function (bool $isAdmin) {
+    useOwnKey($this->server);
+    $this->server->update(['ip' => '93.184.216.34', 'port' => 22]);
+    $path = $this->server->sshKey()['private_key_path'];
+    File::delete($path);
+    File::put($path, 'half a key');
+    $this->user->update(['is_admin' => $isAdmin]);
+
+    $this->actingAs($this->user)->patchJson(route('server-settings.update', $this->server), ['name' => 'same', 'port' => 2222])->assertSessionHasNoErrors();
+
+    expect($this->server->refresh()->port)->toBe(2222);
+})->with([true, false]);
 
 test('a new key left by a failed rotation does not stop a project owner from moving the server', function (string $provider) {
     useOwnKey($this->server, $provider);

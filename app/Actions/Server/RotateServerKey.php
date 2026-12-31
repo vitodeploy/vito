@@ -108,9 +108,13 @@ class RotateServerKey
     {
         $key = $server->sshKey();
 
-        return $server->provider === Custom::id()
-            && File::exists($key['private_key_path'])
-            && $this->material($this->publicKeyInUse($key['private_key_path'])) !== $this->material((string) $this->storedKey($server));
+        try {
+            return $server->provider === Custom::id()
+                && File::exists($key['private_key_path'])
+                && $this->material($this->publicKeyInUse($key['private_key_path'])) !== $this->material((string) $this->storedKey($server));
+        } catch (NoKeyLoadedException) {
+            return false;
+        }
     }
 
     /**
@@ -215,6 +219,33 @@ class RotateServerKey
     {
         $this->remember($server, fn (array $state): array => ['held' => null, 'error' => null, 'requested' => true, ...value($changes, $state)]);
         dispatch(new RotateServerKeyJob($server, force: $force))->onQueue('ssh');
+    }
+
+    /**
+     * Starts the rotation that the schedule asks for, unless it stopped being due.
+     */
+    public function startDue(Server $server): void
+    {
+        $due = false;
+        $this->remember($server, function (array $state) use ($server, &$due): array {
+            $due = $this->isRotationDue($server);
+
+            return $due
+                ? ['held' => null, 'error' => null, 'requested' => true, 'remove_previous_after' => $state['schedule']['remove_previous_after'] ?? null]
+                : [];
+        });
+
+        if ($due) {
+            dispatch(new RotateServerKeyJob($server))->onQueue('ssh');
+        }
+    }
+
+    /**
+     * Whether the previous key is due and no rotation that can run is about to decide on it again.
+     */
+    public function isAutomaticRemovalDue(Server $server): bool
+    {
+        return $this->isRemovalDue($server) && ! ($this->isPending($server) && $this->heldReason($server) === null);
     }
 
     /**
