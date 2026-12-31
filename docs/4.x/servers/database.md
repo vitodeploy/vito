@@ -168,7 +168,9 @@ doesn't know. Vito shows these names, but can't change the permission or host of
 After that, it has access to only those databases. If a database exists on the server, [sync](#sync-databases) the databases
 and the database users first.
 
-You can still link such a user to a new database while you [create it](#create-database). The user's other access stays as it is.
+You can still link such a user to a new database while you [create it](#create-database). The user's other access stays as it
+is, unless the new database has the same name as a pattern. For example, the pattern `my_app` also covers `my-app`. If you
+create `my_app` for this user, it loses the access to `my-app`.
 
 ## Backup
 
