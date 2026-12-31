@@ -21,6 +21,7 @@ import PhpIniDialog from '@/pages/php/components/ini-dialog';
 import ServerProviderEditDialog from '@/pages/server-providers/components/edit-dialog';
 import DnsProviderEditDialog from '@/pages/dns-providers/components/edit-dialog';
 import NotificationChannelEditDialog from '@/pages/notification-channels/components/edit-dialog';
+import MailProviderEditDialog from '@/pages/mail/components/edit-dialog';
 import ServiceConfigFileDialog from '@/pages/services/components/config-file-dialog';
 import ServiceNetworkingDialog from '@/pages/services/components/networking-dialog';
 import CreateHostedDomain from '@/pages/hosted-domains/components/create-hosted-domain';
@@ -87,6 +88,7 @@ export const dialogs = {
   serverProviderEdit: ServerProviderEditDialog,
   dnsProviderEdit: DnsProviderEditDialog,
   notificationChannelEdit: NotificationChannelEditDialog,
+  mailProviderEdit: MailProviderEditDialog,
   serviceConfigFile: ServiceConfigFileDialog,
   serviceNetworking: ServiceNetworkingDialog,
   createHostedDomain: CreateHostedDomain,

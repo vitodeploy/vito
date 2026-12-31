@@ -97,7 +97,7 @@ class NodeSite extends AbstractProxiedSiteType
         }
 
         $data = [
-            'node_version' => $input['node_version'] ?? '22',
+            'node_version' => $input['node_version'] ?? NodeTooling::supportedVersions()[0],
             'package_manager' => $packageManager->value,
             'start_command' => ! empty($input['start_command']) ? $input['start_command'] : $this->defaultStartCommand($packageManager),
         ];

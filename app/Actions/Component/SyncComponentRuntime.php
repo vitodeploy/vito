@@ -39,7 +39,7 @@ class SyncComponentRuntime
         $preset = $component->environment->application->preset();
         $version = $component->environment->runtime_version;
         $toolId = $preset->tooling();
-        $tools = [...($toolId !== null ? [$toolId => $preset->toolingVersion($version ?? '')] : []), ...$preset->additionalTooling()];
+        $tools = [...($toolId !== null ? [$toolId => $preset->toolingVersion($version ?? '')] : []), ...($component->installed_runtime_version === null ? $preset->additionalTooling() : [])];
         foreach ($tools as $id => $toolVersion) {
             $tool = ToolingRegistry::find($id);
             if (! $tool instanceof TargetToolingInterface) {

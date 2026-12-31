@@ -20,7 +20,7 @@ class Pnpm extends NodeJS
 
     public function additionalTooling(): array
     {
-        return [PnpmTooling::id() => PnpmTooling::supportedVersions()[0]];
+        return [PnpmTooling::id() => '10'];
     }
 
     public function startCommand(): ?string

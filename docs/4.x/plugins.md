@@ -15,6 +15,7 @@ Plugins can change or extend the following features:
 - **Source Controls**: Integrate with new source control systems or modify existing source control functionalities.
 - **DNS Providers**: Integrate with new DNS providers or modify existing ones.
 - **Notification Channels**: Integrate with new notification channels or modify existing ones.
+- **Mail Providers**: Send Vito's emails through a service other than SMTP.
 - **Services**: Add new services or modify existing ones.
 - **Site Types**: Add new site types or modify existing ones.
 - **Site Features**: Add new site features or modify existing ones.
@@ -291,7 +292,7 @@ Additional extension points:
   the component's current release/web directory, its user/version FPM socket or its loopback proxy port.
   `SyncComponentVhost` remains the only vhost writer; presets must not write configuration themselves.
 - `detect(RepositoryFiles $files): ?array` recognizes the runtime in a repository and returns compatible versions, newest first, or null. Presets are asked in reverse registration order, so a plugin preset wins over the built-in ones.
-- `additionalTooling(): array` installs extra tooling on every component, keyed by tooling id with the version.
+- `additionalTooling(): array` installs extra tooling on every component, keyed by tooling id with the version. It runs when a component is first set up; later runtime changes keep the version the component has.
 - `defaultVariables(Environment $environment, array $input): array` seeds variables into new environments. `creationForm()` and `creationRules()` add optional fields for them.
 - `suggestsDatabase(): bool` turns the database option on by default when creating an application.
 - Source control plugins can implement `App\SourceControlProviders\SupportsRepositoryInspection` to enable detection. Without it, or when `getFileContents()` keeps the default empty result, Vito asks the user to pick a runtime.
@@ -735,6 +736,72 @@ The handler must implement the `App\NotificationChannels\NotificationChannel` in
 :::info
 You can find plenty of examples in
 the [Notification Channels](https://github.com/vitodeploy/vito/tree/4.x/app/NotificationChannels)
+:::
+
+### Register mail providers
+
+Vito sends its emails through SMTP by default. A plugin can add another way to send them, for example over an HTTP API on
+servers where the SMTP ports are blocked.
+
+You can register your own mail provider using `App\Plugins\RegisterMailProvider` in the `boot` method of your `Plugin.php` file.
+
+```php
+\App\Plugins\RegisterMailProvider::make('acme-mail')
+    ->label('Acme Mail')
+    ->handler(AcmeMail::class)
+    ->form(
+        \App\DTOs\DynamicForm::make([
+            \App\DTOs\DynamicField::make('api_key')
+                ->password()
+                ->label('API Key'),
+            \App\DTOs\DynamicField::make('region')
+                ->text()
+                ->label('Region')
+                ->default('eu'),
+        ])
+    )
+    ->register();
+```
+
+The name must be unique, and `smtp` is taken by Vito. The handler must implement the `App\MailProviders\MailProvider`
+interface or extend the `App\MailProviders\AbstractMailProvider` class. It returns a
+[Symfony mailer transport](https://symfony.com/doc/current/mailer.html), built from the saved settings:
+
+```php
+use App\MailProviders\AbstractMailProvider;
+use Symfony\Component\Mailer\Transport\TransportInterface;
+
+class AcmeMail extends AbstractMailProvider
+{
+    public static function id(): string
+    {
+        return 'acme-mail';
+    }
+
+    public function validationRules(array $input): array
+    {
+        return [
+            'api_key' => ['required', 'string'],
+            'region' => ['required', 'string'],
+        ];
+    }
+
+    public function transport(): TransportInterface
+    {
+        $data = $this->mailProvider->data;
+
+        return new AcmeTransport($data['api_key'], $data['region']);
+    }
+}
+```
+
+An admin configures and activates the provider on the [Mail](/docs/4.x/admin/mail) page. Throw an exception when a message
+cannot be sent. Its message and stack trace are shown when an admin sends a test email.
+
+:::warning
+Use `password()` or `passwordWithToggle()` for every secret. Vito stores all settings encrypted, but only these two field types
+are kept out of the browser and out of the error messages on the Mail page. The value of any other field type is sent back to the
+browser when an admin opens the page.
 :::
 
 ### Register Workflow Actions

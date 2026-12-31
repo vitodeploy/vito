@@ -61,7 +61,7 @@ class BunSite extends AbstractProxiedSiteType
     public function data(array $input): array
     {
         return [
-            'bun_version' => $input['bun_version'] ?? '1.2',
+            'bun_version' => $input['bun_version'] ?? BunTooling::supportedVersions()[0],
             'start_command' => ! empty($input['start_command']) ? $input['start_command'] : $this->defaultStartCommand(),
         ];
     }

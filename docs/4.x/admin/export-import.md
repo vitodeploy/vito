@@ -22,10 +22,11 @@ From **Admin > Export & Import**, click **Export** to download a backup. The fil
 - The instance's SSH key pair (`ssh-public.key` and `ssh-private.pem`).
 - The server key pairs.
 - The stored server logs.
+- The encryption keys (`app-keys`): the instance's `APP_KEY` and the keys of the backup it imported.
 
 :::warning
-The backup contains your instance's private SSH key and the full database. Store it somewhere secure
-and treat it as sensitive.
+The backup contains your instance's private SSH key, its `APP_KEY` and the full database. Store it
+somewhere secure and treat it as sensitive.
 :::
 
 ## Import
@@ -41,6 +42,15 @@ Click **Import** and upload a previously exported zip file to restore it.
 Importing **replaces** the current database, environment file, SSH keys, key pairs, and server logs
 with the contents of the backup. It is a full restore, not a merge. Only import into a fresh instance,
 or one whose current data you are intentionally overwriting.
+
+On an instance without an `.env` file, such as a Docker install, the environment variables stay as they
+are and the `.env` of the backup is not used.
+:::
+
+:::info
+Vito keeps the encryption keys of the backup and uses them to read the imported data, so the new
+instance can have another `APP_KEY`. An export made on Docker before version 4.5.0 has no key: before
+you import one, give the new instance the `APP_KEY` of the instance that made it.
 :::
 
 :::info

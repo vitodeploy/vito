@@ -21,7 +21,7 @@ class PythonTooling extends AbstractMiseTooling
 
     public static function supportedVersions(): array
     {
-        return ['3.14', '3.13', '3.12', '3.11'];
+        return ['3.15', '3.14', '3.13', '3.12', '3.11'];
     }
 
     public static function commands(): array

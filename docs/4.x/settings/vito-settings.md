@@ -21,6 +21,7 @@ The exported file is a zip file which contains the following data:
 - The instance's SSH key pair (`ssh-public.key` and `ssh-private.pem`)
 - The server key pairs
 - The stored server logs
+- The encryption keys of the data
 
 For more detail, see [Export & Import](../admin/export-import.md).
 
@@ -31,5 +32,5 @@ when you exported it.
 
 :::danger
 Importing replaces the current database, environment file, SSH keys, key pairs, and server logs. It is
-a full restore, not a merge.
+a full restore, not a merge. A Docker install keeps its environment variables.
 :::

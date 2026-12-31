@@ -38,4 +38,9 @@ class UserPolicy
     {
         return $user->isAdmin();
     }
+
+    public function manageMail(User $user): bool
+    {
+        return $user->isAdmin();
+    }
 }

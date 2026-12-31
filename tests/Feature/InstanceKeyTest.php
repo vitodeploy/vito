@@ -156,7 +156,8 @@ test('importing keeps a key of this version and replaces an older one', function
     $zip->close();
     File::deleteDirectory($source);
     app(GenerateInstanceKey::class)->ensure();
-    Artisan::shouldReceive('call')->once()->with('optimize');
+    Artisan::shouldReceive('call')->once()->with('optimize', ['--except' => 'config']);
+    Artisan::shouldReceive('call')->once()->with('queue:restart');
 
     $this->actingAs($this->user)->post(route('vito-settings.import'), [
         'backup_file' => new UploadedFile($this->root.'/backup.zip', 'backup.zip', 'application/zip', null, true),

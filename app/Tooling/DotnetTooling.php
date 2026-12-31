@@ -21,7 +21,7 @@ class DotnetTooling extends AbstractMiseTooling
 
     public static function supportedVersions(): array
     {
-        return ['10', '9', '8'];
+        return ['11', '10', '9', '8'];
     }
 
     public static function commands(): array

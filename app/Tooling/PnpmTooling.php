@@ -21,11 +21,16 @@ class PnpmTooling extends AbstractMiseTooling
 
     public static function supportedVersions(): array
     {
-        return ['10', '9', '8'];
+        return ['12', '11', '10', '9', '8'];
     }
 
     public static function commands(): array
     {
         return ['pnpm', 'pnpx'];
+    }
+
+    protected function minimumMiseVersion(string $version): ?string
+    {
+        return version_compare($version, '11', '>=') ? '2026.4.27' : null;
     }
 }

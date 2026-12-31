@@ -21,7 +21,7 @@ class RustTooling extends AbstractMiseTooling
 
     public static function supportedVersions(): array
     {
-        return ['1.99', '1.98', '1.97'];
+        return ['1.101', '1.100', '1.99', '1.98', '1.97'];
     }
 
     public static function commands(): array

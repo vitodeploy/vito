@@ -5,6 +5,7 @@ use App\Providers\ComponentServiceProvider;
 use App\Providers\DemoServiceProvider;
 use App\Providers\DNSProviderServiceProvider;
 use App\Providers\HorizonServiceProvider;
+use App\Providers\MailProviderServiceProvider;
 use App\Providers\NotificationChannelServiceProvider;
 use App\Providers\PluginsServiceProvider;
 use App\Providers\RouteServiceProvider;
@@ -105,6 +106,7 @@ return [
         SourceControlServiceProvider::class,
         DNSProviderServiceProvider::class,
         NotificationChannelServiceProvider::class,
+        MailProviderServiceProvider::class,
         ServiceTypeServiceProvider::class,
         ComponentServiceProvider::class,
         HorizonServiceProvider::class,

@@ -27,7 +27,7 @@ test('identity and requirements', function () {
         ->and(LaravelRust::createTimeTools())->toBe(['rust', 'node'])
         ->and(LaravelRust::requiredTooling())->toBe(['rust', 'node'])
         ->and(config('site.types.laravel-rust.label'))->toBe('Laravel Rust')
-        ->and(LaravelRust::formFields()[0]->toArray()['componentProps'])->toBe(['versions' => ['1.99']]);
+        ->and(LaravelRust::formFields()[0]->toArray()['componentProps'])->toBe(['versions' => ['1.101', '1.100', '1.99']]);
 });
 
 test('default deployment script builds the binary and assets then migrates', function () {
@@ -60,8 +60,8 @@ test('a recreated app worker with the default command is adopted', function () {
 
 test('data defaults to the newest toolchains and the site port', function () {
     expect($this->siteType->data([]))->toBe([
-        'rust_version' => '1.99',
-        'node_version' => '24',
+        'rust_version' => '1.101',
+        'node_version' => '26',
         'start_command' => 'env SERVER_HOST=127.0.0.1 SERVER_PORT=8080 ./target/release/app',
     ])->and($this->siteType->data(['rust_version' => '1.99', 'node_version' => '22', 'start_command' => './app']))->toBe([
         'rust_version' => '1.99',

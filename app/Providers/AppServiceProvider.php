@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Actions\Component\SyncLoadBalancerBackends;
 use App\Actions\EnvironmentAttachment\SyncEnvironmentResourceAccess;
 use App\Actions\GitHook\SyncRepositoryGitHook;
+use App\Actions\Server\AppKeys;
 use App\Events\SiteCreatedEvent;
 use App\Events\SiteDeletedEvent;
 use App\Events\SocketEvent;
@@ -29,7 +30,10 @@ use Laravel\Sanctum\Sanctum;
 
 class AppServiceProvider extends ServiceProvider
 {
-    public function register(): void {}
+    public function register(): void
+    {
+        app(AppKeys::class)->load();
+    }
 
     public function boot(): void
     {

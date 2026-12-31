@@ -21,7 +21,7 @@ class NodeTooling extends AbstractMiseTooling
 
     public static function supportedVersions(): array
     {
-        return ['24', '23', '22'];
+        return ['26', '25', '24', '23', '22'];
     }
 
     public static function commands(): array

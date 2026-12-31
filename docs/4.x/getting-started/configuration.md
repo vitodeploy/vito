@@ -40,9 +40,8 @@ sudo supervisorctl restart worker:*
 
 For docker version you will need to restart/re-create the container.
 
-:::warning
-Currently Vito supports only SMTP as the mail driver
-:::
+SMTP is the default. Plugins can add other mail providers, which you configure and activate on the
+[Mail](/docs/4.x/admin/mail) page.
 
 ## Other Environment Variables
 
