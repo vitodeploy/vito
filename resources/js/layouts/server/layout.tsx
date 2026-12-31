@@ -335,9 +335,8 @@ export default function ServerLayout({ children }: { children: ReactNode }) {
     <Layout
       secondNavItems={withPluginItems(sidebarNavItems, navigationItems, 'server', { server: page.props.server.id }, isMenuDisabled)}
       secondNavTitle={page.props.server.name}
+      header={<ServerHeader server={server} site={page.props.site} />}
     >
-      <ServerHeader server={server} site={page.props.site} />
-
       <div className="flex flex-1 flex-col">{children}</div>
     </Layout>
   );
