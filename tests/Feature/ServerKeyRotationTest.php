@@ -86,6 +86,14 @@ function rfc4716(string $key, string $headers = ''): string
     return "---- BEGIN SSH2 PUBLIC KEY ----\n{$headers}".wordwrap($key, 70, "\n", true)."\n---- END SSH2 PUBLIC KEY ----\n";
 }
 
+function withoutReadAccess(string $path): void
+{
+    chmod($path, 0000);
+    if (is_readable($path)) {
+        test()->markTestSkipped('This user reads every file.');
+    }
+}
+
 function keyState(Server $server): array
 {
     return $server->refresh()->feature_data['key_rotation'] ?? [];
@@ -1291,18 +1299,32 @@ test('a server that stopped while switching keys cannot be moved', function () {
     expect($this->server->refresh()->port)->toBe(22);
 });
 
-test('a private key file that cannot be read does not stop a move', function (bool $isAdmin) {
+test('a private key file that cannot be read does not stop a move', function (bool $isAdmin, bool $damaged) {
     useOwnKey($this->server);
     $this->server->update(['ip' => '93.184.216.34', 'port' => 22]);
     $path = $this->server->sshKey()['private_key_path'];
-    File::delete($path);
-    File::put($path, 'half a key');
+    if ($damaged) {
+        File::delete($path);
+        File::put($path, 'half a key');
+    } else {
+        withoutReadAccess($path);
+    }
     $this->user->update(['is_admin' => $isAdmin]);
 
     $this->actingAs($this->user)->patchJson(route('server-settings.update', $this->server), ['name' => 'same', 'port' => 2222])->assertSessionHasNoErrors();
 
     expect($this->server->refresh()->port)->toBe(2222);
-})->with([true, false]);
+})->with([true, false])->with(['damaged' => true, 'no read access' => false]);
+
+test('a key file without read access does not stop the page', function (string $file) {
+    useOwnKey($this->server);
+    $key = $this->server->sshKey();
+    File::put($key['previous_public_key_path'], IDENTITY);
+    withoutReadAccess($key[$file]);
+
+    $this->actingAs($this->user)->get(route('server-keys'))->assertInertia(fn (AssertableInertia $page) => $page
+        ->where('servers.data.0.key.removal_blocked', false));
+})->with(['private_key_path', 'previous_public_key_path']);
 
 test('a new key left by a failed rotation does not stop a project owner from moving the server', function (string $provider) {
     useOwnKey($this->server, $provider);

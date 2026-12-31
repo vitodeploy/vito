@@ -12,6 +12,7 @@ use App\Jobs\Server\RotateServerKeyJob;
 use App\Models\Server;
 use App\ServerProviders\Custom;
 use Closure;
+use ErrorException;
 use Illuminate\Contracts\Filesystem\FileNotFoundException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -112,7 +113,7 @@ class RotateServerKey
             return $server->provider === Custom::id()
                 && File::exists($key['private_key_path'])
                 && $this->material($this->publicKeyInUse($key['private_key_path'])) !== $this->material((string) $this->storedKey($server));
-        } catch (NoKeyLoadedException) {
+        } catch (ErrorException|FileNotFoundException|NoKeyLoadedException) {
             return false;
         }
     }
@@ -147,7 +148,7 @@ class RotateServerKey
     {
         try {
             return $this->hasPreviousKey($server) && $this->removalBlocker($server) !== null;
-        } catch (FileNotFoundException|NoKeyLoadedException) {
+        } catch (ErrorException|FileNotFoundException|NoKeyLoadedException) {
             return false;
         }
     }
