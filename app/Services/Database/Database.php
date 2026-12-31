@@ -57,7 +57,7 @@ interface Database extends ServiceInterface
     public function getDatabases(): array;
 
     /**
-     * @return array<int, array<string>>
+     * @return array<int, array{string, string, array<int, string>}>
      */
     public function getUsers(): array;
 }
