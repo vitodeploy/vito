@@ -1039,7 +1039,7 @@ test('ssh storage commands pass special-character credentials and paths unchange
         '-T '.escapeshellarg($probe),
         escapeshellarg('sftp://h:22/'.str_replace('%25', '%', implode('/', array_map(rawurlencode(...), explode('/', $probe))))),
         '-o '.escapeshellarg($probe),
-        '-Q '.escapeshellarg('rm "'.addcslashes($probe, '"\\').'"'),
+        'curl -k -I --connect-timeout 30 -u '.escapeshellarg('u:p&w"d\'$x').' '.escapeshellarg('sftp://h:22/').' -Q '.escapeshellarg('rm "'.addcslashes($probe, '"\\').'"'),
     ]],
     'dropbox' => [Dropbox::id(), ['app_key' => 'k', 'app_secret' => 's', 'refresh_token' => 'r'], fn (string $probe): array => [
         '--header '.escapeshellarg('Dropbox-API-Arg: '.json_encode(['path' => $probe])),
