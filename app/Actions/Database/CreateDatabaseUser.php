@@ -76,8 +76,10 @@ class CreateDatabaseUser
 
     /**
      * @param  array<string, mixed>  $input
+     *
+     * @throws ValidationException
      */
-    private function validate(Server $server, Service $service, array $input): void
+    public function validate(Server $server, Service $service, array $input): void
     {
         /** @var Database $handler */
         $handler = $service->handler();

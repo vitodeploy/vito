@@ -129,3 +129,28 @@ test('databases list exposes the owning service', function () {
             'service_name' => 'mysql',
         ]);
 });
+
+test('create database rejects a new user without a valid password before it changes anything', function (array $input) {
+    Sanctum::actingAs($this->user, ['read', 'write']);
+
+    SSH::fake();
+
+    $this->json('POST', route('api.projects.servers.databases.create', [
+        'project' => $this->server->project,
+        'server' => $this->server,
+    ]), [
+        'name' => 'database',
+        'charset' => 'utf8mb4',
+        'collation' => 'utf8mb4_unicode_ci',
+        'username' => 'app',
+        ...$input,
+    ])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors('password');
+
+    $this->assertDatabaseMissing('databases', ['name' => 'database']);
+    expect(SSH::getExecutedCommands())->toBeEmpty();
+})->with([
+    'missing' => [[]],
+    'too short' => [['password' => 'short']],
+]);

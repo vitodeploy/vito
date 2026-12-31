@@ -229,3 +229,20 @@ test('database actions reject a foreign server', function (string $action) {
         'password' => 'password',
     ]);
 })->with([CreateDatabase::class, CreateDatabaseUser::class]);
+
+test('create database action rejects a new user without a valid password before it changes anything', function (array $input) {
+    SSH::fake();
+
+    expect(fn () => (new CreateDatabase($this->user, vitoPestFeatureDatabaseActionTestWorkflow()))->run([
+        'server_id' => $this->server->id,
+        'name' => 'my_app',
+        'username' => 'app',
+        ...$input,
+    ]))->toThrow(ValidationException::class);
+
+    $this->assertDatabaseMissing('databases', ['name' => 'my_app']);
+    expect(SSH::getExecutedCommands())->toBeEmpty();
+})->with([
+    'missing' => [[]],
+    'too short' => [['password' => 'short']],
+]);
