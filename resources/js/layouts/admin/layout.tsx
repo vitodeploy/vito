@@ -1,5 +1,5 @@
 import { type NavItem } from '@/types';
-import { GithubIcon, PlugIcon, UsersIcon } from 'lucide-react';
+import { GithubIcon, MailIcon, PlugIcon, UsersIcon } from 'lucide-react';
 import { ReactNode } from 'react';
 import Layout from '@/layouts/app/layout';
 import VitoIcon from '@/icons/vito';
@@ -19,6 +19,11 @@ const sidebarNavItems: NavItem[] = [
     title: 'GitHub App',
     href: '/admin/github-app',
     icon: GithubIcon,
+  },
+  {
+    title: 'Mail',
+    href: '/admin/mail',
+    icon: MailIcon,
   },
   {
     title: 'Vito Settings',
