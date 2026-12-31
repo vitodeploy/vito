@@ -331,6 +331,40 @@ test('runtime changes re-pin components and retain the old checkpoint on failure
     SSH::assertExecutedContains("mise use --path '".$component->path."/mise.toml' 'node@24'");
 });
 
+test('a synced component keeps its additional tooling when the runtime version changes', function (string $runtime, string $from, string $to, string $primary, bool $retry) {
+    $this->server->services()->firstOrCreate(['type' => 'php', 'version' => '8.2'], ['name' => 'php', 'status' => ServiceStatus::READY]);
+    $this->server->services()->firstOrCreate(['type' => 'php', 'version' => '8.3'], ['name' => 'php', 'status' => ServiceStatus::READY]);
+    $this->application->update(['runtime' => $runtime]);
+    $this->environment->update(['runtime_version' => $from]);
+    $component = installCapabilityComponent();
+    $tool = array_key_first($this->application->fresh()->preset()->additionalTooling());
+    $command = "mise use --path '".$component->path."/mise.toml' '".$tool.'@';
+
+    SSH::fake()->execWillFail();
+    expect(fn () => app(InstallComponent::class)->install($component->id))->toThrow(SSHCommandError::class);
+    app(InstallComponent::class)->failed($component->id);
+    SSH::fake('');
+    app(RetryComponentInstall::class)->retry($component);
+    app(InstallComponent::class)->install($component->id);
+    SSH::assertExecutedContains($command.$this->application->fresh()->preset()->additionalTooling()[$tool]."'");
+
+    app(UpdateEnvironment::class)->update($this->environment->fresh(), ['name' => $this->environment->name, 'branch' => 'main', 'runtime_version' => $to]);
+    if ($retry) {
+        app(InstallComponent::class)->failed($component->id);
+        app(RetryComponentInstall::class)->retry($component);
+    }
+    SSH::fake('');
+    $retry ? app(InstallComponent::class)->install($component->id) : app(SyncComponentRuntime::class)->handle($component->id);
+
+    $this->assertDatabaseHas('components', ['id' => $component->id, 'installed_runtime_version' => $to, 'status' => 'ready']);
+    SSH::assertExecutedContains($primary);
+    SSH::assertNotExecutedContains($command);
+})->with([
+    'pnpm' => ['pnpm', '22', '24', "'node@24'"],
+    'laravel' => ['laravel', '8.2', '8.3', 'php8.3 "$INSTALL_DIR/composer" --version'],
+    'laravel rust' => ['laravel-rust', '1.99', '1.100', "'rust@1.100'"],
+])->with(['runtime change' => false, 'retry after a failed change' => true]);
+
 test('fpm runtime resync provisions new pool before removing unused old pool', function () {
     $this->application->update(['runtime' => 'php']);
     $this->environment->update(['runtime_version' => '8.2']);

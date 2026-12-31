@@ -19,18 +19,29 @@ your deployment script and when working on the server.
 
 Vito ships with the following tools out of the box:
 
-| Tool         | Versions                 | Commands                            |
-| ------------ | ------------------------ | ----------------------------------- |
-| **Node.js**  | 24, 23, 22               | `node`, `npm`, `npx`                 |
-| **Bun**      | 1.2, 1.1, 1.0            | `bun`, `bunx`                        |
-| **Yarn**     | 4, 3, 1                  | `yarn`                              |
-| **pnpm**     | 10, 9, 8                 | `pnpm`, `pnpx`                       |
-| **Python**   | 3.14, 3.13, 3.12, 3.11   | `python`, `python3`, `pip`, `pip3`  |
-| **Rust**     | 1.99, 1.98, 1.97         | `cargo`, `rustc`, `rustup`, `rustfmt` |
-| **.NET**     | 10, 9, 8                 | `dotnet`                            |
-| **Composer** | 2                        | `composer`                          |
+| Tool         | Versions                       | Commands                            |
+| ------------ | ------------------------------ | ----------------------------------- |
+| **Node.js**  | 26, 25, 24, 23, 22             | `node`, `npm`, `npx`                 |
+| **Bun**      | 1.5, 1.4, 1.3, 1.2, 1.1, 1.0   | `bun`, `bunx`                        |
+| **Yarn**     | 4, 3, 1                        | `yarn`                              |
+| **pnpm**     | 12, 11, 10, 9, 8               | `pnpm`, `pnpx`                       |
+| **Python**   | 3.15, 3.14, 3.13, 3.12, 3.11   | `python`, `python3`, `pip`, `pip3`  |
+| **Rust**     | 1.101, 1.100, 1.99, 1.98, 1.97 | `cargo`, `rustc`, `rustup`, `rustfmt` |
+| **.NET**     | 11, 10, 9, 8                   | `dotnet`                            |
+| **Composer** | 2                              | `composer`                          |
 
 Runtimes are installed with [Mise](https://mise.jdx.dev), which manages versions per isolated user.
+When you install pnpm 11 or later, Vito first upgrades an older Mise from apt, unless the `mise`
+package is held or Mise was not installed from apt.
+
+:::warning
+pnpm 11 and later do not run dependency build scripts that your project has not approved, so
+`pnpm install` fails with `ERR_PNPM_IGNORED_BUILDS` for dependencies such as esbuild or sharp.
+Approve them with the `allowBuilds` setting in your project's `pnpm-workspace.yaml`. Approvals
+written for pnpm 10 with `pnpm.onlyBuiltDependencies` in `package.json` are not read by pnpm 11 and
+later, so move them to `allowBuilds`. To stay on pnpm 10 instead, select pnpm 10, or pin it with
+`packageManager` in `package.json`, for example `"packageManager": "pnpm@10.20.0"`.
+:::
 
 :::info
 [Package managers](/docs/4.x/sites/site-types) selected during site creation (such as the JavaScript

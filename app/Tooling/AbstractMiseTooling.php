@@ -23,7 +23,7 @@ abstract class AbstractMiseTooling extends AbstractTooling implements TargetTool
     public function installForTarget(ToolingTargetDTO $target, string $version): void
     {
         $mise = new Mise($target->server);
-        $mise->ensureInstalled();
+        $mise->ensureInstalled($this->minimumMiseVersion($version));
         $mise->installRuntimeForTarget($target, static::id(), $version);
     }
 
@@ -46,5 +46,10 @@ abstract class AbstractMiseTooling extends AbstractTooling implements TargetTool
     public function pathContributionsForTarget(ToolingTargetDTO $target): array
     {
         return ['/home/'.$target->user.'/.local/share/mise/shims'];
+    }
+
+    protected function minimumMiseVersion(string $version): ?string
+    {
+        return null;
     }
 }

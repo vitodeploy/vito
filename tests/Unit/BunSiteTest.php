@@ -79,7 +79,7 @@ test('data with defaults', function () {
     $data = $this->siteType->data([]);
 
     expect($data)->toEqual([
-        'bun_version' => '1.2',
+        'bun_version' => '1.5',
         'start_command' => 'bun run start',
     ]);
 });
