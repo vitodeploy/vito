@@ -10,7 +10,9 @@
 #
 # A second checkout needs another WebSocket port: in Yerd, change the `/ws`
 # rule and the `ws` process (`ws:serve --port=...` and its ready port), then
-# set WS_PORT in .env to the same port.
+# set WS_PORT in .env to the same port. It also needs its own REDIS_PREFIX and
+# HORIZON_PREFIX in .env, or its Horizon runs the other checkout's jobs. See
+# docs/4.x/prologue/development-guide.md.
 
 php = "8.5"
 secure = true
