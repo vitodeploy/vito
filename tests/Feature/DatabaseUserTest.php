@@ -543,6 +543,35 @@ test('sync database users does not duplicate postgresql rows', function () {
     ]);
 });
 
+test('sync database users stores no databases for postgresql users without a linked database', function () {
+    $this->actingAs($this->user);
+
+    vitoPestFeatureDatabaseUserTestUsePostgresql();
+
+    $bob = DatabaseUser::factory()->create([
+        'server_id' => $this->server,
+        'username' => 'bob',
+        'host' => '',
+        'databases' => ['blog', 'shop'],
+    ]);
+
+    SSH::fake(implode("\n", [
+        ' username | host | databases',
+        '----------+------+-----------',
+        ' alice    |      | shop',
+        ' bob      |      | ',
+        ' dave     |      | ',
+        '(3 rows)',
+    ]));
+
+    $this->patch(route('database-users.sync', ['server' => $this->server]))
+        ->assertSessionDoesntHaveErrors();
+
+    expect(DatabaseUser::query()->where('username', 'alice')->sole()->databases)->toBe(['shop'])
+        ->and($bob->refresh()->databases)->toBe([])
+        ->and(DatabaseUser::query()->where('username', 'dave')->sole()->databases)->toBe([]);
+});
+
 test('a synced user keeps a database name with a comma and can be linked and deleted', function (string $engine, string $output) {
     $this->actingAs($this->user);
 
