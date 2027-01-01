@@ -16,7 +16,10 @@ use App\Models\Service;
 use App\Services\Database\Mysql;
 use App\Services\Database\Postgresql;
 use App\Support\Sql;
+use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -1599,6 +1602,20 @@ test('a failed permission change keeps the old permission so a retry runs again'
     $this->put($url, ['permission' => 'read'])->assertSessionDoesntHaveErrors();
     SSH::assertExecutedContains('REVOKE');
     expect($user->refresh()->permission->value)->toBe('read');
+});
+
+test('a database user is not updated while another operation holds the server', function () {
+    $this->actingAs($this->user);
+    $user = DatabaseUser::factory()->create(['server_id' => $this->server, 'permission' => 'admin', 'databases' => []]);
+    SSH::fake();
+    $lock = Mockery::mock(Lock::class);
+    $lock->shouldReceive('block')->once()->andThrow(new LockTimeoutException);
+    Cache::partialMock()->shouldReceive('lock')->once()->with('unique-queue:server-'.$this->server->id, 600)->andReturn($lock);
+
+    $this->put(route('database-users.update', ['server' => $this->server, 'databaseUser' => $user]), ['permission' => 'read'])
+        ->assertSessionHasErrors('permission');
+
+    expect($user->refresh()->permission->value)->toBe('admin');
 });
 
 test('lowering a postgresql user permission grants the new level', function () {

@@ -8,6 +8,8 @@ use App\Exceptions\SSHError;
 use App\Models\DatabaseUser;
 use App\Models\Service;
 use App\Services\Database\Database;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -20,6 +22,21 @@ class UpdateDatabaseUser
      * @throws ValidationException
      */
     public function update(DatabaseUser $databaseUser, array $input): DatabaseUser
+    {
+        try {
+            return Cache::lock('unique-queue:server-'.$databaseUser->server_id, 600)
+                ->block(10, fn (): DatabaseUser => $this->apply($databaseUser, $input));
+        } catch (LockTimeoutException) {
+            throw ValidationException::withMessages(['permission' => 'Another operation on this server is in progress. Please retry.']);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     *
+     * @throws ValidationException
+     */
+    private function apply(DatabaseUser $databaseUser, array $input): DatabaseUser
     {
         app(ValidateEnvironmentResource::class)->databaseUser($databaseUser);
         $service = $databaseUser->service ?? throw ValidationException::withMessages([
