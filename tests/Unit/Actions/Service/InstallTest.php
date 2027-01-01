@@ -135,6 +135,45 @@ test('install postgresql next to mysql', function () {
         ->and($this->server->database()->name)->toBe('mysql');
 });
 
+test('install clickhouse next to mysql', function () {
+    SSH::fake('Active: active');
+
+    $service = app(Install::class)->install($this->server, [
+        'type' => 'database',
+        'name' => 'clickhouse',
+        'version' => '26.8',
+    ]);
+
+    expect($service->refresh()->status)->toBe(ServiceStatus::READY)
+        ->and($service->is_default)->toBeFalse()
+        ->and($this->server->databaseServices()->count())->toBe(2)
+        ->and($this->server->database()->name)->toBe('mysql');
+});
+
+test('cannot install a second clickhouse or an unlisted version', function (string $version, string $field, bool $installed) {
+    SSH::fake('Active: active');
+    if ($installed) {
+        $this->server->services()->create(['type' => 'database', 'name' => 'clickhouse', 'version' => '26.3', 'status' => ServiceStatus::READY, 'is_default' => 0]);
+    }
+    $count = $this->server->databaseServices()->count();
+
+    try {
+        app(Install::class)->install($this->server, [
+            'type' => 'database',
+            'name' => 'clickhouse',
+            'version' => $version,
+        ]);
+        $this->fail('Expected a validation exception.');
+    } catch (ValidationException $e) {
+        expect($e->errors())->toHaveKey($field);
+    }
+
+    expect($this->server->databaseServices()->count())->toBe($count);
+})->with([
+    'second clickhouse' => ['26.8', 'type', true],
+    'unlisted version' => ['25.8', 'version', false],
+]);
+
 test('cannot install a clashing database service', function (string $name, string $version, string $message) {
     SSH::fake('Active: active');
 

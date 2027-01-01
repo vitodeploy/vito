@@ -108,8 +108,6 @@ paths:
               type: object
               required:
                 - name
-                - charset
-                - collation
               properties:
                 name:
                   type: string
@@ -122,11 +120,11 @@ paths:
                   example: 1
                 charset:
                   type: string
-                  description: Database character set
+                  description: Database character set. Required, except for ClickHouse, which has none
                   example: 'utf8mb4'
                 collation:
                   type: string
-                  description: Database collation
+                  description: Database collation. Required, except for ClickHouse, which has none
                   example: 'utf8mb4_unicode_ci'
                 user:
                   type: boolean

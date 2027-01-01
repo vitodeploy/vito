@@ -75,7 +75,7 @@ test('exposes every token authenticated api route as a tool', function () {
     expect($tools['projects_servers_databases_create'])
         ->description->toContain('POST /api/projects/{project}/servers/{server}/databases')
         ->annotations->toMatchArray(['readOnlyHint' => false])->not->toHaveKey('destructiveHint')
-        ->inputSchema->required->toBe(['project', 'server', 'name', 'charset', 'collation']);
+        ->inputSchema->required->toBe(['project', 'server', 'name']);
 
     expect($tools['projects_servers_databases']['annotations'])->toMatchArray(['readOnlyHint' => true])
         ->and($tools['projects_servers_databases']['inputSchema']['properties'])->toHaveKey('page')

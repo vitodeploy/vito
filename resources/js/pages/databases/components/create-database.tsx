@@ -69,11 +69,12 @@ export default function CreateDatabase({
   const initialCollation = defaultCollation || '';
   const ready = open && !!service;
   const noService = !service;
+  const usesCharsets = service?.uses_charsets !== false;
 
   const charsetsQuery = useQuery<string[]>({
     queryKey: ['database-charsets', server, service?.id],
     queryFn: async () => (await axios.get(`/servers/${server}/database/charsets`, { params: { service: service?.id } })).data,
-    enabled: ready,
+    enabled: ready && usesCharsets,
   });
   const charsets = charsetsQuery.data ?? [];
   const charset = form.data.charset || (charsets.includes(initialCharset) ? initialCharset : '');
@@ -82,7 +83,7 @@ export default function CreateDatabase({
     queryKey: ['database-collations', server, service?.id, charset],
     queryFn: async () =>
       (await axios.get(`/servers/${server}/database/collations/${encodeURIComponent(charset)}`, { params: { service: service?.id } })).data,
-    enabled: ready && !!charset,
+    enabled: ready && usesCharsets && !!charset,
   });
   const collations = collationsQuery.data?.list ?? [];
   const collation = resolveCollation(
@@ -161,35 +162,39 @@ export default function CreateDatabase({
               <Input type="text" id="name" name="name" value={form.data.name} onChange={(e) => form.setData('name', e.target.value)} />
               <InputError message={form.errors.name} />
             </FormField>
-            <FormField>
-              <Label htmlFor="charset">Charset</Label>
-              <Select onValueChange={handleCharsetChange} value={charset}>
-                <SelectTrigger id="charset">
-                  <SelectValue placeholder="Select charset" />
-                </SelectTrigger>
-                <SelectContent>
-                  {charsets.map((charset) => (
-                    <SelectItem key={charset} value={charset}>
-                      {charset}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <InputError message={form.errors.charset} />
-            </FormField>
-            <FormField>
-              <Label htmlFor="collation">Collation</Label>
-              <Combobox
-                id="collation"
-                items={collations.map((collation) => ({ value: collation, label: collation }))}
-                value={collation}
-                onValueChange={(value) => form.setData('collation', value)}
-                placeholder="Select collation"
-                searchText="Search collations..."
-                noneFoundText="No collations found."
-              />
-              <InputError message={form.errors.collation} />
-            </FormField>
+            {usesCharsets && (
+              <>
+                <FormField>
+                  <Label htmlFor="charset">Charset</Label>
+                  <Select onValueChange={handleCharsetChange} value={charset}>
+                    <SelectTrigger id="charset">
+                      <SelectValue placeholder="Select charset" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {charsets.map((charset) => (
+                        <SelectItem key={charset} value={charset}>
+                          {charset}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <InputError message={form.errors.charset} />
+                </FormField>
+                <FormField>
+                  <Label htmlFor="collation">Collation</Label>
+                  <Combobox
+                    id="collation"
+                    items={collations.map((collation) => ({ value: collation, label: collation }))}
+                    value={collation}
+                    onValueChange={(value) => form.setData('collation', value)}
+                    placeholder="Select collation"
+                    searchText="Search collations..."
+                    noneFoundText="No collations found."
+                  />
+                  <InputError message={form.errors.collation} />
+                </FormField>
+              </>
+            )}
             <FormField>
               <div className="flex items-center space-x-3">
                 <Checkbox id="user" name="user" checked={form.data.user} onClick={() => form.setData('user', !form.data.user)} />

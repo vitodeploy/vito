@@ -18,6 +18,7 @@ const restoreUsers: Record<string, string> = {
   mysql: 'MySQL root user',
   mariadb: 'MariaDB root user',
   postgresql: 'PostgreSQL superuser',
+  clickhouse: 'ClickHouse admin user',
 };
 
 export default function RestoreBackup({

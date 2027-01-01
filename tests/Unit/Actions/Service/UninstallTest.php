@@ -1,5 +1,7 @@
 <?php
 
+use App\Actions\Database\SyncDatabases;
+use App\Actions\Database\SyncDatabaseUsers;
 use App\Actions\Network\CreateNetwork;
 use App\Actions\Service\Uninstall;
 use App\Enums\BackupType;
@@ -134,6 +136,40 @@ test('uninstall postgresql while mysql owns databases', function () {
 
     $this->assertDatabaseMissing('services', ['id' => $postgresql->id]);
 });
+
+test('uninstall clickhouse unless it owns a real database', function (string $databases, bool $allowed) {
+    SSH::fake($databases);
+
+    Database::factory()->create(['server_id' => $this->server->id]);
+    DatabaseUser::factory()->create(['server_id' => $this->server->id]);
+    $clickhouse = $this->server->services()->create([
+        'type' => 'database',
+        'name' => 'clickhouse',
+        'version' => '26.8',
+        'status' => ServiceStatus::READY,
+        'is_default' => 0,
+        'type_data' => ['needs_sync' => ['databases', 'users']],
+    ]);
+    app(SyncDatabases::class)->sync($this->server, $clickhouse);
+    SSH::fake('["default", "", []]');
+    app(SyncDatabaseUsers::class)->sync($this->server);
+    $clickhouse->refresh()->update(['type_data' => []]);
+
+    try {
+        app(Uninstall::class)->uninstall($clickhouse);
+        expect($allowed)->toBeTrue();
+        $this->assertDatabaseMissing('services', ['id' => $clickhouse->id]);
+        SSH::assertExecutedContains('purge -y clickhouse-server clickhouse-client clickhouse-common-static');
+        SSH::assertExecutedContains('rm -f /etc/systemd/system/multi-user.target.wants/clickhouse-server.service');
+        SSH::assertExecutedContains('systemctl daemon-reload');
+    } catch (ValidationException $e) {
+        expect($allowed)->toBeFalse()
+            ->and($e->errors()['service'])->toBe(['You have database(s) on this service.']);
+    }
+})->with([
+    'only system databases' => ["[\"INFORMATION_SCHEMA\"]\n[\"default\"]\n[\"information_schema\"]\n[\"system\"]", true],
+    'a real database' => ["[\"default\"]\n[\"events\"]", false],
+]);
 
 test('cannot uninstall postgresql that owns a database backup', function () {
     SSH::fake();

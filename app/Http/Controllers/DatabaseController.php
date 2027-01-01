@@ -34,9 +34,17 @@ class DatabaseController extends Controller
     {
         $this->authorize('viewAny', [Database::class, $server]);
 
+        $services = $server->databaseServices()->get();
+        $usesCharsets = $services->isEmpty() || $services->contains(function (Service $service): bool {
+            $handler = $service->hasHandler() ? $service->handler() : null;
+
+            return ! $handler instanceof DatabaseHandler || $handler->usesCharsets();
+        });
+
         return Inertia::render('databases/index', [
             'databases' => DatabaseTable::make($server->databases())
-                ->withService($server->databaseServices()->count() > 1)
+                ->withCharsets($usesCharsets)
+                ->withService($services->count() > 1)
                 ->simplePaginate(),
         ]);
     }

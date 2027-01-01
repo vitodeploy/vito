@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Enums\OperatingSystem;
 use App\Plugins\RegisterServiceType;
+use App\Services\Database\Clickhouse;
 use App\Services\Database\Mariadb;
 use App\Services\Database\Mysql;
 use App\Services\Database\Postgresql;
@@ -161,6 +162,27 @@ class ServiceTypeServiceProvider extends ServiceProvider
                 [
                     'name' => '50-server.cnf',
                     'path' => '/etc/mysql/mariadb.conf.d/50-server.cnf',
+                    'sudo' => true,
+                ],
+            ])
+            ->register();
+        RegisterServiceType::make(Clickhouse::id())
+            ->type(Clickhouse::type())
+            ->label('ClickHouse')
+            ->handler(Clickhouse::class)
+            ->versions([
+                '26.8',
+                '26.3',
+            ])
+            ->configPaths([
+                [
+                    'name' => 'config.xml',
+                    'path' => '/etc/clickhouse-server/config.xml',
+                    'sudo' => true,
+                ],
+                [
+                    'name' => 'users.xml',
+                    'path' => '/etc/clickhouse-server/users.xml',
                     'sudo' => true,
                 ],
             ])

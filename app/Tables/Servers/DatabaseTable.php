@@ -14,9 +14,18 @@ class DatabaseTable extends Table
 {
     protected bool $showService = false;
 
+    protected bool $showCharsets = false;
+
     public function withService(bool $showService = true): static
     {
         $this->showService = $showService;
+
+        return $this;
+    }
+
+    public function withCharsets(bool $showCharsets = true): static
+    {
+        $this->showCharsets = $showCharsets;
 
         return $this;
     }
@@ -32,8 +41,10 @@ class DatabaseTable extends Table
         return [
             TextColumn::make('name', 'Name')->withIcon('database')->sortable(),
             ...($this->showService ? [TextColumn::make('service', 'Service')->value(fn (Database $database): string => trim(config("service.services.{$database->service?->name}.label").' '.$database->service?->version))] : []),
-            TextColumn::make('charset', 'Charset')->sortable(),
-            TextColumn::make('collation', 'Collation')->sortable(),
+            ...($this->showCharsets ? [
+                TextColumn::make('charset', 'Charset')->sortable(),
+                TextColumn::make('collation', 'Collation')->sortable(),
+            ] : []),
             DateTimeColumn::make('created_at', 'Created at')->sortable()->toLocal(),
             EnumColumn::make('status', 'Status')->sortable(),
             Column::data('id'),

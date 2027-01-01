@@ -18,6 +18,7 @@ Vito gives you the ability to manage some of the installed services on your serv
 - MySQL
 - MariaDB
 - PostgreSQL
+- [ClickHouse](./database.md#clickhouse)
 - Redis
 - Valkey
 - Supervisor
@@ -47,6 +48,7 @@ For many services, Vito lets you edit the main configuration file directly from 
 - Nginx — `/etc/nginx/nginx.conf`
 - MySQL / MariaDB — `/etc/mysql/my.cnf`
 - PostgreSQL — `/etc/postgresql/{version}/main/postgresql.conf`
+- ClickHouse — `/etc/clickhouse-server/config.xml` and `/etc/clickhouse-server/users.xml`
 - Redis — `/etc/redis/redis.conf`
 - Valkey — `/etc/valkey/valkey.conf`
 - Supervisor — `/etc/supervisor/supervisord.conf`
@@ -64,7 +66,7 @@ Editing configuration files incorrectly can break a service. Make sure you under
 
 ## Service Logs
 
-Services that expose logs (for example Nginx, MySQL, PostgreSQL, Redis) have their logs available under the [Logs](./logs#service-logs) section of the server.
+Services that expose logs (for example Nginx, MySQL, PostgreSQL, ClickHouse, Redis) have their logs available under the [Logs](./logs#service-logs) section of the server.
 
 ## Install
 
@@ -80,7 +82,7 @@ You can install new services from the [Supported Services](#supported-services) 
 Vito enables you to uninstall services that you don't want.
 
 A server can run several database services of different engines, for example MySQL and PostgreSQL, so you can install
-PostgreSQL next to MySQL without uninstalling it. MySQL and MariaDB can't be installed on the same server. See
+PostgreSQL or ClickHouse next to MySQL without uninstalling it. MySQL and MariaDB can't be installed on the same server. See
 [Multiple database services](./database.md#multiple-database-services).
 
 :::warning

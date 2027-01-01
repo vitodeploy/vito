@@ -209,7 +209,7 @@ export default function CreateApplication({
     form.transform((data) => ({
       ...data,
       database: data.database && !!server?.database,
-      database_service_id: data.database && multipleDatabaseServices && databaseService ? String(databaseService.id) : '',
+      database_service_id: data.database && databaseService ? String(databaseService.id) : '',
     }));
     form.post('/applications', { onSuccess: () => onOpenChange(false) });
   };

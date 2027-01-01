@@ -6,6 +6,7 @@ use App\Enums\DatabaseStatus;
 use App\Enums\DatabaseUserPermission;
 use App\Enums\DatabaseUserStatus;
 use App\Enums\ServiceStatus;
+use App\Exceptions\SSHCommandError;
 use App\Facades\SSH;
 use App\Models\Database;
 use App\Models\DatabaseUser;
@@ -15,7 +16,10 @@ use App\Models\Service;
 use App\Services\Database\Mysql;
 use App\Services\Database\Postgresql;
 use App\Support\Sql;
+use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -500,6 +504,63 @@ test('sync database users is idempotent for mysql multi host', function () {
     $this->patch(route('database-users.sync', ['server' => $this->server]));
 
     expect(DatabaseUser::where('server_id', $this->server->id)->where('username', 'app')->count())->toBe(2);
+});
+
+test('sync database users gives clickhouse users the permission their grants give and never raises it', function () {
+    $this->actingAs($this->user);
+
+    $this->server->services()->where('type', Mysql::type())->delete();
+    $this->server->services()->create([
+        'type' => 'database',
+        'name' => 'clickhouse',
+        'version' => '26.8',
+        'status' => ServiceStatus::READY,
+    ]);
+    $this->server->refresh();
+
+    DatabaseUser::factory()->create([
+        'server_id' => $this->server->id,
+        'service_id' => $this->server->database()->id,
+        'username' => 'existing',
+        'host' => 'localhost',
+        'databases' => [],
+        'permission' => 'write',
+    ]);
+    DatabaseUser::factory()->create([
+        'server_id' => $this->server->id,
+        'service_id' => $this->server->database()->id,
+        'username' => 'unlinked',
+        'host' => 'localhost',
+        'databases' => [],
+        'permission' => 'admin',
+    ]);
+    DatabaseUser::factory()->create([
+        'server_id' => $this->server->id,
+        'service_id' => $this->server->database()->id,
+        'username' => 'raised',
+        'host' => 'localhost',
+        'databases' => ['events'],
+        'permission' => 'read',
+    ]);
+
+    SSH::fake(implode("\n", [
+        '["reader", "", ["events"], "read"]',
+        '["writer", "", ["events"], "write"]',
+        '["owner", "", ["events"], "admin"]',
+        '["existing", "", ["events"], "read"]',
+        '["unlinked", "", [], "read"]',
+        '["raised", "", ["events"], "admin"]',
+    ]));
+
+    $this->patch(route('database-users.sync', ['server' => $this->server]));
+
+    foreach (['reader' => 'read', 'writer' => 'write', 'owner' => 'admin', 'existing' => 'read', 'unlinked' => 'admin', 'raised' => 'read'] as $username => $permission) {
+        $this->assertDatabaseHas('database_users', [
+            'server_id' => $this->server->id,
+            'username' => $username,
+            'permission' => $permission,
+        ]);
+    }
 });
 
 test('sync database users does not duplicate postgresql rows', function () {
@@ -1480,4 +1541,171 @@ test('a user that an environment starts to manage while its database is created 
     expect($databaseUser->refresh()->databases)->toBe(['legacy']);
     $this->assertDatabaseHas('databases', ['name' => 'newdb', 'status' => DatabaseStatus::READY]);
     SSH::assertNotExecutedContains('GRANT');
+});
+
+function vitoPestFeatureDatabaseUserTestAddClickhouse(): Service
+{
+    return test()->server->services()->create([
+        'type' => 'database',
+        'name' => 'clickhouse',
+        'version' => '26.8',
+        'status' => ServiceStatus::READY,
+        'is_default' => 0,
+    ]);
+}
+
+test('the clickhouse default user cannot be created', function () {
+    $this->actingAs($this->user);
+    $clickhouse = vitoPestFeatureDatabaseUserTestAddClickhouse();
+    SSH::fake();
+
+    $this->post(route('database-users.store', $this->server), ['service_id' => $clickhouse->id, 'username' => 'default', 'password' => 'password'])
+        ->assertSessionHasErrors('username');
+    expect(SSH::getExecutedCommands())->toBeEmpty();
+});
+
+test('clickhouse user permissions become grants', function (string $permission, string $grants) {
+    $this->actingAs($this->user);
+    $clickhouse = vitoPestFeatureDatabaseUserTestAddClickhouse();
+    Database::factory()->create(['server_id' => $this->server, 'service_id' => $clickhouse->id, 'name' => 'events']);
+    SSH::fake();
+
+    $this->post(route('database-users.store', $this->server), [
+        'service_id' => $clickhouse->id, 'username' => 'ch_user', 'password' => 'secret-password', 'permission' => $permission,
+    ])->assertSessionDoesntHaveErrors();
+    $user = DatabaseUser::query()->where('username', 'ch_user')->sole();
+    $this->put(route('database-users.link', ['server' => $this->server, 'databaseUser' => $user]), ['databases' => ['events']])
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains("CREATE USER `ch_user` IDENTIFIED WITH sha256_hash BY '".hash('sha256', 'secret-password')."'");
+    SSH::assertExecutedContains('REVOKE ALL ON *.* FROM `ch_user`');
+    SSH::assertExecutedContains("GRANT {$grants} ON `events`.* TO `ch_user`");
+    SSH::assertNotExecutedContains('secret-password');
+})->with([
+    'read' => ['read', 'SHOW, SELECT, dictGet'],
+    'write' => ['write', 'SHOW, SELECT, dictGet, INSERT, ALTER, CREATE TABLE, CREATE VIEW, CREATE DICTIONARY, OPTIMIZE'],
+    'admin' => ['admin', 'ALL'],
+]);
+
+test('a failed permission change keeps the old permission so a retry runs again', function () {
+    $this->actingAs($this->user);
+    Database::factory()->create(['server_id' => $this->server, 'name' => 'test_db']);
+    $user = DatabaseUser::factory()->create(['server_id' => $this->server, 'permission' => 'admin', 'databases' => ['test_db']]);
+    $url = route('database-users.update', ['server' => $this->server, 'databaseUser' => $user]);
+
+    SSH::fake()->execWillFail();
+    $this->withoutExceptionHandling();
+    expect(fn () => $this->put($url, ['permission' => 'read']))->toThrow(SSHCommandError::class);
+    expect($user->refresh()->permission->value)->toBe('admin');
+
+    SSH::fake();
+    $this->put($url, ['permission' => 'read'])->assertSessionDoesntHaveErrors();
+    SSH::assertExecutedContains('REVOKE');
+    expect($user->refresh()->permission->value)->toBe('read');
+});
+
+test('a database user is not updated while another operation holds the server', function () {
+    $this->actingAs($this->user);
+    $user = DatabaseUser::factory()->create(['server_id' => $this->server, 'permission' => 'admin', 'databases' => []]);
+    SSH::fake();
+    $lock = Mockery::mock(Lock::class);
+    $lock->shouldReceive('block')->once()->andThrow(new LockTimeoutException);
+    Cache::partialMock()->shouldReceive('lock')->once()->with('unique-queue:server-'.$this->server->id, 600)->andReturn($lock);
+
+    $this->put(route('database-users.update', ['server' => $this->server, 'databaseUser' => $user]), ['permission' => 'read'])
+        ->assertSessionHasErrors('permission');
+
+    expect($user->refresh()->permission->value)->toBe('admin');
+});
+
+test('a database user is not linked while another operation holds the server', function () {
+    $this->actingAs($this->user);
+    Database::factory()->create(['server_id' => $this->server, 'name' => 'test_db']);
+    $user = DatabaseUser::factory()->create(['server_id' => $this->server, 'permission' => 'admin', 'databases' => []]);
+    SSH::fake();
+    $lock = Mockery::mock(Lock::class);
+    $lock->shouldReceive('block')->once()->andThrow(new LockTimeoutException);
+    Cache::partialMock()->shouldReceive('lock')->once()->with('unique-queue:server-'.$this->server->id, 600)->andReturn($lock);
+
+    $this->put(route('database-users.link', ['server' => $this->server, 'databaseUser' => $user]), ['databases' => ['test_db']])
+        ->assertSessionHasErrors('databases');
+
+    expect($user->refresh()->databases)->toBe([]);
+});
+
+test('creating a database user with links does not take the server lock again', function () {
+    Database::factory()->create(['server_id' => $this->server, 'name' => 'test_db']);
+    SSH::fake();
+    $lock = Cache::lock('unique-queue:server-'.$this->server->id, 600);
+    $lock->get();
+
+    try {
+        $user = app(CreateDatabaseUser::class)->create($this->server, ['username' => 'linked', 'password' => 'password', 'permission' => 'read'], ['test_db']);
+    } finally {
+        $lock->release();
+    }
+
+    expect($user->databases)->toBe(['test_db']);
+});
+
+test('lowering a postgresql user permission grants the new level', function () {
+    $this->actingAs($this->user);
+    vitoPestFeatureDatabaseUserTestUsePostgresql();
+    Database::factory()->create(['server_id' => $this->server, 'name' => 'test_db']);
+    $user = DatabaseUser::factory()->create(['server_id' => $this->server, 'username' => 'appuser', 'host' => '', 'permission' => 'admin', 'databases' => ['test_db']]);
+    SSH::fake();
+
+    $this->put(route('database-users.update', ['server' => $this->server, 'databaseUser' => $user]), ['permission' => 'read'])
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains('GRANT CONNECT ON DATABASE "test_db" TO "appuser";');
+    SSH::assertNotExecutedContains('GRANT ALL PRIVILEGES ON DATABASE "test_db" TO "appuser"');
+    expect($user->refresh()->permission->value)->toBe('read');
+});
+
+test('changing the permission of an unlinked clickhouse user revokes its grants', function () {
+    $this->actingAs($this->user);
+    $clickhouse = vitoPestFeatureDatabaseUserTestAddClickhouse();
+    $user = DatabaseUser::factory()->create(['server_id' => $this->server, 'service_id' => $clickhouse->id, 'username' => 'ch_user', 'host' => '', 'databases' => [], 'permission' => 'read']);
+    $other = DatabaseUser::factory()->create(['server_id' => $this->server, 'username' => 'my_user', 'databases' => [], 'permission' => 'read']);
+    SSH::fake();
+
+    $this->put(route('database-users.update', ['server' => $this->server, 'databaseUser' => $other]), ['permission' => 'write'])
+        ->assertSessionDoesntHaveErrors();
+    SSH::assertNotExecutedContains('REVOKE');
+
+    $this->put(route('database-users.update', ['server' => $this->server, 'databaseUser' => $user]), ['permission' => 'write'])
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains('REVOKE ALL ON *.* FROM `ch_user`');
+    SSH::assertNotExecutedContains('GRANT');
+    expect($user->refresh()->permission->value)->toBe('write');
+});
+
+test('clickhouse password changes send only the hash and never log a failed query', function () {
+    $this->actingAs($this->user);
+    $clickhouse = vitoPestFeatureDatabaseUserTestAddClickhouse();
+    $user = DatabaseUser::factory()->create(['server_id' => $this->server, 'service_id' => $clickhouse->id, 'username' => 'ch_user']);
+    SSH::fake();
+
+    $this->put(route('database-users.update', ['server' => $this->server, 'databaseUser' => $user]), [
+        'password' => 'another-password', 'permission' => $user->permission->value,
+    ])->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains("ALTER USER `ch_user` IDENTIFIED WITH sha256_hash BY '".hash('sha256', 'another-password')."'");
+    SSH::assertNotExecutedContains('another-password');
+    foreach (['create-user', 'update-user'] as $script) {
+        expect((string) view("ssh.services.database.clickhouse.$script", ['username' => 'a', 'password' => 'b', 'newPassword' => 'b']))
+            ->toContain("sed '/^(query:/,\$d'");
+    }
+});
+
+test('database users list shows a dash host for clickhouse users', function () {
+    $this->actingAs($this->user);
+    $clickhouse = vitoPestFeatureDatabaseUserTestAddClickhouse();
+    DatabaseUser::factory()->create(['server_id' => $this->server, 'service_id' => $clickhouse->id, 'username' => 'ch_user']);
+
+    $this->get(route('database-users', $this->server))
+        ->assertSuccessful()
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('databaseUsers.data.0.host', '-'));
 });

@@ -52,6 +52,21 @@ abstract class AbstractDatabase extends AbstractService implements Database
         return true;
     }
 
+    public function usesCharsets(): bool
+    {
+        return true;
+    }
+
+    public function hasUnlistedGrants(): bool
+    {
+        return false;
+    }
+
+    public function reservedNames(): array
+    {
+        return [];
+    }
+
     public function databaseUserExists(Server $server, string $username, string $host, ?DatabaseUser $ignore = null): bool
     {
         return $server->databaseUsers()

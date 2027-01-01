@@ -232,6 +232,7 @@ test('enable networking skips the restart when the service is not running', func
     SSH::assertNotExecutedContains('systemctl restart');
     SSH::assertNotExecutedContains('SELECT @@bind_address');
     SSH::assertNotExecutedContains('SHOW listen_addresses');
+    SSH::assertNotExecutedContains('ss -Hltn');
 })->with('databases');
 
 test('failed mysql enable rolls back the drop in and marks the service as failed', function () {
@@ -440,6 +441,71 @@ test('postgresql networking details', function () {
     SSH::assertNotExecutedContains('SHOW listen_addresses');
 });
 
+test('enable clickhouse networking opens only the native port', function () {
+    $this->actingAs($this->user);
+    $service = vitoPestFeatureServiceNetworkingDatabaseTestDatabaseService('clickhouse', '26.8');
+    SSH::fake("Active: active\nLISTEN 0      4096     0.0.0.0:9000 0.0.0.0:*\n");
+
+    $this->postJson(route('services.networking.enable', ['server' => $this->server, 'service' => $service->id]))->assertNoContent();
+
+    expect($service->refresh()->status)->toEqual(ServiceStatus::READY)
+        ->and($service->type_data['networking'])->toBeTrue()
+        ->and($service->type_data['networking_dual_stack'])->toBeFalse();
+    SSH::assertExecutedContains('<listen_host replace="replace">0.0.0.0</listen_host>');
+    SSH::assertExecutedContains('<http_port remove="remove"/>');
+    SSH::assertExecutedContains('<host>127.0.0.1</host>');
+    SSH::assertExecutedContains('sudo install -m 600 -o clickhouse -g clickhouse /dev/null /etc/clickhouse-server/config.d/zz-vito-networking.xml');
+    SSH::assertExecutedContains('sudo systemctl restart clickhouse-server');
+});
+
+test('disable clickhouse networking', function () {
+    $this->actingAs($this->user);
+    $service = vitoPestFeatureServiceNetworkingDatabaseTestDatabaseService('clickhouse', '26.8');
+    $service->update(['type_data' => ['networking' => true]]);
+    SSH::fake("Active: active\nLISTEN 0      4096   127.0.0.1:9000 0.0.0.0:*\n");
+
+    $this->postJson(route('services.networking.disable', ['server' => $this->server, 'service' => $service->id]))->assertNoContent();
+
+    expect($service->refresh()->status)->toEqual(ServiceStatus::READY)
+        ->and($service->type_data['networking'])->toBeFalse();
+    SSH::assertExecutedContains('<listen_host replace="replace">127.0.0.1</listen_host>');
+    SSH::assertNotExecutedContains('vito_http');
+});
+
+test('failed clickhouse enable rolls back the drop in', function () {
+    $this->actingAs($this->user);
+    $service = vitoPestFeatureServiceNetworkingDatabaseTestDatabaseService('clickhouse', '26.8');
+    SSH::fake("Active: active\nLISTEN 0      4096   127.0.0.1:9000 0.0.0.0:*\n");
+
+    $this->postJson(route('services.networking.enable', ['server' => $this->server, 'service' => $service->id]))->assertNoContent();
+
+    expect($service->refresh()->status)->toEqual(ServiceStatus::FAILED)
+        ->and($service->type_data['networking'])->toBeFalse();
+    SSH::assertExecutedContains('sudo cp /etc/clickhouse-server/config.d/zz-vito-networking.xml.vito.bak /etc/clickhouse-server/config.d/zz-vito-networking.xml');
+});
+
+test('clickhouse networking details', function () {
+    $this->actingAs($this->user);
+    $service = vitoPestFeatureServiceNetworkingDatabaseTestDatabaseService('clickhouse', '26.8');
+    SSH::fake();
+
+    $this->getJson(route('services.networking', ['server' => $this->server, 'service' => $service->id]))
+        ->assertOk()
+        ->assertJson(['supported' => true, 'enabled' => false, 'port' => 9000, 'requires_remote_users' => false]);
+});
+
+test('clickhouse networking probe reads the listening addresses', function (string $output, ?bool $expected) {
+    $service = vitoPestFeatureServiceNetworkingDatabaseTestDatabaseService('clickhouse', '26.8');
+
+    expect($service->handler()->parseNetworkingProbe($output))->toBe($expected);
+})->with([
+    'nothing listens' => ['', null],
+    'another port' => ["LISTEN 0      4096   0.0.0.0:19000 0.0.0.0:*\n", null],
+    'loopback' => ["LISTEN 0      4096   127.0.0.1:9000 0.0.0.0:*\nLISTEN 0      4096       [::1]:9000    [::]:*\n", false],
+    'any ipv4' => ["LISTEN 0      4096   0.0.0.0:9000 0.0.0.0:*\n", true],
+    'loopback and a public address' => ["LISTEN 0      4096   127.0.0.1:9000 0.0.0.0:*\nLISTEN 0      4096   203.0.113.5:9000 0.0.0.0:*\n", true],
+]);
+
 test('resource supports networking', function (string $name, string $version) {
     $service = vitoPestFeatureServiceNetworkingDatabaseTestDatabaseService($name, $version);
 
@@ -470,5 +536,6 @@ dataset('databases', function () {
         ['mysql', '8.4'],
         ['mariadb', '11.4'],
         ['postgresql', '16'],
+        ['clickhouse', '26.8'],
     ];
 });

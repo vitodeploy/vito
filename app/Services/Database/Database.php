@@ -11,6 +11,17 @@ interface Database extends ServiceInterface
 {
     public function usesHost(): bool;
 
+    public function usesCharsets(): bool;
+
+    public function hasUnlistedGrants(): bool;
+
+    /**
+     * The database names and usernames that belong to the engine itself.
+     *
+     * @return array<int, string>
+     */
+    public function reservedNames(): array;
+
     public function databaseUserExists(Server $server, string $username, string $host, ?DatabaseUser $ignore = null): bool;
 
     public function create(string $name, string $charset, string $collation): void;
@@ -52,12 +63,12 @@ interface Database extends ServiceInterface
     public function defaultCollation(string $charset): string;
 
     /**
-     * @return array<int, array<string>>
+     * @return array<int, array<?string>>
      */
     public function getDatabases(): array;
 
     /**
-     * @return array<int, array{string, string, array<int, string>}>
+     * @return array<int, array{0: string, 1: string, 2: array<int, string>, 3?: string}>
      */
     public function getUsers(): array;
 }

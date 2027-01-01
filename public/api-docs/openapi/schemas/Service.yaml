@@ -65,10 +65,15 @@ properties:
     nullable: true
     description: Whether database users of this service have a host. Null for non-database services
     example: true
+  uses_charsets:
+    type: boolean
+    nullable: true
+    description: Whether databases of this service have a charset and collation. Null for non-database services
+    example: true
   default_charset:
     type: string
     nullable: true
-    description: The charset new databases of this service get by default. Null for non-database services
+    description: The charset new databases of this service get by default. Null for non-database services and for engines without charsets
     example: 'utf8mb4'
   supports_networking:
     type: boolean
