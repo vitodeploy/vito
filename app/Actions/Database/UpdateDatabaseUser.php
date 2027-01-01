@@ -47,7 +47,6 @@ class UpdateDatabaseUser
         }
 
         if ($input['permission'] !== $oldPermission->value) {
-            $databaseUser->permission = $input['permission'];
             $permissionChanged = true;
         }
 
@@ -65,7 +64,9 @@ class UpdateDatabaseUser
         $databaseUser->save();
 
         if ($newHost || $permissionChanged) {
+            $databaseUser->permission = $input['permission'];
             $this->updatePermissions($databaseUser, $service, $oldHost, $newHost);
+            $databaseUser->save();
         }
 
         return $databaseUser;

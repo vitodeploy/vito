@@ -6,6 +6,7 @@ use App\Enums\DatabaseStatus;
 use App\Enums\DatabaseUserPermission;
 use App\Enums\DatabaseUserStatus;
 use App\Enums\ServiceStatus;
+use App\Exceptions\SSHCommandError;
 use App\Facades\SSH;
 use App\Models\Database;
 use App\Models\DatabaseUser;
@@ -1582,6 +1583,23 @@ test('clickhouse user permissions become grants', function (string $permission, 
     'write' => ['write', 'SHOW, SELECT, dictGet, INSERT, ALTER, CREATE TABLE, CREATE VIEW, CREATE DICTIONARY, OPTIMIZE'],
     'admin' => ['admin', 'ALL'],
 ]);
+
+test('a failed permission change keeps the old permission so a retry runs again', function () {
+    $this->actingAs($this->user);
+    Database::factory()->create(['server_id' => $this->server, 'name' => 'test_db']);
+    $user = DatabaseUser::factory()->create(['server_id' => $this->server, 'permission' => 'admin', 'databases' => ['test_db']]);
+    $url = route('database-users.update', ['server' => $this->server, 'databaseUser' => $user]);
+
+    SSH::fake()->execWillFail();
+    $this->withoutExceptionHandling();
+    expect(fn () => $this->put($url, ['permission' => 'read']))->toThrow(SSHCommandError::class);
+    expect($user->refresh()->permission->value)->toBe('admin');
+
+    SSH::fake();
+    $this->put($url, ['permission' => 'read'])->assertSessionDoesntHaveErrors();
+    SSH::assertExecutedContains('REVOKE');
+    expect($user->refresh()->permission->value)->toBe('read');
+});
 
 test('changing the permission of an unlinked clickhouse user revokes its grants', function () {
     $this->actingAs($this->user);
