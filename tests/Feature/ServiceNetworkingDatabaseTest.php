@@ -278,6 +278,32 @@ test('failed mysql enable restores a previous drop in instead of deleting it', f
     SSH::assertExecutedContains('sudo cp /etc/mysql/mysql.conf.d/zz-vito-networking.cnf.vito.bak /etc/mysql/mysql.conf.d/zz-vito-networking.cnf');
 });
 
+test('networking rollback resets the unit before restarting and logs a restart that does not come up', function (string $name, string $version) {
+    $this->actingAs($this->user);
+
+    $service = vitoPestFeatureServiceNetworkingDatabaseTestDatabaseService($name, $version);
+
+    SSH::fake('Active: failed');
+
+    $this->postJson(route('services.networking.enable', [
+        'server' => $this->server,
+        'service' => $service->id,
+    ]))->assertNoContent();
+
+    $sequence = collect(SSH::getExecutedCommands())
+        ->map(fn (string $command): string => str($command)->match("/systemctl (restart|reset-failed) '?{$name}\b/")->toString())
+        ->filter()
+        ->values()
+        ->all();
+
+    expect($sequence)->toBe(['restart', 'reset-failed', 'restart']);
+
+    $this->assertDatabaseHas('server_logs', [
+        'server_id' => $this->server->id,
+        'type' => "rollback-{$name}-networking-failed",
+    ]);
+})->with('databases');
+
 test('failed mysql disable does not roll back', function () {
     $this->actingAs($this->user);
 
