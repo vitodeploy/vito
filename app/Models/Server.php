@@ -471,7 +471,14 @@ class Server extends AbstractModel
      */
     public function reservedUserNames(): array
     {
-        return array_values(array_unique([...config('core.reserved_user_names'), $this->getSshUser()]));
+        $reserved = config('core.reserved_user_names');
+
+        if ($this->isolatedUsers()->where('username', 'clickhouse')->exists()
+            && $this->services()->where('name', 'clickhouse')->doesntExist()) {
+            $reserved = array_diff($reserved, ['clickhouse']);
+        }
+
+        return array_values(array_unique([...$reserved, $this->getSshUser()]));
     }
 
     /**

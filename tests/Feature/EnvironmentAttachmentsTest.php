@@ -191,6 +191,15 @@ test('resource options resolve the default collation of the engine', function ()
     expect($services->firstWhere('id', $postgresql->id)['charsets'])->toBe(['UTF8' => ['default' => 'C.utf8', 'list' => ['C', 'C.utf8', 'POSIX']]]);
 });
 
+test('clickhouse cannot be attached and is not offered', function () {
+    $clickhouse = $this->server->services()->create(['type' => 'database', 'name' => 'clickhouse', 'version' => '26.8', 'status' => ServiceStatus::READY, 'is_default' => 0]);
+
+    expect(collect(app(GetEnvironmentResourceOptions::class)->get($this->environment)['services'])->pluck('name'))->not->toContain('clickhouse');
+    $this->postJson($this->url.'/database', ['server_id' => $this->server->id, 'service_id' => $clickhouse->id, 'name' => 'events'])
+        ->assertUnprocessable();
+    $this->assertDatabaseMissing('databases', ['name' => 'events']);
+});
+
 test('resource options list database names taken on any service of the server', function () {
     $postgresql = $this->server->services()->create(['type' => 'database', 'name' => 'postgresql', 'version' => '17', 'status' => ServiceStatus::READY, 'is_default' => 0]);
     Database::factory()->for($this->server)->create(['name' => 'pg_data', 'service_id' => $postgresql->id]);

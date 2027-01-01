@@ -1481,3 +1481,75 @@ test('a user that an environment starts to manage while its database is created 
     $this->assertDatabaseHas('databases', ['name' => 'newdb', 'status' => DatabaseStatus::READY]);
     SSH::assertNotExecutedContains('GRANT');
 });
+
+function vitoPestFeatureDatabaseUserTestAddClickhouse(): Service
+{
+    return test()->server->services()->create([
+        'type' => 'database',
+        'name' => 'clickhouse',
+        'version' => '26.8',
+        'status' => ServiceStatus::READY,
+        'is_default' => 0,
+    ]);
+}
+
+test('the clickhouse default user cannot be created', function () {
+    $this->actingAs($this->user);
+    $clickhouse = vitoPestFeatureDatabaseUserTestAddClickhouse();
+    SSH::fake();
+
+    $this->post(route('database-users.store', $this->server), ['service_id' => $clickhouse->id, 'username' => 'default', 'password' => 'password'])
+        ->assertSessionHasErrors('username');
+    expect(SSH::getExecutedCommands())->toBeEmpty();
+});
+
+test('clickhouse user permissions become grants', function (string $permission, string $grants) {
+    $this->actingAs($this->user);
+    $clickhouse = vitoPestFeatureDatabaseUserTestAddClickhouse();
+    Database::factory()->create(['server_id' => $this->server, 'service_id' => $clickhouse->id, 'name' => 'events']);
+    SSH::fake();
+
+    $this->post(route('database-users.store', $this->server), [
+        'service_id' => $clickhouse->id, 'username' => 'ch_user', 'password' => 'secret-password', 'permission' => $permission,
+    ])->assertSessionDoesntHaveErrors();
+    $user = DatabaseUser::query()->where('username', 'ch_user')->sole();
+    $this->put(route('database-users.link', ['server' => $this->server, 'databaseUser' => $user]), ['databases' => ['events']])
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains("CREATE USER `ch_user` IDENTIFIED WITH sha256_hash BY '".hash('sha256', 'secret-password')."'");
+    SSH::assertExecutedContains('REVOKE ALL ON *.* FROM `ch_user`');
+    SSH::assertExecutedContains("GRANT {$grants} ON `events`.* TO `ch_user`");
+    SSH::assertNotExecutedContains('secret-password');
+})->with([
+    'read' => ['read', 'SHOW, SELECT, dictGet'],
+    'write' => ['write', 'SHOW, SELECT, dictGet, INSERT, ALTER, CREATE TABLE, CREATE VIEW, CREATE DICTIONARY, OPTIMIZE'],
+    'admin' => ['admin', 'ALL'],
+]);
+
+test('clickhouse password changes send only the hash and never log a failed query', function () {
+    $this->actingAs($this->user);
+    $clickhouse = vitoPestFeatureDatabaseUserTestAddClickhouse();
+    $user = DatabaseUser::factory()->create(['server_id' => $this->server, 'service_id' => $clickhouse->id, 'username' => 'ch_user']);
+    SSH::fake();
+
+    $this->put(route('database-users.update', ['server' => $this->server, 'databaseUser' => $user]), [
+        'password' => 'another-password', 'permission' => $user->permission->value,
+    ])->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains("ALTER USER `ch_user` IDENTIFIED WITH sha256_hash BY '".hash('sha256', 'another-password')."'");
+    SSH::assertNotExecutedContains('another-password');
+    foreach (['create-user', 'update-user'] as $script) {
+        expect((string) view("ssh.services.database.clickhouse.$script", ['username' => 'a', 'password' => 'b', 'newPassword' => 'b']))
+            ->toContain("sed '/^(query:/,\$d'");
+    }
+});
+
+test('database users list shows a dash host for clickhouse users', function () {
+    $this->actingAs($this->user);
+    $clickhouse = vitoPestFeatureDatabaseUserTestAddClickhouse();
+    DatabaseUser::factory()->create(['server_id' => $this->server, 'service_id' => $clickhouse->id, 'username' => 'ch_user']);
+
+    $this->get(route('database-users', $this->server))
+        ->assertSuccessful()
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('databaseUsers.data.0.host', '-'));
+});

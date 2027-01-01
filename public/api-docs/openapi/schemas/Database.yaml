@@ -21,9 +21,13 @@ properties:
     example: 'my_database'
   collation:
     type: string
+    nullable: true
+    description: Null for engines without collations
     example: 'utf8mb4_unicode_ci'
   charset:
     type: string
+    nullable: true
+    description: Null for engines without charsets
     example: 'utf8mb4'
   status:
     type: string

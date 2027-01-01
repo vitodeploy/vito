@@ -664,3 +664,20 @@ test('a chosen database service gets the application database', function () {
         ['id' => $mariadb->id, 'name' => 'mariadb', 'version' => '11.4', 'is_default' => false, 'status' => 'stopped'],
     ])->and($server['database'])->toBe('mysql');
 });
+
+test('clickhouse is not offered for an application database', function () {
+    $mysql = $this->server->database();
+    $clickhouse = $this->server->services()->create(['type' => 'database', 'name' => 'clickhouse', 'version' => '26.8', 'status' => ServiceStatus::READY, 'is_default' => 1]);
+    $mysql->update(['is_default' => 0]);
+    $options = fn (): array => collect(app(GetComponentOptions::class)->servers($this->server->project_id))->firstWhere('id', $this->server->id);
+
+    expect($options()['database'])->toBe('mysql')
+        ->and(array_column($options()['database_services'], 'name'))->toBe(['mysql']);
+
+    $this->post(route('applications.store'), [...$this->input, 'database' => true, 'database_service_id' => $mysql->id])->assertSessionDoesntHaveErrors();
+    $this->assertDatabaseHas('databases', ['name' => 'shop_production', 'service_id' => $mysql->id]);
+
+    $this->server->services()->where('type', 'database')->whereKeyNot($clickhouse->id)->delete();
+    expect($options()['database'])->toBeNull()
+        ->and($options()['database_services'])->toBe([]);
+});

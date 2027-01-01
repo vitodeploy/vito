@@ -45,7 +45,7 @@ class SyncDatabases
     }
 
     /**
-     * @param  array<string, array<int, string>>  $databases
+     * @param  array<string, array<int, ?string>>  $databases
      */
     public function syncService(Service $service, array $databases, bool $complete = true): void
     {

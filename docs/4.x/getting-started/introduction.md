@@ -17,7 +17,7 @@ You can create servers on the top cloud providers like AWS, DigitalOcean, and Li
 
 ## Database
 
-You can easily install databases like MySQL, PostgreSQL, and MariaDB, and manage them through the Vito interface.
+You can easily install databases like MySQL, PostgreSQL, MariaDB, and ClickHouse, and manage them through the Vito interface.
 
 Features available for the databases:
 

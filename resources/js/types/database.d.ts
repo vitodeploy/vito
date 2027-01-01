@@ -4,8 +4,8 @@ export interface Database {
   service_id: number | null;
   service_name: string | null;
   name: string;
-  collation: string;
-  charset: string;
+  collation: string | null;
+  charset: string | null;
   status: string;
   status_color: 'gray' | 'success' | 'info' | 'warning' | 'danger';
   created_at: string;

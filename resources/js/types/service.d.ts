@@ -22,6 +22,7 @@ export interface Service {
   unit: number;
   is_default: boolean;
   uses_host: boolean | null;
+  uses_charsets: boolean | null;
   default_charset: string | null;
   status: string;
   status_color: 'gray' | 'success' | 'info' | 'warning' | 'danger';
@@ -45,5 +46,6 @@ export interface DatabaseService {
   status: string;
   is_default: boolean;
   uses_host: boolean | null;
+  uses_charsets: boolean | null;
   default_charset: string | null;
 }

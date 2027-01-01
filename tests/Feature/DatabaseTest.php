@@ -7,6 +7,7 @@ use App\Enums\DatabaseStatus;
 use App\Enums\DatabaseUserStatus;
 use App\Enums\ServiceStatus;
 use App\Facades\SSH;
+use App\Http\Resources\ServiceResource;
 use App\Models\Database;
 use App\Models\DatabaseUser;
 use App\Models\Server;
@@ -413,7 +414,7 @@ test('database scripts never contain a name the shell could read', function (str
 
         expect($unquoted)->not->toContain($name, e($name));
     }
-})->with(['mysql', 'mariadb', 'postgresql'])->with(['x$(touch /tmp/x)', 'x`touch /tmp/x`', 'x";touch /tmp/x;"', "x';touch /tmp/x;'", '--all-databases']);
+})->with(['mysql', 'mariadb', 'postgresql', 'clickhouse'])->with(['x$(touch /tmp/x)', 'x`touch /tmp/x`', 'x";touch /tmp/x;"', "x';touch /tmp/x;'", '--all-databases']);
 
 test('database scripts quote names for sql', function (string $engine, string $drop, string $dropUser) {
     $ssh = SSH::fake();
@@ -429,6 +430,7 @@ test('database scripts quote names for sql', function (string $engine, string $d
     'mysql' => ['mysql', 'DROP DATABASE IF EXISTS `a``b"c\'d\\e`;', "DROP USER IF EXISTS 'a`b\"c''d\\\\e'@'%';"],
     'mariadb' => ['mariadb', 'DROP DATABASE IF EXISTS `a``b"c\'d\\e`;', "DROP USER IF EXISTS 'a`b\"c''d\\\\e'@'%';"],
     'postgresql' => ['postgresql', 'DROP DATABASE IF EXISTS "a`b""c\'d\\e";', 'DROP USER "a`b""c\'d\\e";'],
+    'clickhouse' => ['clickhouse', 'DROP DATABASE IF EXISTS `a\\`b"c\'d\\\\e` SYNC', 'DROP USER IF EXISTS `a\\`b"c\'d\\\\e`'],
 ]);
 
 test('sync keeps unusual names and never lists names with control characters', function () {
@@ -791,6 +793,7 @@ test('server pages share the database services of the server', function () {
                 'status' => 'ready',
                 'is_default' => false,
                 'uses_host' => false,
+                'uses_charsets' => true,
                 'default_charset' => 'UTF8',
             ]));
 });
@@ -886,4 +889,89 @@ test('the default collation falls back to the first one when the engine default 
 
 test('a database service without its default charset falls back to the stored one', function () {
     expect($this->server->database()->handler()->defaultCharset())->toBe('utf8mb3');
+});
+
+function vitoPestFeatureDatabaseTestAddClickhouse(): Service
+{
+    return test()->server->services()->create([
+        'type' => 'database',
+        'name' => 'clickhouse',
+        'version' => '26.8',
+        'status' => ServiceStatus::READY,
+        'is_default' => 0,
+    ]);
+}
+
+test('create clickhouse database without a charset', function (array $input) {
+    $this->actingAs($this->user);
+    $clickhouse = vitoPestFeatureDatabaseTestAddClickhouse();
+    SSH::fake();
+
+    $this->post(route('databases.store', $this->server), ['service_id' => $clickhouse->id, 'name' => 'my-app', ...$input])
+        ->assertSessionDoesntHaveErrors();
+
+    $this->assertDatabaseHas('databases', ['name' => 'my-app', 'service_id' => $clickhouse->id, 'charset' => null, 'collation' => null]);
+    SSH::assertExecutedContains('CREATE DATABASE `my-app`');
+})->with([
+    'nothing sent' => [[]],
+    'sent values are ignored' => [['charset' => 'utf8mb4', 'collation' => 'utf8mb4_unicode_ci']],
+]);
+
+test('names that clickhouse reserves are refused on clickhouse only', function (string $name) {
+    $this->actingAs($this->user);
+    $clickhouse = vitoPestFeatureDatabaseTestAddClickhouse();
+    SSH::fake();
+
+    $this->post(route('databases.store', $this->server), ['service_id' => $clickhouse->id, 'name' => $name])
+        ->assertSessionHasErrors('name');
+    expect(SSH::getExecutedCommands())->toBeEmpty();
+
+    $this->post(route('databases.store', $this->server), [
+        'service_id' => $this->server->database()->id, 'name' => $name, 'charset' => 'utf8mb4', 'collation' => 'utf8mb4_unicode_ci',
+    ])->assertSessionDoesntHaveErrors();
+})->with(['default', 'system', 'information_schema', 'INFORMATION_SCHEMA']);
+
+test('mysql still requires a charset and collation next to clickhouse', function () {
+    $this->actingAs($this->user);
+    vitoPestFeatureDatabaseTestAddClickhouse();
+    SSH::fake();
+
+    $this->post(route('databases.store', $this->server), ['service_id' => $this->server->database()->id, 'name' => 'app'])
+        ->assertSessionHasErrors(['charset', 'collation']);
+});
+
+test('sync stores clickhouse databases without a charset', function () {
+    $clickhouse = vitoPestFeatureDatabaseTestAddClickhouse();
+    SSH::fake("[\"default\"]\n[\"events\"]\n[\"system\"]");
+
+    app(SyncDatabases::class)->sync($this->server, $clickhouse);
+    app(SyncDatabases::class)->sync($this->server, $clickhouse);
+
+    expect($clickhouse->databases()->get(['name', 'charset', 'collation'])->toArray())->toBe([['name' => 'events', 'charset' => null, 'collation' => null]]);
+});
+
+test('database resources expose whether the engine uses charsets', function () {
+    $this->actingAs($this->user);
+    vitoPestFeatureDatabaseTestAddClickhouse();
+
+    $services = collect($this->getJson(route('databases.services', $this->server))->assertOk()->json())->keyBy('name');
+    $resource = (new ServiceResource($this->server->services()->where('name', 'clickhouse')->sole()))->toArray(request());
+
+    expect($services['mysql']['uses_charsets'])->toBeTrue()
+        ->and($services['clickhouse']['uses_charsets'])->toBeFalse()
+        ->and($services['clickhouse']['default_charset'])->toBeNull()
+        ->and($resource['uses_charsets'])->toBeFalse()
+        ->and($resource['default_charset'])->toBeNull();
+});
+
+test('databases list hides the charset columns when no engine uses them', function () {
+    $this->actingAs($this->user);
+    $clickhouse = vitoPestFeatureDatabaseTestAddClickhouse();
+    $hasCharset = fn (bool $expected) => fn (AssertableInertia $page) => $page
+        ->where('databases.columns', fn ($columns) => collect($columns)->contains('name', 'charset') === $expected
+            && collect($columns)->contains('name', 'collation') === $expected);
+
+    $this->get(route('databases', $this->server))->assertInertia($hasCharset(true));
+    $this->server->services()->where('type', 'database')->whereKeyNot($clickhouse->id)->delete();
+    $this->get(route('databases', $this->server))->assertInertia($hasCharset(false));
 });

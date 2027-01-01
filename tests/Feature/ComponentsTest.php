@@ -71,6 +71,23 @@ test('app components never run as the sudo-enabled ssh user', function () {
     $this->assertDatabaseCount('isolated_users', 0);
 });
 
+test('only clickhouse is accepted as a reserved user name for a component when the server already has that isolated user', function () {
+    $input = array_replace($this->input, ['user' => 'clickhouse']);
+
+    expect(fn () => app(CreateComponent::class)->create($this->environment, $input))
+        ->toThrow(ValidationException::class, 'This user is reserved');
+    $this->assertDatabaseCount('components', 0);
+
+    IsolatedUser::factory()->create(['server_id' => $this->server->id, 'username' => 'postgres']);
+    expect(fn () => app(CreateComponent::class)->create($this->environment, array_replace($this->input, ['user' => 'postgres'])))
+        ->toThrow(ValidationException::class, 'This user is reserved');
+    $this->assertDatabaseCount('components', 0);
+
+    $isolatedUser = IsolatedUser::factory()->create(['server_id' => $this->server->id, 'username' => 'clickhouse']);
+
+    expect(app(CreateComponent::class)->create($this->environment, $input)->isolated_user_id)->toBe($isolatedUser->id);
+});
+
 test('default users are valid linux names that avoid users already on the server', function (string $name, array $taken, string $expected) {
     $this->application->update(['name' => $name]);
     foreach ($taken as $username) {

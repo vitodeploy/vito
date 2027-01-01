@@ -25,7 +25,8 @@ class DatabaseServiceResource extends JsonResource
             'status' => $this->status->getText(),
             'is_default' => $this->is_default,
             'uses_host' => $handler instanceof Database ? $handler->usesHost() : null,
-            'default_charset' => $handler instanceof Database ? $handler->defaultCharset() : null,
+            'uses_charsets' => $handler instanceof Database ? $handler->usesCharsets() : null,
+            'default_charset' => $handler instanceof Database && $handler->usesCharsets() ? $handler->defaultCharset() : null,
         ];
     }
 }

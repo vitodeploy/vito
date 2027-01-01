@@ -98,3 +98,15 @@ dataset('data', function () {
         ],
     ];
 });
+
+test('get clickhouse users keeps unusual names and drops system objects', function () {
+    $database = $this->server->database();
+    $database->update(['name' => 'clickhouse', 'version' => '26.8']);
+
+    SSH::fake(implode("\n", ['["default", "", ["events"]]', 'noise', '["my user", "", ["events","a\tb","system","back\\\\slash"]]', '["empty", "", []]']));
+
+    expect($database->handler()->getUsers())->toBe([
+        ['my user', '', ['events', "a\tb", 'back\\slash']],
+        ['empty', '', []],
+    ]);
+});

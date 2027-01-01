@@ -9,6 +9,11 @@ class Sql
         return $quote.str_replace($quote, $quote.$quote, $name).$quote;
     }
 
+    public static function clickhouseIdentifier(string $name): string
+    {
+        return '`'.addcslashes($name, '\\`').'`';
+    }
+
     public static function literal(string $value): string
     {
         return "'".str_replace(['\\', "'"], ['\\\\', "''"], $value)."'";

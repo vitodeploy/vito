@@ -3,7 +3,7 @@
 namespace App\Tables\Servers;
 
 use App\Models\DatabaseUser;
-use App\Services\Database\Postgresql;
+use App\Services\Database\Database;
 use Forjed\InertiaTable\Column;
 use Forjed\InertiaTable\Columns\ActionsColumn;
 use Forjed\InertiaTable\Columns\ComponentColumn;
@@ -44,7 +44,7 @@ class DatabaseUserTable extends Table
             TextColumn::make('username', 'Username')->sortable(),
             ...($this->showService ? [TextColumn::make('service', 'Service')->value(fn (DatabaseUser $user): string => trim(config("service.services.{$user->service?->name}.label").' '.$user->service?->version))] : []),
             $this->showHost
-                ? TextColumn::make('host', 'Host')->sortable()->value(fn (DatabaseUser $user): string => $user->service?->name === Postgresql::id() ? '-' : $user->host)
+                ? TextColumn::make('host', 'Host')->sortable()->value(fn (DatabaseUser $user): string => $this->isHostless($user) ? '-' : $user->host)
                 : Column::data('host'),
             EnumColumn::make('permission', 'Permission'),
             ComponentColumn::create('databases', 'Linked databases', 'DatabaseUserDatabases'),
@@ -55,5 +55,12 @@ class DatabaseUserTable extends Table
             Column::data('service_id'),
             ActionsColumn::make(),
         ];
+    }
+
+    private function isHostless(DatabaseUser $user): bool
+    {
+        $handler = $user->service?->hasHandler() ? $user->service->handler() : null;
+
+        return $handler instanceof Database && ! $handler->usesHost();
     }
 }

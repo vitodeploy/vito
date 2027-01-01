@@ -89,6 +89,7 @@ class CreateDatabaseUser
             'username' => [
                 'required',
                 'alpha_dash',
+                Rule::notIn($handler->reservedNames()),
                 function (string $attribute, mixed $value, Closure $fail) use ($handler, $server, $service, $host): void {
                     $existsOnOtherService = $server->databaseUsers()
                         ->where('username', (string) $value)

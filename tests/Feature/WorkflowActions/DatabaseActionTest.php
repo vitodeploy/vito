@@ -61,6 +61,21 @@ test('create database action targets the chosen database service and fills its d
     ]);
 });
 
+test('create database action needs no charset on clickhouse', function () {
+    SSH::fake();
+    $clickhouse = $this->server->services()->create([
+        'type' => 'database', 'name' => 'clickhouse', 'version' => '26.8', 'status' => ServiceStatus::READY, 'is_default' => 0,
+    ]);
+
+    (new CreateDatabase($this->user, vitoPestFeatureDatabaseActionTestWorkflow()))->run([
+        'server_id' => $this->server->id,
+        'database_service_id' => $clickhouse->id,
+        'name' => 'events',
+    ]);
+
+    $this->assertDatabaseHas('databases', ['name' => 'events', 'service_id' => $clickhouse->id, 'charset' => null, 'collation' => null]);
+});
+
 test('create database action prefers utf8mb4 on mysql when charset is empty', function () {
     SSH::fake();
     $this->server->database()->update(['type_data' => [

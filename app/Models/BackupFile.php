@@ -7,6 +7,7 @@ use App\Enums\BackupType;
 use App\Exceptions\StorageFileNotFound;
 use App\Facades\Notifier;
 use App\Notifications\FailedToDeleteBackupFileFromProvider;
+use App\Services\Database\Clickhouse;
 use App\StorageProviders\Dropbox;
 use App\StorageProviders\FTP;
 use App\StorageProviders\Local;
@@ -240,6 +241,11 @@ class BackupFile extends AbstractModel
 
     private function getBackupExtension(): string
     {
+        if ($this->backup->type === BackupType::DATABASE
+            && ($this->database_engine ?? $this->backup->database?->service?->name) === Clickhouse::id()) {
+            return '.tar.gz';
+        }
+
         return static::extensionFor($this->backup->type);
     }
 }

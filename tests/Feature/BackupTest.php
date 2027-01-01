@@ -2495,3 +2495,62 @@ test('a backup of a postgresql database on a mixed server runs the postgresql ba
     SSH::assertNotExecutedContains('mysqldump');
     expect($backupFile->refresh()->database_engine)->toBe('postgresql');
 });
+
+test('clickhouse backups are native archives with a tar gz extension', function () {
+    $backupFile = vitoPestFeatureBackupTestDatabaseBackupFile();
+    $this->server->database()->update(['name' => 'clickhouse', 'version' => '26.8']);
+    $fresh = BackupFile::query()->findOrFail($backupFile->id);
+
+    expect($fresh->database_engine)->toBeNull()
+        ->and($fresh->tempPath())->toEndWith('.tar.gz')
+        ->and($fresh->path())->toEndWith('.tar.gz');
+
+    Http::fake(['*oauth2/token' => Http::response(['access_token' => 'fresh-access', 'expires_in' => 14400]), '*' => Http::response([])]);
+    SSH::fake('{"id": "id:a4ayc", "size": 1024}');
+    $run = app(RunBackup::class)->run($fresh->backup);
+    $archive = '/var/lib/clickhouse/backups/vito-'.md5($run->tempPath()).'.tar.gz';
+
+    expect($run->refresh()->database_engine)->toBe('clickhouse');
+    SSH::assertExecutedContains("BACKUP DATABASE `{$fresh->backup->database->name}` AS vito TO File('{$archive}')");
+    SSH::assertExecutedContains("sudo mv {$archive} '{$run->tempPath()}'");
+});
+
+test('a clickhouse restore replaces the chosen database', function () {
+    Http::fake(['*oauth2/token' => Http::response(['access_token' => 'fresh-access', 'expires_in' => 14400]), '*' => Http::response([])]);
+    SSH::fake('output');
+    $this->actingAs($this->user);
+    $backupFile = vitoPestFeatureBackupTestDatabaseBackupFile(['database_engine' => 'clickhouse', 'database_version' => '26.8.82']);
+    $this->server->database()->update(['name' => 'clickhouse', 'version' => '26.8']);
+    $target = Database::factory()->create(['server_id' => $this->server->id, 'name' => 'other_target']);
+
+    vitoPestFeatureBackupTestPostRestore($backupFile, $target)->assertSessionDoesntHaveErrors();
+
+    $tempPath = $backupFile->restoreTempPath($this->server);
+    $archive = '/var/lib/clickhouse/backups/vito-'.md5($tempPath).'.tar.gz';
+    SSH::assertExecutedContains("sudo mv '{$tempPath}' {$archive}");
+    SSH::assertExecutedContains('DROP DATABASE IF EXISTS `other_target` SYNC SETTINGS max_table_size_to_drop=0, max_partition_size_to_drop=0');
+    SSH::assertExecutedContains("RESTORE DATABASE vito AS `other_target` FROM File('{$archive}')");
+    SSH::assertNotExecutedContains("DROP DATABASE IF EXISTS `{$backupFile->backup->database->name}`");
+});
+
+test('a clickhouse restore checks the archive before it drops the database', function () {
+    $script = (string) view('ssh.services.database.clickhouse.restore', ['database' => 'app', 'path' => '/tmp/x.tar.gz']);
+    $drop = base64_encode('DROP DATABASE IF EXISTS `app` SYNC SETTINGS max_table_size_to_drop=0, max_partition_size_to_drop=0');
+    $restore = base64_encode("RESTORE DATABASE vito AS `app` FROM File('/var/lib/clickhouse/backups/vito-".md5('/tmp/x.tar.gz').".tar.gz')");
+
+    expect($script)->toContain('|| ! sudo tar -tzf ', "|| ! echo {$drop} |", "|| ! echo {$restore} |")
+        ->and(strpos($script, 'tar -tzf'))->toBeLessThan(strpos($script, $drop))
+        ->and(strpos($script, $drop))->toBeLessThan(strpos($script, $restore));
+});
+
+test('a mysql backup cannot be restored to clickhouse', function () {
+    Bus::fake();
+    $this->actingAs($this->user);
+    $backupFile = vitoPestFeatureBackupTestDatabaseBackupFile(['database_engine' => 'mysql', 'database_version' => '8.0.36']);
+    $targetServer = vitoPestFeatureBackupTestCreateTargetServer('clickhouse', '26.8');
+
+    vitoPestFeatureBackupTestPostRestore($backupFile, Database::factory()->create(['server_id' => $targetServer->id]))
+        ->assertSessionHasErrors('database');
+
+    Bus::assertNotDispatched(RestoreDatabaseJob::class);
+});

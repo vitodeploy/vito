@@ -24,7 +24,9 @@ class CreateDatabase
             Validator::make($input, array_fill_keys(['user', 'existing_user_id', 'username', 'password'], ['prohibited']))->validate();
         }
         $service = $this->resolveService($server, $input);
-        $this->validate($server, $service, $input);
+        /** @var \App\Services\Database\Database $handler */
+        $handler = $service->handler();
+        $this->validate($server, $service, $handler, $input);
 
         $existingUser = ! empty($input['user']) && ! empty($input['existing_user_id'])
             ? $server->databaseUsers()->findOrFail($input['existing_user_id'])
@@ -45,8 +47,8 @@ class CreateDatabase
         $database = new Database([
             'server_id' => $server->id,
             'service_id' => $service->id,
-            'charset' => $input['charset'],
-            'collation' => $input['collation'],
+            'charset' => $handler->usesCharsets() ? $input['charset'] : null,
+            'collation' => $handler->usesCharsets() ? $input['collation'] : null,
             'name' => $input['name'],
         ]);
 
@@ -72,8 +74,6 @@ class CreateDatabase
             }
             $existingUser->databases = array_values(array_unique([...$existingUser->databases ?? [], $database->name]));
             $existingUser->save();
-            /** @var \App\Services\Database\Database $handler */
-            $handler = $service->handler();
             $handler->link($existingUser->username, $existingUser->host, [$database->name], $existingUser->permission->value);
         } elseif ($newUser) {
             app(CreateDatabaseUser::class)->create($server, $newUser, [$database->name]);
@@ -129,7 +129,7 @@ class CreateDatabase
         }
         /** @var \App\Services\Database\Database $handler */
         $handler = $service->handler();
-        $handler->create($database->name, $database->charset, $database->collation);
+        $handler->create($database->name, $database->charset ?? '', $database->collation ?? '');
         $database->status = DatabaseStatus::READY;
         $database->save();
     }
@@ -137,23 +137,14 @@ class CreateDatabase
     /**
      * @param  array<string, mixed>  $input
      */
-    private function validate(Server $server, Service $service, array $input): void
+    private function validate(Server $server, Service $service, \App\Services\Database\Database $handler, array $input): void
     {
         $rules = [
             'name' => [
                 'required',
                 'alpha_dash',
+                Rule::notIn($handler->reservedNames()),
                 Rule::unique('databases', 'name')->where('server_id', $server->id)->whereNull('deleted_at'),
-            ],
-            'charset' => [
-                'required',
-                'string',
-                'regex:/^[A-Za-z0-9_]+$/',
-            ],
-            'collation' => [
-                'required',
-                'string',
-                'regex:/^[A-Za-z0-9._@-]+$/',
             ],
             'username' => [
                 'nullable',
@@ -165,6 +156,18 @@ class CreateDatabase
                 'string',
             ],
         ];
+        if ($handler->usesCharsets()) {
+            $rules['charset'] = [
+                'required',
+                'string',
+                'regex:/^[A-Za-z0-9_]+$/',
+            ];
+            $rules['collation'] = [
+                'required',
+                'string',
+                'regex:/^[A-Za-z0-9._@-]+$/',
+            ];
+        }
         if (isset($input['user']) && $input['user']) {
             $rules['existing_user_id'] = [
                 'required',

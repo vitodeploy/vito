@@ -2,6 +2,7 @@
 
 use App\Facades\SSH;
 use App\Services\Database\Database;
+use App\Support\Sql;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
@@ -76,4 +77,22 @@ dataset('data', function () {
                 EOD
         ],
     ];
+});
+
+test('get clickhouse databases keeps unusual names and ignores other output', function () {
+    $database = $this->server->database();
+    $database->update(['name' => 'clickhouse', 'version' => '26.8']);
+
+    SSH::fake(implode("\n", ['a warning', '["INFORMATION_SCHEMA"]', '["default"]', '["my shop"]', '["a\tb"]', '["q\"\'`"]', '["back\\\\slash"]', '["information_schema"]', '["system"]', '[broken', '']));
+
+    expect($database->handler()->getDatabases())->toBe([
+        ['my shop', null, null],
+        ["a\tb", null, null],
+        ['q"\'`', null, null],
+        ['back\\slash', null, null],
+    ]);
+});
+
+test('clickhouse identifiers escape backslashes and backticks', function () {
+    expect(Sql::clickhouseIdentifier('a\\b`c"d'))->toBe('`a\\\\b\\`c"d`');
 });

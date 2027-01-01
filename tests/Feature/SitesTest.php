@@ -15,6 +15,7 @@ use App\Jobs\Site\CreateJob;
 use App\Models\Database;
 use App\Models\DatabaseUser;
 use App\Models\GitHook;
+use App\Models\IsolatedUser;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\Service;
@@ -60,6 +61,38 @@ test('site attachment shares the isolated user teardown lock and releases it bef
     expect($this->server->isolatedUserLock('sharedruntime')->get(fn () => true))->toBeTrue();
     Queue::assertPushed(CreateJob::class);
 });
+
+test('only clickhouse is accepted as a reserved user name for a site when the server already has that isolated user', function (string $user, ?string $row, ?string $service, bool $accepted) {
+    SSH::fake();
+    Http::fake();
+    Queue::fake();
+    $serverId = $row === 'other server' ? Server::factory()->create(['project_id' => $this->server->project_id])->id : $this->server->id;
+    if ($row) {
+        IsolatedUser::factory()->create(['server_id' => $serverId, 'username' => $user]);
+    }
+    $this->server->services()->where('type', 'database')->delete();
+    if ($service) {
+        Service::factory()->create(['server_id' => $this->server->id, 'type' => 'database', 'name' => $service, 'status' => ServiceStatus::INSTALLATION_FAILED]);
+    }
+
+    $response = $this->actingAs($this->user)->post(route('sites.store', $this->server), [
+        'type' => Blank::id(), 'domain' => 'reserved-name.example.com', 'port' => 3000, 'user' => $user,
+    ])->assertRedirect();
+
+    $accepted ? $response->assertSessionDoesntHaveErrors() : $response->assertSessionHasErrors('user');
+    expect($this->server->sites()->where('user', $user)->where('domain', 'reserved-name.example.com')->exists())->toBe($accepted);
+})->with([
+    'existing user' => ['clickhouse', 'same server', null, true],
+    'new user' => ['clickhouse', null, null, false],
+    'new user with another reserved name' => ['mysql', null, null, false],
+    'user of another server' => ['clickhouse', 'other server', null, false],
+    'existing user with a clickhouse service' => ['clickhouse', 'same server', 'clickhouse', false],
+    'existing postgres user' => ['postgres', 'same server', null, false],
+    'existing postgres user with postgresql' => ['postgres', 'same server', 'postgresql', false],
+    'existing mysql user with mariadb' => ['mysql', 'same server', 'mariadb', false],
+    'root' => ['root', 'same server', null, false],
+    'server login user' => ['vito', 'same server', null, false],
+]);
 
 test('site creation rejects domains and aliases already served on the server', function (string $field, bool $hostedAlias) {
     SSH::fake();
@@ -512,6 +545,49 @@ test('delete last isolated site removes user', function () {
 
     $this->assertDatabaseMissing('sites', ['id' => $site->id]);
 
+    SSH::assertExecutedContains('userdel');
+});
+
+test('a site whose user name became reserved can still be updated and deleted', function () {
+    SSH::fake();
+
+    $this->actingAs($this->user);
+
+    Service::query()->create([
+        'server_id' => $this->server->id,
+        'type' => 'php',
+        'name' => 'php',
+        'version' => '8.4',
+        'status' => ServiceStatus::READY,
+    ]);
+
+    $site = Site::factory()->create([
+        'server_id' => $this->server->id,
+        'user' => 'clickhouse',
+        'domain' => 'legacy.test',
+        'path' => '/home/clickhouse/legacy.test',
+        'php_version' => '8.4',
+    ]);
+
+    expect(config('core.reserved_user_names'))->toContain('clickhouse');
+
+    $this->patch(route('site-settings.update-php-version', [
+        'server' => $this->server->id,
+        'site' => $site->id,
+    ]), [
+        'version' => '8.2',
+    ])->assertSessionDoesntHaveErrors();
+
+    expect($site->refresh()->php_version)->toBe('8.2');
+
+    $this->delete(route('site-settings.destroy', [
+        'server' => $this->server->id,
+        'site' => $site->id,
+    ]), [
+        'domain' => $site->domain,
+    ])->assertSessionDoesntHaveErrors();
+
+    $this->assertDatabaseMissing('sites', ['id' => $site->id]);
     SSH::assertExecutedContains('userdel');
 });
 

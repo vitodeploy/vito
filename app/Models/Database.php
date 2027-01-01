@@ -14,8 +14,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property int $server_id
  * @property ?int $service_id
  * @property string $name
- * @property string $collation
- * @property string $charset
+ * @property ?string $collation
+ * @property ?string $charset
  * @property DatabaseStatus $status
  * @property Server $server
  * @property ?Service $service

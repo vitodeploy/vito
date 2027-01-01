@@ -15,6 +15,8 @@ use App\RuntimePresets\AbstractRuntimePreset;
 
 class GetComponentOptions
 {
+    private const DATABASE_ENGINES = ['mysql', 'mariadb', 'postgresql'];
+
     /**
      * @return array{servers: array, capabilities: list<array{id: string, label: string, description: string, form: array}>}
      */
@@ -43,7 +45,7 @@ class GetComponentOptions
                     'id' => $server->id, 'name' => $server->name,
                     'services' => $installed->groupBy('type')->map(fn ($services): array => $services->pluck('version')->values()->all())->all(),
                     'database' => $ready('firewall') ? $this->readyDatabase($server)?->name : null,
-                    'database_services' => $server->services->where('type', 'database')->sortBy('id')
+                    'database_services' => $server->services->where('type', 'database')->whereIn('name', self::DATABASE_ENGINES)->sortBy('id')
                         ->map(fn (Service $service): array => ['id' => $service->id, 'name' => $service->name, 'version' => $service->version, 'is_default' => $service->is_default, 'status' => $service->status->value])->values()->all(),
                 ];
             })->all();
@@ -51,7 +53,7 @@ class GetComponentOptions
 
     private function readyDatabase(Server $server): ?Service
     {
-        $ready = $server->services->where('type', 'database')->where('status', ServiceStatus::READY)->sortBy('id');
+        $ready = $server->services->where('type', 'database')->whereIn('name', self::DATABASE_ENGINES)->where('status', ServiceStatus::READY)->sortBy('id');
 
         return $ready->firstWhere('is_default', 1) ?? $ready->first();
     }

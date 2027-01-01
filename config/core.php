@@ -16,7 +16,7 @@ return [
         'syslog', 'messagebus', '_apt', 'sshd', 'tcpdump', 'tss', 'landscape',
         'pollinate', 'fwupd-refresh', 'mysql', 'postgres', 'redis', 'mongodb',
         'memcached', 'rabbitmq', 'nginx', 'apache', 'caddy', 'ubuntu', 'debian',
-        'admin', 'administrator', 'vito', 'valkey', 'memcache', 'uuidd', 'dnsmasq',
+        'admin', 'administrator', 'vito', 'valkey', 'clickhouse', 'memcache', 'uuidd', 'dnsmasq',
         'postfix', 'polkitd', 'lxd', 'usbmux', 'systemd-coredump', '_chrony', '_laurel',
         'ec2-instance-connect', 'ssm-user', 'ec2-user', 'azureuser', 'opc', 'rocky',
         'centos', 'fedora', 'almalinux', 'www', 'docker', 'sudo', 'staff', 'users', 'wheel',

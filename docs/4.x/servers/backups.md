@@ -35,6 +35,8 @@ Vito will backup the selected databases into the connected storage provider auto
 
 Database dumps are streamed directly into a compressed `.sql.gz` archive as they are created. Nothing uncompressed is written to disk first, so backups use minimal space on your server and upload faster. MySQL and MariaDB dumps are taken with a consistent, non-locking snapshot (`--single-transaction`), so backing up your transactional (InnoDB) tables does not interrupt your application. Non-transactional engines such as MyISAM are not covered by this snapshot and may briefly lock during the dump.
 
+ClickHouse databases are backed up with ClickHouse's own `BACKUP` command into a compressed `.tar.gz` archive. The archive is written to the server's disk before it is uploaded.
+
 Vito's scheduled backup worker runs every minute and triggers each backup whose interval is due, so the predefined intervals (hourly, daily, weekly, monthly), `Every Minute`, and custom cron expressions are all run automatically. You can also trigger any backup on demand at any time with the **Run** action on the backup.
 
 :::info
@@ -54,7 +56,7 @@ sudo apt install pigz
 ```
 
 :::tip
-Installing `pigz` is completely optional. If it is not installed, Vito falls back to `gzip` automatically. The output format is identical either way (a standard `.sql.gz` archive), so backups created with or without `pigz` restore the same way — there is nothing else to configure.
+Installing `pigz` is completely optional. If it is not installed, Vito falls back to `gzip` automatically. The output format is identical either way (a standard `.sql.gz` archive), so backups created with or without `pigz` restore the same way — there is nothing else to configure. ClickHouse compresses its own backups and doesn't use `pigz`.
 :::
 
 ### Large databases
@@ -94,9 +96,15 @@ You can restore a database backup to another database.
 The target list only shows databases of the engine the backup was taken from. A MySQL backup can't be restored into a
 PostgreSQL database.
 
+:::warning
+Restoring a ClickHouse backup replaces the whole target database. Vito deletes the database first, including tables that are
+not in the backup, and then restores the backup in its place. Vito first checks that the backup file is a complete archive, and
+leaves the database as it is if the check fails. If the restore fails after that check, the data of the target database can be lost.
+:::
+
 
 :::warning
-Everything in a backup file runs with full database rights on the target server: as the `root` user on MySQL and MariaDB, and as the superuser `postgres` on PostgreSQL. Restore a backup to another server only if you trust the server it was taken from.
+Everything in a backup file runs with full database rights on the target server: as the `root` user on MySQL and MariaDB, as the superuser `postgres` on PostgreSQL, and as the `default` administrator on ClickHouse. Restore a backup to another server only if you trust the server it was taken from.
 :::
 
 :::warning
@@ -107,7 +115,7 @@ Database backups created in **v3.x are stored as `.zip` and cannot be restored i
 
 To keep an offline copy of a backup, open the backup's **Files** page and select **Download** from the actions menu of a completed backup file. You need write access to the project.
 
-Downloading is supported for all built-in storage providers: **Local**, **FTP**, **SFTP**, **Amazon S3 / S3-compatible**, and **Dropbox**. Database backups are downloaded as `.sql.gz` files, and file/directory backups as `.tar.gz` archives. Downloads are available for files with status `created`, `restored`, or `restore_failed`.
+Downloading is supported for all built-in storage providers: **Local**, **FTP**, **SFTP**, **Amazon S3 / S3-compatible**, and **Dropbox**. Database backups are downloaded as `.sql.gz` files (`.tar.gz` for ClickHouse), and file/directory backups as `.tar.gz` archives. Downloads are available for files with status `created`, `restored`, or `restore_failed`.
 
 Vito streams the existing archive to your browser over an authenticated request, without staging a copy on the Vito controller or loading the entire archive into memory. Local archives are read from the managed server over SFTP; other archives are read directly from the configured storage provider. The Vito controller must be able to reach that server or provider. No restore takes place, and the original backup is left unchanged. Only members authorized to view backup files can download them.
 

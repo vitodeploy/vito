@@ -23,6 +23,8 @@ link users to databases.
 - PostgreSQL 16
 - PostgreSQL 17
 - PostgreSQL 18
+- ClickHouse 26.3 LTS
+- ClickHouse 26.8 LTS
 
 :::info
 MariaDB 10.11 and 11.4 are not available on Ubuntu 26.04 and Debian 13.
@@ -48,7 +50,37 @@ When a server has more than one database service:
 
 :::info
 Every database service must be a different engine. You can't install the same engine twice, and you can't install
-MySQL and MariaDB on the same server because their packages conflict. MySQL or MariaDB next to PostgreSQL works.
+MySQL and MariaDB on the same server because their packages conflict. PostgreSQL and ClickHouse run next to any other engine.
+:::
+
+## ClickHouse
+
+ClickHouse differs from the other engines in a few ways:
+
+- It has no charsets and collations, so the create form doesn't ask for them.
+- The databases `default`, `system`, `information_schema` and `INFORMATION_SCHEMA` and the user `default` belong to
+  ClickHouse. Vito doesn't list them, and you can't create a database or a user with one of these names.
+- Vito manages ClickHouse through the `default` user, which can only connect from the server itself. Its generated
+  password is stored only on the server, in `/etc/clickhouse-client/vito.xml`, which only `root` can read. Don't change
+  this user or the file.
+- Clients connect with the native protocol on port 9000. The HTTP interface on port 8123 is only available on the server
+  itself.
+- The service's `Networking` option opens port 9000 only. To connect from another server, also allow `9000/tcp` on the
+  [Firewall](./firewall.md) page. The connection isn't encrypted.
+- Remote sources, such as the `url` and `remote` table functions and dictionaries that read from another service, are
+  disabled by default. To allow a host, add it under `remote_url_allow_hosts` in an extra file in
+  `/etc/clickhouse-server/config.d`, such as `zz-remote-hosts.xml`, and restart the service.
+- It can't be attached to an [application](../applications/resources.md) environment.
+
+To open a ClickHouse console as the administrator, run this on the server:
+
+```bash
+sudo clickhouse-client --config-file=/etc/clickhouse-client/vito.xml
+```
+
+:::tip
+ClickHouse needs more memory than the other engines. Use a server with at least 2 GB of memory, and more if it runs next to
+another database service.
 :::
 
 ## Uninstall database
@@ -77,7 +109,8 @@ To create a database, you can go to the `Databases` section in the server's menu
 
 Enter a unique name for the database and select a charset and collation for the database.
 
-The charsets and collations are fetched from the database server when the database service is installed.
+The charsets and collations are fetched from the database server when the database service is installed. ClickHouse has
+neither, so you only enter a name.
 
 ## Delete database
 
@@ -128,6 +161,12 @@ Users can have the following permissions:
 - READ: CONNECT, USAGE, SELECT on database, schemas, tables, and sequences
 - WRITE: CONNECT, USAGE, CREATE, SELECT, INSERT, UPDATE, DELETE, REFERENCES, TRIGGER, EXECUTE (excludes DROP and TRUNCATE)
 - ADMIN: ALL PRIVILEGES on database, tables, and sequences
+
+**ClickHouse:**
+
+- READ: SHOW, SELECT, dictGet
+- WRITE: SHOW, SELECT, dictGet, INSERT, ALTER, CREATE TABLE, CREATE VIEW, CREATE DICTIONARY, OPTIMIZE (excludes DROP and TRUNCATE, but ALTER can delete rows and columns)
+- ADMIN: ALL on the database
 
 ## Link user to database
 
