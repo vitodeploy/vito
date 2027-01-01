@@ -71,7 +71,7 @@ const rebootTile: TileBuilder = (_, overview) => {
   const tile = { label: 'Reboot required', value: updates.reboot_required };
 
   if (updates.kernel > 0) {
-    return { ...tile, note: `${plural(updates.kernel, 'kernel update')} waiting`, tone: 'warning' };
+    return { ...tile, note: plural(updates.kernel, 'kernel update'), tone: 'warning' };
   }
   if (updates.reboot_required > 0) {
     return { ...tile, note: 'Restart to finish updating', tone: 'warning' };

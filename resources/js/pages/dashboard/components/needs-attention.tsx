@@ -77,9 +77,9 @@ function AttentionRow({ item }: { item: DashboardAttentionItem }) {
   );
 }
 
-function LoadingRow() {
+function LoadingRow({ className }: { className?: string }) {
   return (
-    <div className="flex h-20 items-center gap-3 px-4 sm:h-[52px]">
+    <div className={cn('flex h-20 items-center gap-3 px-4 sm:h-[52px]', className)}>
       <Skeleton className="size-7 shrink-0 rounded-sm" />
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <SmallSkeleton className="h-3 w-32 max-w-full" />
@@ -101,6 +101,8 @@ function LoadingRow() {
 }
 
 const ROW_TOLERANCE = 0.2;
+const CARD_HEIGHT = 'h-[512px] sm:h-[528px]';
+const PHONE_LOADING_ROWS = 5;
 
 function countPassedRows(scroller: HTMLElement, rowHeight: number): number {
   return Math.floor((scroller.scrollTop + scroller.clientHeight) / rowHeight + ROW_TOLERANCE);
@@ -134,10 +136,10 @@ export default function NeedsAttention({ overview }: { overview?: DashboardOverv
 
   if (!overview) {
     return (
-      <SectionCard title="Needs attention" className="h-[528px]" description={<SmallSkeleton className="my-0.5 h-3 w-48" />}>
+      <SectionCard title="Needs attention" className={CARD_HEIGHT} description={<SmallSkeleton className="my-0.5 h-3 w-48" />}>
         <div className="divide-y">
           {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((row) => (
-            <LoadingRow key={row} />
+            <LoadingRow key={row} className={row >= PHONE_LOADING_ROWS ? 'hidden sm:flex' : undefined} />
           ))}
         </div>
       </SectionCard>
@@ -150,7 +152,7 @@ export default function NeedsAttention({ overview }: { overview?: DashboardOverv
   return (
     <SectionCard
       title="Needs attention"
-      className="h-[528px]"
+      className={CARD_HEIGHT}
       description={parts.length > 0 ? `${parts.join(' and ')} across ${plural(servers, 'server')}` : 'No open problems'}
       right={
         <div className="hidden gap-2 sm:flex">

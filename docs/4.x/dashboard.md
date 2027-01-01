@@ -56,6 +56,8 @@ Critical problems come first, then warnings, in the order of this table. Problem
 
 While a server is disconnected, still installing or failed to install, its rows open the server's overview instead. While a site is not ready, its certificate row opens the site.
 
+**Deployment failed** looks only at the newest deployment of a site. Rollbacks are not considered: rolling back to an older release does not create a deployment, so a rollback that is running or has failed is not shown, and a failed deployment stays listed after a successful rollback until the next deployment. A rollback also restarts the age of the row.
+
 For a server certificate, the row shows the **recorded expiry**: the date Vito last saw. The daily SSL expiry check does not cover these certificates, so the date can be out of date if you replaced the certificate outside Vito.
 
 The age on the right depends on the problem:
