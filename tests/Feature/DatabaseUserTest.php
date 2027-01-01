@@ -1601,6 +1601,21 @@ test('a failed permission change keeps the old permission so a retry runs again'
     expect($user->refresh()->permission->value)->toBe('read');
 });
 
+test('lowering a postgresql user permission grants the new level', function () {
+    $this->actingAs($this->user);
+    vitoPestFeatureDatabaseUserTestUsePostgresql();
+    Database::factory()->create(['server_id' => $this->server, 'name' => 'test_db']);
+    $user = DatabaseUser::factory()->create(['server_id' => $this->server, 'username' => 'appuser', 'host' => '', 'permission' => 'admin', 'databases' => ['test_db']]);
+    SSH::fake();
+
+    $this->put(route('database-users.update', ['server' => $this->server, 'databaseUser' => $user]), ['permission' => 'read'])
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains('GRANT CONNECT ON DATABASE "test_db" TO "appuser";');
+    SSH::assertNotExecutedContains('GRANT ALL PRIVILEGES ON DATABASE "test_db" TO "appuser"');
+    expect($user->refresh()->permission->value)->toBe('read');
+});
+
 test('changing the permission of an unlinked clickhouse user revokes its grants', function () {
     $this->actingAs($this->user);
     $clickhouse = vitoPestFeatureDatabaseUserTestAddClickhouse();

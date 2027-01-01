@@ -4,6 +4,7 @@ namespace App\Actions\Database;
 
 use App\Actions\EnvironmentAttachment\ValidateEnvironmentResource;
 use App\Enums\DatabaseUserPermission;
+use App\Exceptions\SSHError;
 use App\Models\DatabaseUser;
 use App\Models\Service;
 use App\Services\Database\Database;
@@ -47,6 +48,7 @@ class UpdateDatabaseUser
         }
 
         if ($input['permission'] !== $oldPermission->value) {
+            $databaseUser->permission = $input['permission'];
             $permissionChanged = true;
         }
 
@@ -64,9 +66,14 @@ class UpdateDatabaseUser
         $databaseUser->save();
 
         if ($newHost || $permissionChanged) {
-            $databaseUser->permission = $input['permission'];
-            $this->updatePermissions($databaseUser, $service, $oldHost, $newHost);
-            $databaseUser->save();
+            try {
+                $this->updatePermissions($databaseUser, $service, $oldHost, $newHost);
+            } catch (SSHError $e) {
+                $databaseUser->permission = $oldPermission;
+                $databaseUser->save();
+
+                throw $e;
+            }
         }
 
         return $databaseUser;
