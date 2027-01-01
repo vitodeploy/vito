@@ -1,5 +1,7 @@
 <?php
 
+use App\Actions\Dashboard\GetDashboardOverview;
+use App\Actions\Dashboard\GetFleetResources;
 use App\Actions\Server\TransferServer;
 use App\Actions\Server\Update;
 use App\Enums\NetworkServerStatus;
@@ -37,6 +39,7 @@ use Aws\Result;
 use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
@@ -1047,6 +1050,49 @@ test('transferring a server clears its pending update approvals', function () {
         ->and($stored['ignored'])->toBe([])
         ->and($stored['notified'])->toBe([])
         ->and($stored['packages'])->toHaveCount(1);
+});
+
+test('transferring a server clears the dashboard caches', function (): void {
+    $oldProject = $this->server->project;
+    $oldProject->users()->where('user_id', $this->user->id)->update(['role' => UserRole::OWNER]);
+
+    /** @var Project $newProject */
+    $newProject = $this->user->projects()->create(['name' => 'New Project']);
+    $newProject->users()->create(['user_id' => $this->user->id, 'role' => UserRole::OWNER]);
+
+    $overview = app(GetDashboardOverview::class);
+    $fleet = app(GetFleetResources::class);
+    foreach ([$oldProject, $newProject] as $project) {
+        $overview->get($project);
+        $fleet->get($project, '24h');
+        $fleet->get($project, '7d');
+    }
+
+    app(TransferServer::class)->transfer($this->user, $this->server, ['project_id' => $newProject->id]);
+
+    foreach ([$oldProject, $newProject] as $project) {
+        foreach (['overview', 'resources:24h', 'resources:7d'] as $key) {
+            expect(Cache::has("dashboard:{$project->id}:{$key}"))->toBeFalse();
+        }
+    }
+
+    expect($overview->get($oldProject)['servers'])->toBe([])
+        ->and(array_column($overview->get($newProject)['servers'], 'id'))->toBe([$this->server->id]);
+});
+
+test('transferring a server clears the cache of the project it was really in', function (): void {
+    $oldProject = $this->server->project;
+
+    /** @var Project $newProject */
+    $newProject = $this->user->projects()->create(['name' => 'New Project']);
+    $newProject->users()->create(['user_id' => $this->user->id, 'role' => UserRole::OWNER]);
+
+    app(GetDashboardOverview::class)->get($oldProject);
+    $this->server->project_id = $newProject->id;
+
+    app(TransferServer::class)->transfer($this->user, $this->server, ['project_id' => $newProject->id]);
+
+    expect(Cache::has("dashboard:{$oldProject->id}:overview"))->toBeFalse();
 });
 
 test('server transfer refreshes placement under a transaction before saving', function () {

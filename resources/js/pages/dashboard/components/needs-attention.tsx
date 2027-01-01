@@ -1,0 +1,134 @@
+import { Link } from '@inertiajs/react';
+import { ChevronRightIcon, CircleAlertIcon, TriangleAlertIcon } from 'lucide-react';
+import moment from 'moment';
+import DateTime from '@/components/date-time';
+import { Badge } from '@/components/ui/badge';
+import { Skeleton } from '@/components/ui/skeleton';
+import { cn } from '@/lib/utils';
+import { type DashboardAttentionItem, type DashboardOverview } from '@/types/dashboard';
+import SectionCard from '@/pages/dashboard/components/section-card';
+import { iconClasses, plural, SmallSkeleton, ToneBadge } from '@/pages/dashboard/components/tone';
+import { useHasMore } from '@/pages/dashboard/components/use-has-more';
+
+const ageUnits = [
+  { word: 'day', seconds: 86400 },
+  { word: 'hour', seconds: 3600 },
+  { word: 'minute', seconds: 60 },
+  { word: 'second', seconds: 1 },
+];
+
+function minimumAge(at: string): string {
+  const seconds = Math.max(0, moment().diff(at, 'seconds'));
+  const unit = ageUnits.find((candidate) => seconds >= candidate.seconds) ?? ageUnits[ageUnits.length - 1];
+
+  return `over ${plural(Math.floor(seconds / unit.seconds), unit.word)}`;
+}
+
+function Age({ item }: { item: DashboardAttentionItem }) {
+  if (item.at === null) {
+    return null;
+  }
+  if (item.at_is_minimum) {
+    return <time dateTime={item.at}>{minimumAge(item.at)}</time>;
+  }
+  return <DateTime date={item.at} relative />;
+}
+
+function AttentionRow({ item }: { item: DashboardAttentionItem }) {
+  const Icon = item.tone === 'danger' ? CircleAlertIcon : TriangleAlertIcon;
+
+  return (
+    <Link
+      href={item.href}
+      className="hover:bg-muted/50 focus-visible:ring-ring/50 flex h-[52px] items-center gap-3 px-4 outline-none focus-visible:ring-[3px] focus-visible:ring-inset"
+    >
+      <span className={cn('flex size-7 shrink-0 items-center justify-center rounded-sm', iconClasses[item.tone])}>
+        <Icon className="size-[15px]" aria-label={item.tone === 'danger' ? 'Critical' : 'Warning'} />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate text-[13px] leading-4 font-medium">{item.title}</span>
+        <span className="text-muted-foreground truncate text-xs" title={item.detail}>
+          {item.detail}
+        </span>
+      </span>
+      <span className="flex w-[84px] shrink-0 sm:w-[130px]">
+        <Badge variant="outline" className="bg-muted max-w-full shrink justify-start text-[11px] leading-4" title={item.server}>
+          <span className="truncate">{item.server}</span>
+        </Badge>
+      </span>
+      <span className="text-muted-foreground w-24 shrink-0 text-right text-xs whitespace-nowrap">
+        <Age item={item} />
+      </span>
+      <ChevronRightIcon className="text-muted-foreground size-3.5 shrink-0" />
+    </Link>
+  );
+}
+
+function LoadingRow() {
+  return (
+    <div className="flex h-[52px] items-center gap-3 px-4">
+      <Skeleton className="size-7 shrink-0 rounded-sm" />
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <SmallSkeleton className="h-3 w-32 max-w-full" />
+        <SmallSkeleton className="h-3 w-56 max-w-full" />
+      </div>
+      <div className="w-[84px] shrink-0 sm:w-[130px]">
+        <Skeleton className="h-[22px] w-20" />
+      </div>
+      <div className="flex w-24 shrink-0 justify-end">
+        <SmallSkeleton className="h-3 w-14" />
+      </div>
+      <div className="size-3.5 shrink-0" />
+    </div>
+  );
+}
+
+export default function NeedsAttention({ overview }: { overview?: DashboardOverview }) {
+  const { contentRef, hasMore } = useHasMore('y');
+
+  if (!overview) {
+    return (
+      <SectionCard title="Needs attention" className="h-[528px]" description={<SmallSkeleton className="my-0.5 h-3 w-48" />}>
+        <div className="divide-y">
+          {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((row) => (
+            <LoadingRow key={row} />
+          ))}
+        </div>
+      </SectionCard>
+    );
+  }
+
+  const { critical, warning, servers } = overview.attention_counts;
+  const parts = [critical > 0 && `${critical} critical`, warning > 0 && plural(warning, 'warning')].filter(Boolean);
+
+  return (
+    <SectionCard
+      title="Needs attention"
+      className="h-[528px]"
+      description={parts.length > 0 ? `${parts.join(' and ')} across ${plural(servers, 'server')}` : 'No open problems'}
+      right={
+        <div className="flex gap-2">
+          {critical > 0 && <ToneBadge tone="danger">{critical} critical</ToneBadge>}
+          {warning > 0 && <ToneBadge tone="warning">{plural(warning, 'warning')}</ToneBadge>}
+        </div>
+      }
+    >
+      {overview.attention.length === 0 ? (
+        <p className="text-muted-foreground flex flex-1 items-center justify-center p-6 text-sm">Nothing needs attention</p>
+      ) : (
+        <div className="relative min-h-0 flex-1">
+          <div className="h-full overflow-y-auto">
+            <div ref={contentRef} className="divide-y">
+              {overview.attention.map((item) => (
+                <AttentionRow key={item.key} item={item} />
+              ))}
+            </div>
+          </div>
+          {hasMore && (
+            <div className="from-foreground/15 pointer-events-none absolute inset-x-0 bottom-0 h-2 bg-linear-to-t to-transparent dark:from-black/60" />
+          )}
+        </div>
+      )}
+    </SectionCard>
+  );
+}
