@@ -112,7 +112,7 @@ The updates also show up as [server alerts](./overview#server-alerts) at the top
 - **Kernel update needs approval**: kernel updates are pending but not approved. **Review** opens the Updates page.
 - **Kernel update approved**: the server will restart after the next update run. Provides an **Update & restart** action.
 
-Pending security updates and packages waiting for approval also appear on the [Dashboard](../dashboard.md#needs-attention), together with those of your other servers.
+The [Dashboard](../dashboard.md#needs-attention) also shows these, together with those of your other servers. Security updates that the next run installs appear as **Security updates pending**. A held-back package you have not approved appears under **Packages held back**, even if it is a security update. Kernel updates are not listed there; the note of the **Reboot required** tile counts them.
 
 ### Notifications
 
@@ -137,7 +137,7 @@ Each row shows the repository's address, suites and components, the file it live
 - **Status**: **OK**, **Failing** (apt's error shows under the row), **Disabled**, or a signing key problem: **Key expires in N days** (within 30 days), **Key expired**, **Key missing** or **Key invalid**.
 - **Packages**: how many installed packages come from, or are updated by, the repository.
 
-Problems are also collected in a warning at the top of the page, each with the action that fixes it. When there is more than one, the warning shows a count and expands to list them. The Updates page shows a banner when a repository failed during the last check or when a signing key is expiring. The server's pages also show a warning with the number of repository problems, with a **Review** button that opens this page. Signing keys of repositories Vito installs also appear on the [Dashboard](../dashboard.md#needs-attention) when they expire within 30 days.
+Problems are also collected in a warning at the top of the page, each with the action that fixes it. When there is more than one, the warning shows a count and expands to list them. The Updates page shows a banner when a repository failed during the last check or when a signing key is expiring. The server's pages also show a warning with the number of repository problems, with a **Review** button that opens this page. Signing keys of enabled repositories Vito installs also appear on the [Dashboard](../dashboard.md#needs-attention) when they expire within 30 days or have expired.
 
 Use the **⋮** menu at the end of a row to **Disable**, **Enable** or **Remove** a repository. Removing a repository you added in Vito also removes its signing key. Vito warns you before you change a system repository or one a Vito service depends on, as that can stop security updates or break installs. If the file has changed on the server since the list was loaded, Vito refuses the change and refreshes the list.
 

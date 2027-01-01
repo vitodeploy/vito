@@ -287,7 +287,7 @@ class GetDashboardOverview
             'kernel' => $counts['kernel'],
             'key_warnings' => app(ManageAptRepositories::class)->keyWarnings($server),
             'stopped_services' => $server->services
-                ->whereIn('status', [ServiceStatus::STOPPED, ServiceStatus::FAILED])
+                ->whereIn('status', [ServiceStatus::STOPPED, ServiceStatus::FAILED, ServiceStatus::INSTALLATION_FAILED])
                 ->values()
                 ->toBase(),
         ];
@@ -458,7 +458,7 @@ class GetDashboardOverview
         }
 
         foreach ($item['stopped_services'] as $service) {
-            $badges[] = ['tone' => 'danger', 'label' => $this->serviceLabel($service).' stopped'];
+            $badges[] = ['tone' => 'danger', 'label' => $this->serviceLabel($service).($service->status === ServiceStatus::INSTALLATION_FAILED ? ' not installed' : ' stopped')];
         }
 
         if ($item['reboot_required']) {
@@ -522,8 +522,10 @@ class GetDashboardOverview
             }
 
             foreach ($item['stopped_services'] as $service) {
+                $notInstalled = $service->status === ServiceStatus::INSTALLATION_FAILED;
                 $groups['service'][] = $this->item(
-                    "service-{$service->id}", 'danger', 'Service stopped', $this->serviceLabel($service).' is not running',
+                    "service-{$service->id}", 'danger', $notInstalled ? 'Service installation failed' : 'Service stopped',
+                    $this->serviceLabel($service).($notInstalled ? ' could not be installed' : ' is not running'),
                     $server, $this->link($server, '/services'), $service->updated_at->toIso8601String(),
                 );
             }

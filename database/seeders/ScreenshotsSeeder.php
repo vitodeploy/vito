@@ -60,6 +60,7 @@ use Carbon\CarbonInterface;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -670,7 +671,6 @@ class ScreenshotsSeeder extends Seeder
     private function fleetMetrics(Server $server, array $profile, int $until = 0): void
     {
         $recent = $server->metrics()->toBase()->oldest('id')->get()->map(fn (object $row): array => Arr::except((array) $row, 'id'));
-        $server->metrics()->delete();
 
         [$jumpAt, $jump] = $profile['jump'] ?? [0, 0];
         $rows = collect(range(7 * 24 * 60, $until, 10))->map(function (int $ago) use ($server, $profile, $jumpAt, $jump): array {
@@ -702,8 +702,11 @@ class ScreenshotsSeeder extends Seeder
             ];
         });
 
-        $rows->chunk(500)->each(fn (Collection $chunk) => Metric::query()->insert($chunk->values()->all()));
-        $recent->chunk(500)->each(fn (Collection $chunk) => Metric::query()->insert($chunk->values()->all()));
+        DB::transaction(function () use ($server, $rows, $recent): void {
+            $server->metrics()->delete();
+            $rows->chunk(500)->each(fn (Collection $chunk) => Metric::query()->insert($chunk->values()->all()));
+            $recent->chunk(500)->each(fn (Collection $chunk) => Metric::query()->insert($chunk->values()->all()));
+        });
     }
 
     private function stagingUpdates(Server $server): void

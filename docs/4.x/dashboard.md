@@ -29,23 +29,26 @@ CPU, memory and disk figures, and the disk and reboot alerts, need a [monitoring
 
 ## Needs Attention
 
-This card lists every open problem. Click a row to go to the page where you can fix it.
+This card lists the problems in the table below. Click a row to go to the page where you can fix it.
+
+A disconnected server, or one whose installation failed, is critical too but has no row here. Look for it in the [Servers](#server-status) table.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/dashboard/dashboard-needs-attention.dark.webp" />
   <img src="images/dashboard/dashboard-needs-attention.light.webp" alt="Open problems sorted by severity, each with its server and age" width="816" height="528" loading="lazy" />
 </picture>
 
-Critical problems come first, then warnings, in the order of this table. Problems of the same type are sorted newest first.
+Critical problems come first, then warnings, in the order of this table. Problems of the same type are sorted newest first. Stopped services and failed service installations are sorted together.
 
 | Problem | Level | Shown when | Opens |
 | --- | --- | --- | --- |
 | **Disk almost full** | Critical | Disk usage is 90% or more | Server's [Monitoring](./servers/monitoring.md) |
 | **Service stopped** | Critical | A service is stopped or has failed. Disabled services are not listed. | Server's [Services](./servers/services.md) |
+| **Service installation failed** | Critical | Vito could not install a service on the server | Server's [Services](./servers/services.md) |
 | **Deployment failed** | Critical | The latest deployment of a site failed | The site |
 | **Security updates pending** | Warning | The next update run has security updates to install | Server's [Updates](./servers/security.md#updates) |
 | **Reboot required** | Warning | The latest reading says the server needs a restart | Server's [Overview](./servers/overview.md) |
-| **Repository key expiring** | Warning | The signing key of a repository Vito installs for a service expires within 30 days or has expired | Server's [Repositories](./servers/security.md#repositories) |
+| **Repository key expiring** | Warning | The signing key of an enabled repository Vito installs for a service expires within 30 days or has expired | Server's [Repositories](./servers/security.md#repositories) |
 | **Certificate expiring** | Warning | A certificate expires within 14 days or has expired | Site's [Domains](./sites/domains.md), or the server's [SSL](./servers/ssl.md) page for a server certificate |
 | **Packages held back** | Warning | Held-back packages are waiting for your approval | Server's [Updates](./servers/security.md#approving-held-back-upgrades) |
 
@@ -56,7 +59,7 @@ For a server certificate, the row shows the **recorded expiry**: the date Vito l
 The age on the right depends on the problem:
 
 - **Disk almost full** and **Reboot required**: how long the readings have shown the problem. **over 7 days** means at least that long, because the problem was already there in the oldest reading Vito looked at. Vito looks back 7 days at most.
-- **Service stopped** and **Deployment failed**: when the status last changed.
+- **Service stopped**, **Service installation failed** and **Deployment failed**: when the status last changed.
 - **Security updates pending**, **Packages held back** and **Repository key expiring**: when Vito last checked the server.
 - **Certificate expiring**: when the certificate came within 14 days of its expiry.
 
@@ -97,9 +100,11 @@ A **—** means there is no reading from the last 15 minutes, for example becaus
 
 ### Server Status
 
-- **Critical**: the disk is at 90% or more, a service is stopped or has failed, the server is disconnected, or its installation failed.
+- **Critical**: the disk is at 90% or more, a service is stopped, has failed or could not be installed, the server is disconnected, or its installation failed.
 - **Warning**: security updates are pending, a reboot is required, or a repository signing key is expiring or has expired.
 - **Healthy**: none of the above.
+
+**Healthy** does not prove that the disk is fine. When a server stops sending readings, its disk alert goes away once the last reading is 15 minutes old. A **—** in the usage columns means there is no recent reading.
 
 Failed deployments, expiring certificates and held-back packages are listed under [Needs attention](#needs-attention) but do not change the status of the server. A server that is still installing is not counted in any of the three.
 
@@ -131,4 +136,4 @@ The Dashboard reads what Vito has already stored. Opening it never connects to y
 | 24-hour charts | 5 minutes |
 | 7-day charts | 15 minutes |
 
-**Updated … ago** at the top shows the age of the oldest of these on the page. The page does not refresh by itself: reload it to get newer data.
+**Updated … ago** at the top shows the age of the older of the health data and the selected [Fleet resources](#fleet-resources) charts. With **Last 7 days** selected, it does not cover the CPU lines in the Servers table, which always use the separately stored 24-hour data. The page does not refresh by itself: reload it to get newer data.

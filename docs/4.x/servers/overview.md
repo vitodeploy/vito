@@ -49,8 +49,9 @@ The actions menu in the top right of the server pages gives you quick access to 
 Vito surfaces **server alerts** to flag conditions that need your attention. They appear at the top
 of the server's pages and on the servers listing, and each includes a call to action so you can
 resolve it quickly. Alerts update in real time and clear automatically once the underlying condition
-is resolved. To see the open problems of all servers in the project together, use the
-[Dashboard](/docs/4.x/dashboard).
+is resolved. The [Dashboard](/docs/4.x/dashboard) lists problems such as full disks,
+stopped services, failed deployments and pending security updates for all servers in the project
+together.
 
 The following alerts can appear:
 

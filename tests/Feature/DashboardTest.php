@@ -171,12 +171,15 @@ test('every project role sees the dashboard with deferred data', function (UserR
             ->missing('resources')
             ->missing('sparklines')
             ->loadDeferredProps('default', fn (AssertableInertia $page) => $page
+                ->where('overview.project_id', $this->server->project_id)
                 ->where('overview.servers.0.name', $this->server->name)
                 ->where('overview.site_counts.total', 1))
             ->loadDeferredProps('resources', fn (AssertableInertia $page) => $page
                 ->where('resources.range', '24h')
                 ->has('resources.points', 48)
-                ->has('sparklines')));
+                ->where('resources.project_id', $this->server->project_id)
+                ->where('sparklines.project_id', $this->server->project_id)
+                ->has('sparklines.servers')));
 
     SSH::assertNotExecutedContains('');
 })->with([UserRole::OWNER, UserRole::ADMIN, UserRole::USER]);
@@ -224,6 +227,7 @@ test('a warm visit sends the overview in the first response', function (): void 
         ->get('/')
         ->assertInertia(fn (AssertableInertia $page) => $page
             ->where('overview.generated_at', $overview['generated_at'])
+            ->where('overview.project_id', $this->server->project_id)
             ->missing('resources')
             ->loadDeferredProps('resources', fn (AssertableInertia $page) => $page->has('resources')->has('sparklines')));
 });
@@ -306,6 +310,7 @@ test('a deferred request after a project switch names the new project', function
 
             $page->loadDeferredProps('default', fn (AssertableInertia $page) => $page
                 ->where('project_id', $project->id)
+                ->where('overview.project_id', $project->id)
                 ->where('overview.servers', fn ($rows): bool => collect($rows)->pluck('id')->all() === [$server->id]));
         });
 });
@@ -380,6 +385,24 @@ test('disabled services are ignored', function (): void {
     $this->server->services()->where('name', 'redis')->update(['status' => ServiceStatus::DISABLED]);
 
     expect(vitoPestFeatureDashboardTestOverview($this->server->project)['attention'])->toBe([]);
+});
+
+test('a service that failed to install is critical', function (): void {
+    $service = $this->server->services()->where('name', 'redis')->sole();
+    $service->update(['status' => ServiceStatus::INSTALLATION_FAILED]);
+
+    $overview = vitoPestFeatureDashboardTestOverview($this->server->project);
+
+    expect($overview['attention'])->toHaveCount(1)
+        ->and($overview['attention'][0])->toMatchArray([
+            'tone' => 'danger',
+            'title' => 'Service installation failed',
+            'detail' => 'Redis could not be installed',
+            'at' => $service->updated_at->toIso8601String(),
+            'href' => "/servers/{$this->server->id}/services",
+        ])
+        ->and($overview['servers'][0]['tone'])->toBe('danger')
+        ->and($overview['servers'][0]['badges'])->toBe([['tone' => 'danger', 'label' => 'Redis not installed']]);
 });
 
 test('server status sets the tone without adding attention', function (ServerStatus $status, string $tone, string $badge, array $counts): void {

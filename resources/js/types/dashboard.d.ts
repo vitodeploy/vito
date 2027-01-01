@@ -59,6 +59,7 @@ export interface DashboardSiteGroupRow {
 }
 
 export interface DashboardOverview {
+  project_id: number;
   generated_at: string;
   servers: DashboardServer[];
   server_counts: { critical: number; warning: number; healthy: number };
@@ -74,6 +75,7 @@ export interface DashboardOverview {
 export type FleetPoint = { at: string } & Record<FleetMetric, number | null>;
 
 export interface DashboardResources {
+  project_id: number;
   generated_at: string;
   range: DashboardRange;
   servers: number;
@@ -81,4 +83,7 @@ export interface DashboardResources {
   peak: Record<FleetMetric, { value: number; server: string } | null>;
 }
 
-export type DashboardSparklines = Record<number, (number | null)[]>;
+export interface DashboardSparklines {
+  project_id: number;
+  servers: Record<number, (number | null)[]>;
+}

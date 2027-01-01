@@ -178,7 +178,7 @@ export default function ServersTable({
                   </TableCell>
                   <RowCell serverId={server.id}>
                     <div className="flex items-center gap-2">
-                      <Sparkline values={sparklines?.[server.id]} />
+                      <Sparkline values={sparklines?.servers[server.id]} />
                       {server.cpu === undefined ? (
                         <SmallSkeleton className="h-3 w-7" />
                       ) : server.cpu === null ? (

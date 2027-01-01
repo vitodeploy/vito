@@ -86,7 +86,7 @@ for (const docPage of pages) {
         await page.locator('#email').fill('demo@vitodeploy.com');
         await page.locator('#password').fill('password');
         await page.locator('button[type=submit]').click();
-        await page.waitForURL('**/servers');
+        await page.waitForURL((url) => url.pathname !== '/login');
 
         await page.goto(shot.route, { waitUntil: 'networkidle' });
         await page.evaluate(() => document.fonts.ready);
@@ -121,7 +121,7 @@ for (const docPage of pages) {
         await testInfo.attach(theme, { path, contentType: 'image/webp' });
 
         if (theme === 'light') {
-          const base = `../images/${section}/${shot.id}`;
+          const base = `${'../'.repeat(docPage.doc.split('/').length - 1)}images/${section}/${shot.id}`;
           testInfo.annotations.push({
             type: 'embed',
             description: [

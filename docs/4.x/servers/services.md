@@ -40,7 +40,7 @@ To add more services, you can develop a plugin for Vito. You can find more infor
 - Disable
 - Uninstall
 
-Services that are stopped or have failed appear on the [Dashboard](../dashboard.md#needs-attention).
+Services that are stopped, have failed or could not be installed appear on the [Dashboard](../dashboard.md#needs-attention).
 
 ## Edit Service Configuration
 

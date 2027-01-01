@@ -34,13 +34,21 @@ function Age({ item }: { item: DashboardAttentionItem }) {
   return <DateTime date={item.at} relative />;
 }
 
+function ServerBadge({ name }: { name: string }) {
+  return (
+    <Badge variant="outline" className="bg-muted max-w-full min-w-0 shrink justify-start text-[11px] leading-4" title={name}>
+      <span className="truncate">{name}</span>
+    </Badge>
+  );
+}
+
 function AttentionRow({ item }: { item: DashboardAttentionItem }) {
   const Icon = item.tone === 'danger' ? CircleAlertIcon : TriangleAlertIcon;
 
   return (
     <Link
       href={item.href}
-      className="hover:bg-muted/50 focus-visible:ring-ring/50 flex h-[52px] items-center gap-3 px-4 outline-none focus-visible:ring-[3px] focus-visible:ring-inset"
+      className="hover:bg-muted/50 focus-visible:ring-ring/50 flex h-20 items-center gap-3 px-4 outline-none focus-visible:ring-[3px] focus-visible:ring-inset sm:h-[52px]"
     >
       <span className={cn('flex size-7 shrink-0 items-center justify-center rounded-sm', iconClasses[item.tone])}>
         <Icon className="size-[15px]" aria-label={item.tone === 'danger' ? 'Critical' : 'Warning'} />
@@ -50,13 +58,17 @@ function AttentionRow({ item }: { item: DashboardAttentionItem }) {
         <span className="text-muted-foreground truncate text-xs" title={item.detail}>
           {item.detail}
         </span>
+        <span className="text-muted-foreground mt-1 flex items-center gap-2 text-xs whitespace-nowrap sm:hidden">
+          <ServerBadge name={item.server} />
+          <span className="shrink-0">
+            <Age item={item} />
+          </span>
+        </span>
       </span>
-      <span className="flex w-[84px] shrink-0 sm:w-[130px]">
-        <Badge variant="outline" className="bg-muted max-w-full shrink justify-start text-[11px] leading-4" title={item.server}>
-          <span className="truncate">{item.server}</span>
-        </Badge>
+      <span className="hidden w-[130px] shrink-0 sm:flex">
+        <ServerBadge name={item.server} />
       </span>
-      <span className="text-muted-foreground w-24 shrink-0 text-right text-xs whitespace-nowrap">
+      <span className="text-muted-foreground hidden w-24 shrink-0 text-right text-xs whitespace-nowrap sm:block">
         <Age item={item} />
       </span>
       <ChevronRightIcon className="text-muted-foreground size-3.5 shrink-0" />
@@ -66,16 +78,20 @@ function AttentionRow({ item }: { item: DashboardAttentionItem }) {
 
 function LoadingRow() {
   return (
-    <div className="flex h-[52px] items-center gap-3 px-4">
+    <div className="flex h-20 items-center gap-3 px-4 sm:h-[52px]">
       <Skeleton className="size-7 shrink-0 rounded-sm" />
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <SmallSkeleton className="h-3 w-32 max-w-full" />
         <SmallSkeleton className="h-3 w-56 max-w-full" />
+        <div className="mt-0.5 flex items-center gap-2 sm:hidden">
+          <Skeleton className="h-[22px] w-20" />
+          <SmallSkeleton className="h-3 w-14" />
+        </div>
       </div>
-      <div className="w-[84px] shrink-0 sm:w-[130px]">
+      <div className="hidden w-[130px] shrink-0 sm:block">
         <Skeleton className="h-[22px] w-20" />
       </div>
-      <div className="flex w-24 shrink-0 justify-end">
+      <div className="hidden w-24 shrink-0 justify-end sm:flex">
         <SmallSkeleton className="h-3 w-14" />
       </div>
       <div className="size-3.5 shrink-0" />
@@ -107,7 +123,7 @@ export default function NeedsAttention({ overview }: { overview?: DashboardOverv
       className="h-[528px]"
       description={parts.length > 0 ? `${parts.join(' and ')} across ${plural(servers, 'server')}` : 'No open problems'}
       right={
-        <div className="flex gap-2">
+        <div className="hidden gap-2 sm:flex">
           {critical > 0 && <ToneBadge tone="danger">{critical} critical</ToneBadge>}
           {warning > 0 && <ToneBadge tone="warning">{plural(warning, 'warning')}</ToneBadge>}
         </div>

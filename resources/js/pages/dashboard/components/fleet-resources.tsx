@@ -38,6 +38,26 @@ function axisLabels({ range, points, generated_at }: DashboardResources): string
   return [...labels, 'Now'];
 }
 
+interface FleetDotProps {
+  key: string;
+  index: number;
+  cx: number;
+  cy: number;
+  width: number;
+  height: number;
+  points: { y: number | null }[];
+  stroke: string;
+}
+
+function isolatedDot({ key, index, cx, cy, width, height, points, stroke }: FleetDotProps) {
+  const filled = (position: number) => typeof points[position]?.y === 'number';
+
+  if (!filled(index) || filled(index - 1) || filled(index + 1)) {
+    return <g key={key} />;
+  }
+  return <circle key={key} cx={Math.min(Math.max(cx, 2), width - 2)} cy={Math.min(Math.max(cy, 2), height - 1)} r={2} fill={stroke} />;
+}
+
 function FleetChart({ metric, resources }: { metric: FleetMetric; resources: DashboardResources }) {
   return (
     <ChartContainer config={chartConfig} className="aspect-auto h-[72px] w-full">
@@ -65,6 +85,7 @@ function FleetChart({ metric, resources }: { metric: FleetMetric; resources: Das
           strokeWidth={2}
           fill={`var(--color-${metric})`}
           fillOpacity={0.12}
+          dot={isolatedDot}
           isAnimationActive={false}
         />
       </AreaChart>

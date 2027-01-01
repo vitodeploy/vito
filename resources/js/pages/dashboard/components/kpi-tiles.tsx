@@ -5,10 +5,10 @@ import { plural, SmallSkeleton, ToneDot } from '@/pages/dashboard/components/ton
 
 type Tile = { label: string; value?: number; note?: string; tone?: Tone | 'muted' };
 
-type TileBuilder = (inventory: DashboardInventory, overview?: DashboardOverview) => Tile;
+type TileBuilder = (inventory?: DashboardInventory, overview?: DashboardOverview) => Tile;
 
 const serversTile: TileBuilder = (inventory, overview) => {
-  const tile = { label: 'Servers', value: (overview ?? inventory).servers.length };
+  const tile = { label: 'Servers', value: (overview ?? inventory)?.servers.length };
 
   if (tile.value === 0) {
     return { ...tile, note: 'No servers yet', tone: 'muted' };
@@ -27,7 +27,7 @@ const serversTile: TileBuilder = (inventory, overview) => {
 };
 
 const sitesTile: TileBuilder = (inventory, overview) => {
-  const tile = { label: 'Sites', value: overview?.site_counts.total ?? inventory.site_count };
+  const tile = { label: 'Sites', value: overview?.site_counts.total ?? inventory?.site_count };
 
   if (tile.value === 0) {
     return { ...tile, note: 'No sites yet', tone: 'muted' };
@@ -93,7 +93,7 @@ const certificatesTile: TileBuilder = (_, overview) => {
   };
 };
 
-export default function KpiTiles({ inventory, overview }: { inventory: DashboardInventory; overview?: DashboardOverview }) {
+export default function KpiTiles({ inventory, overview }: { inventory?: DashboardInventory; overview?: DashboardOverview }) {
   const tiles = [serversTile, sitesTile, updatesTile, rebootTile, certificatesTile].map((tile) => tile(inventory, overview));
 
   return (

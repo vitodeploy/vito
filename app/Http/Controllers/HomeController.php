@@ -34,14 +34,17 @@ class HomeController extends Controller
             return $inventory ??= $overview->inventory($project);
         };
 
+        $stamp = fn (array $payload): array => [...$payload, 'project_id' => $project->id];
+
         return Inertia::render('dashboard/index', [
             'project_id' => Inertia::always($project->id),
             'range' => $range,
             'inventory' => $loadInventory,
-            'overview' => fn (): array|DeferProp => $overview->cached($project, $loadInventory())
-                ?? Inertia::defer(fn (): array => $overview->get($project)),
-            'resources' => Inertia::defer(fn (): array => app(GetFleetResources::class)->get($project, $range), 'resources'),
-            'sparklines' => Inertia::defer(fn (): array => app(GetFleetResources::class)->sparklines($project), 'resources'),
+            'overview' => fn (): array|DeferProp => ($cached = $overview->cached($project, $loadInventory())) === null
+                ? Inertia::defer(fn (): array => $stamp($overview->get($project)))
+                : $stamp($cached),
+            'resources' => Inertia::defer(fn (): array => $stamp(app(GetFleetResources::class)->get($project, $range)), 'resources'),
+            'sparklines' => Inertia::defer(fn (): array => $stamp(['servers' => app(GetFleetResources::class)->sparklines($project)]), 'resources'),
         ]);
     }
 }
