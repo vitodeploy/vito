@@ -16,6 +16,8 @@ use App\Models\Server;
 use App\Models\Service;
 use App\Models\Site;
 use App\Models\Ssl;
+use App\Services\Monitoring\RemoteMonitor\RemoteMonitor;
+use App\Services\Monitoring\VitoAgent\VitoAgent;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Arr;
@@ -42,6 +44,7 @@ use stdClass;
  *     kernel: int,
  *     key_warnings: list<KeyWarning>,
  *     stopped_services: Collection<int, Service>,
+ *     not_reporting_since: ?CarbonInterface,
  * }
  * @phpstan-type Certificate array{ssl: Ssl, server: Server, site: ?Site, domain: string}
  * @phpstan-type AttentionItem array{server_id: int, key: string, tone: string, title: string, detail: string, server: string, at: ?string, at_is_minimum: bool, href: string}
@@ -266,7 +269,7 @@ class GetDashboardOverview
     {
         /** @var ?Metric $latest */
         $latest = $server->getRelation('latestMetric');
-        $live = $latest?->created_at->isAfter(now()->subMinutes(self::LIVE_METRIC_MINUTES)) ? $latest : null;
+        $live = $latest !== null && $this->isRecent($latest->created_at) ? $latest : null;
         $disk = $this->percent($live?->disk_used, $live?->disk_total);
         $counts = $server->updateCounts();
 
@@ -290,7 +293,29 @@ class GetDashboardOverview
                 ->whereIn('status', [ServiceStatus::STOPPED, ServiceStatus::FAILED, ServiceStatus::INSTALLATION_FAILED])
                 ->values()
                 ->toBase(),
+            'not_reporting_since' => $live === null ? $this->notReportingSince($server, $latest) : null,
         ];
+    }
+
+    private function notReportingSince(Server $server, ?Metric $latest): ?CarbonInterface
+    {
+        $monitoring = $server->services
+            ->whereIn('name', [RemoteMonitor::id(), VitoAgent::id()])
+            ->firstWhere('status', ServiceStatus::READY);
+
+        if ($server->status !== ServerStatus::READY || $monitoring === null) {
+            return null;
+        }
+        if ($latest !== null) {
+            return $latest->created_at;
+        }
+
+        return $this->isRecent($monitoring->updated_at) ? null : $monitoring->updated_at;
+    }
+
+    private function isRecent(CarbonInterface $at): bool
+    {
+        return $at->isAfter(now()->subMinutes(self::LIVE_METRIC_MINUTES));
     }
 
     private function percent(?float $used, ?float $total): ?float
@@ -438,6 +463,7 @@ class GetDashboardOverview
             $status === ServerStatus::DISCONNECTED,
             $status === ServerStatus::INSTALLATION_FAILED => 'danger',
             $status === ServerStatus::INSTALLING => 'info',
+            $item['not_reporting_since'] !== null,
             $item['security_updates'] > 0,
             $item['reboot_required'],
             $item['key_warnings'] !== [] => 'warning',
@@ -459,6 +485,10 @@ class GetDashboardOverview
 
         foreach ($item['stopped_services'] as $service) {
             $badges[] = ['tone' => 'danger', 'label' => $this->serviceLabel($service).($service->status === ServiceStatus::INSTALLATION_FAILED ? ' not installed' : ' stopped')];
+        }
+
+        if ($item['not_reporting_since'] !== null) {
+            $badges[] = ['tone' => 'warning', 'label' => 'Not reporting'];
         }
 
         if ($item['reboot_required']) {
@@ -507,7 +537,7 @@ class GetDashboardOverview
             ->filter(fn (array $item): bool => $item['disk_full'] || $item['reboot_required'])
             ->keys()
             ->all());
-        $groups = array_fill_keys(['disk', 'service', 'deployment', 'security', 'reboot', 'key', 'certificate', 'held-back'], []);
+        $groups = array_fill_keys(['disk', 'service', 'deployment', 'not-reporting', 'security', 'reboot', 'key', 'certificate', 'held-back'], []);
 
         foreach ($health as $id => $item) {
             $server = $item['server'];
@@ -527,6 +557,14 @@ class GetDashboardOverview
                     "service-{$service->id}", 'danger', $notInstalled ? 'Service installation failed' : 'Service stopped',
                     $this->serviceLabel($service).($notInstalled ? ' could not be installed' : ' is not running'),
                     $server, $this->link($server, '/services'), $service->updated_at->toIso8601String(),
+                );
+            }
+
+            if ($item['not_reporting_since'] !== null) {
+                $groups['not-reporting'][] = $this->item(
+                    "not-reporting-{$id}", 'warning', 'Not reporting',
+                    $server->getRelation('latestMetric') === null ? 'No readings stored' : 'No reading in the last '.self::LIVE_METRIC_MINUTES.' minutes',
+                    $server, $this->link($server, '/monitoring'), $item['not_reporting_since']->toIso8601String(),
                 );
             }
 

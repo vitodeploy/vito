@@ -46,6 +46,7 @@ Critical problems come first, then warnings, in the order of this table. Problem
 | **Service stopped** | Critical | A service is stopped or has failed. Disabled services are not listed. | Server's [Services](./servers/services.md) |
 | **Service installation failed** | Critical | Vito could not install a service on the server | Server's [Services](./servers/services.md) |
 | **Deployment failed** | Critical | The latest deployment of a site failed | The site |
+| **Not reporting** | Warning | A ready server has a Remote Monitor or Vito Agent service, but its last reading is at least 15 minutes old. A server that never sent one is listed 15 minutes after the service was installed. | Server's [Monitoring](./servers/monitoring.md) |
 | **Security updates pending** | Warning | The next update run has security updates to install | Server's [Updates](./servers/security.md#updates) |
 | **Reboot required** | Warning | The latest reading says the server needs a restart | Server's [Overview](./servers/overview.md) |
 | **Repository key expiring** | Warning | The signing key of an enabled repository Vito installs for a service expires within 30 days or has expired | Server's [Repositories](./servers/security.md#repositories) |
@@ -60,6 +61,7 @@ The age on the right depends on the problem:
 
 - **Disk almost full** and **Reboot required**: how long the readings have shown the problem. **over 7 days** means at least that long, because the problem was already there in the oldest reading Vito looked at. Vito looks back 7 days at most.
 - **Service stopped**, **Service installation failed** and **Deployment failed**: when the status last changed.
+- **Not reporting**: when the last reading arrived. If Vito has no readings for the server, it is when the monitoring service was installed or last changed.
 - **Security updates pending**, **Packages held back** and **Repository key expiring**: when Vito last checked the server.
 - **Certificate expiring**: when the certificate came within 14 days of its expiry.
 
@@ -96,15 +98,15 @@ The table lists every server in the project. Click a row to open the server.
 | **Updates** | Pending updates, and how many are security updates |
 | **Status** | A badge for each problem, or **Healthy** |
 
-A **—** means there is no reading from the last 15 minutes, for example because the server is offline or has no monitoring service.
+A **—** means there is no reading from the last 15 minutes, for example because the server is offline, is not reporting, or has no monitoring service.
 
 ### Server Status
 
 - **Critical**: the disk is at 90% or more, a service is stopped, has failed or could not be installed, the server is disconnected, or its installation failed.
-- **Warning**: security updates are pending, a reboot is required, or a repository signing key is expiring or has expired.
+- **Warning**: the server is not reporting, security updates are pending, a reboot is required, or a repository signing key is expiring or has expired.
 - **Healthy**: none of the above.
 
-**Healthy** does not prove that the disk is fine. When a server stops sending readings, its disk alert goes away once the last reading is 15 minutes old. A **—** in the usage columns means there is no recent reading.
+When a monitored server stops sending readings, its disk alert goes away after 15 minutes, because Vito no longer knows the current usage. A ready server then shows **Not reporting** instead of **Healthy**. A server with no monitoring service, or with a disabled one, can still read **Healthy**: Vito has no usage figures for it.
 
 Failed deployments, expiring certificates and held-back packages are listed under [Needs attention](#needs-attention) but do not change the status of the server. A server that is still installing is not counted in any of the three.
 

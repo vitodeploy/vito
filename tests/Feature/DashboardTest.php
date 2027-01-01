@@ -119,6 +119,16 @@ function vitoPestFeatureDashboardTestServerCertificate(Server $server, Carbon $e
     ]);
 }
 
+function vitoPestFeatureDashboardTestAgent(Server $server, Carbon $updatedAt, ServiceStatus $status = ServiceStatus::READY): Service
+{
+    return Service::factory()->vitoAgent()->create([
+        'server_id' => $server->id,
+        'status' => $status,
+        'created_at' => $updatedAt,
+        'updated_at' => $updatedAt,
+    ]);
+}
+
 function vitoPestFeatureDashboardTestUnhealthyServer(Project $project, string $name): Server
 {
     $server = Server::factory()->create(['project_id' => $project->id, 'name' => $name]);
@@ -436,6 +446,123 @@ test('stale and missing metrics are null and left out of the averages', function
         ->and(array_column($overview['attention'], 'title'))->toBe(['Reboot required']);
 });
 
+test('a monitored server without recent readings is not reporting', function (string $service): void {
+    vitoPestFeatureDashboardTestAgent($this->server, now()->subDays(30))->update(['name' => $service, 'updated_at' => now()->subDays(30)]);
+    vitoPestFeatureDashboardTestMetric($this->server, now()->subHours(3), ['disk_used' => 95000]);
+
+    $overview = vitoPestFeatureDashboardTestOverview($this->server->project);
+
+    expect($overview['attention'])->toBe([[
+        'key' => "not-reporting-{$this->server->id}",
+        'tone' => 'warning',
+        'title' => 'Not reporting',
+        'detail' => 'No reading in the last 15 minutes',
+        'server' => $this->server->name,
+        'at' => now()->subHours(3)->toIso8601String(),
+        'at_is_minimum' => false,
+        'href' => "/servers/{$this->server->id}/monitoring",
+    ]])
+        ->and($overview['attention_counts'])->toBe(['critical' => 0, 'warning' => 1, 'servers' => 1])
+        ->and($overview['server_counts'])->toBe(['critical' => 0, 'warning' => 1, 'healthy' => 0])
+        ->and($overview['servers'][0]['tone'])->toBe('warning')
+        ->and($overview['servers'][0]['badges'])->toBe([['tone' => 'warning', 'label' => 'Not reporting']]);
+})->with(['vito-agent', 'remote-monitor']);
+
+test('a monitored server that never reported is not reporting', function (): void {
+    vitoPestFeatureDashboardTestAgent($this->server, now()->subMinutes(16));
+
+    $overview = vitoPestFeatureDashboardTestOverview($this->server->project);
+
+    expect($overview['attention'])->toHaveCount(1)
+        ->and($overview['attention'][0])->toMatchArray([
+            'title' => 'Not reporting',
+            'detail' => 'No readings stored',
+            'at' => now()->subMinutes(16)->toIso8601String(),
+        ]);
+});
+
+test('a server stops reporting at exactly 15 minutes', function (bool $hasMetric, int $seconds, bool $flagged): void {
+    vitoPestFeatureDashboardTestAgent($this->server, $hasMetric ? now()->subDays(30) : now()->subSeconds($seconds));
+    if ($hasMetric) {
+        vitoPestFeatureDashboardTestMetric($this->server, now()->subSeconds($seconds));
+    }
+
+    $overview = vitoPestFeatureDashboardTestOverview($this->server->project);
+    $hasFigures = $hasMetric && ! $flagged;
+
+    expect(array_column($overview['attention'], 'title'))->toBe($flagged ? ['Not reporting'] : [])
+        ->and($overview['servers'][0]['cpu'])->toBe($hasFigures ? 20.0 : null)
+        ->and($overview['servers'][0]['disk'])->toBe($hasFigures ? 40.0 : null);
+})->with([
+    'reading at 15:00' => [true, 900, true],
+    'reading at 14:59' => [true, 899, false],
+    'installed at 15:00' => [false, 900, true],
+    'installed at 14:59' => [false, 899, false],
+]);
+
+test('a server that should not be reporting is not flagged', function (ServerStatus $status, ?ServiceStatus $agent): void {
+    $this->server->update(['status' => $status]);
+    vitoPestFeatureDashboardTestMetric($this->server, now()->subHours(3));
+    if ($agent !== null) {
+        vitoPestFeatureDashboardTestAgent($this->server, now()->subDays(30), $agent);
+    }
+
+    $overview = vitoPestFeatureDashboardTestOverview($this->server->project);
+
+    expect($overview['attention'])->toBe([])
+        ->and(array_column($overview['servers'][0]['badges'], 'label'))->not->toContain('Not reporting');
+})->with([
+    'no monitoring service' => [ServerStatus::READY, null],
+    'disabled service' => [ServerStatus::READY, ServiceStatus::DISABLED],
+    'disconnected' => [ServerStatus::DISCONNECTED, ServiceStatus::READY],
+    'installing' => [ServerStatus::INSTALLING, ServiceStatus::READY],
+    'installation failed' => [ServerStatus::INSTALLATION_FAILED, ServiceStatus::READY],
+    'updating' => [ServerStatus::UPDATING, ServiceStatus::READY],
+]);
+
+test('a monitoring service that does not feed the metrics table is not flagged', function (): void {
+    Service::factory()->vitoAgent()->create([
+        'server_id' => $this->server->id,
+        'name' => 'plugin-monitor',
+        'created_at' => now()->subDays(30),
+        'updated_at' => now()->subDays(30),
+    ]);
+
+    $overview = vitoPestFeatureDashboardTestOverview($this->server->project);
+
+    expect($overview['attention'])->toBe([])
+        ->and($overview['servers'][0]['tone'])->toBe('success');
+});
+
+test('a stopped agent is listed once', function (): void {
+    vitoPestFeatureDashboardTestAgent($this->server, now()->subDay(), ServiceStatus::STOPPED);
+    vitoPestFeatureDashboardTestMetric($this->server, now()->subHours(3));
+
+    $overview = vitoPestFeatureDashboardTestOverview($this->server->project);
+
+    expect(array_column($overview['attention'], 'title'))->toBe(['Service stopped'])
+        ->and($overview['servers'][0]['tone'])->toBe('danger');
+});
+
+test('not reporting comes after critical problems and before other warnings', function (): void {
+    vitoPestFeatureDashboardTestAgent($this->server, now()->subDays(30));
+    vitoPestFeatureDashboardTestMetric($this->server, now()->subHours(3));
+    vitoPestFeatureDashboardTestPackages($this->server, [['name' => 'curl', 'security' => true]]);
+    $this->server->services()->where('name', 'redis')->update(['status' => ServiceStatus::STOPPED]);
+
+    $overview = vitoPestFeatureDashboardTestOverview($this->server->project);
+
+    expect(array_column($overview['attention'], 'title'))->toBe(['Service stopped', 'Not reporting', 'Security updates pending'])
+        ->and($overview['servers'][0]['tone'])->toBe('danger');
+});
+
+test('a recent change to the monitoring service does not hide an old reading', function (): void {
+    vitoPestFeatureDashboardTestAgent($this->server, now()->subMinute());
+    vitoPestFeatureDashboardTestMetric($this->server, now()->subHours(3));
+
+    expect(array_column(vitoPestFeatureDashboardTestOverview($this->server->project)['attention'], 'title'))->toBe(['Not reporting']);
+});
+
 test('an unready server or site only emits links that open', function (ServerStatus $serverStatus, SiteStatus $siteStatus): void {
     $project = $this->server->project;
     $server = vitoPestFeatureDashboardTestUnhealthyServer($project, 'app-01');
@@ -625,11 +752,21 @@ test('the query count does not grow with the number of servers and a second call
         return count(DB::getQueryLog());
     };
 
+    $stale = function (Project $project, string $name): void {
+        $server = Server::factory()->create(['project_id' => $project->id, 'name' => $name]);
+        vitoPestFeatureDashboardTestAgent($server, now()->subDays(30));
+        foreach ([3, 4, 5] as $hours) {
+            vitoPestFeatureDashboardTestMetric($server, now()->subHours($hours));
+        }
+    };
+
     $small = Project::factory()->create();
     vitoPestFeatureDashboardTestUnhealthyServer($small, 'small');
+    $stale($small, 'small-stale');
     $large = Project::factory()->create();
     foreach (range(1, 6) as $number) {
         vitoPestFeatureDashboardTestUnhealthyServer($large, "large-{$number}");
+        $stale($large, "large-stale-{$number}");
     }
 
     expect($count($small))->toBe($count($large));
