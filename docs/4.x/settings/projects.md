@@ -70,5 +70,8 @@ from the provider.
 ## Switching Projects
 
 In the left sidebar you can see the current Project which is already selected in the dropdown. To change it to another
-project just open it and select the project you want to switch to. Then Vito will change your current project and will
-load the selected project's servers.
+project just open it and select the project you want to switch to. Then Vito will change your current project.
+
+A page that covers the whole project, such as the [Dashboard](../dashboard.md) or the servers list, stays open and shows
+the selected project. From a page of a single server, site or other resource, Vito opens the servers list of the selected
+project.

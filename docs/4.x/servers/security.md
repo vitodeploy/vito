@@ -112,7 +112,7 @@ The updates also show up as [server alerts](./overview#server-alerts) at the top
 - **Kernel update needs approval**: kernel updates are pending but not approved. **Review** opens the Updates page.
 - **Kernel update approved**: the server will restart after the next update run. Provides an **Update & restart** action.
 
-The [Dashboard](../dashboard.md#needs-attention) also shows these, together with those of your other servers. Security updates that the next run installs appear as **Security updates pending**. A held-back package you have not approved appears under **Packages held back**, even if it is a security update. Kernel updates are not listed there; the note of the **Reboot required** tile counts them.
+The [Dashboard](../dashboard.md#needs-attention) sums these up for all servers in the project. Security updates that the next run installs appear as **Security updates pending**. A held-back package you have neither approved nor ignored appears under **Packages held back**, even if it is a security update. Other regular updates are only counted, in the **Pending updates** tile and the **Servers** table. Kernel updates are not listed either; the note of the **Reboot required** tile counts them.
 
 ### Notifications
 

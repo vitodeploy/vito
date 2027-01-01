@@ -6,7 +6,7 @@ Here are a list of features that Vito provides:
 
 ## Dashboard
 
-The [Dashboard](/docs/4.x/dashboard) shows the health of every server and site in a project on one page: open problems, resource usage, pending updates and expiring certificates.
+The [Dashboard](/docs/4.x/dashboard) shows the health of every server and site in a project on one page: common problems, resource usage, pending updates and expiring certificates.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/dashboard/dashboard.dark.webp" />
