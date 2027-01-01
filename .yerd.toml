@@ -4,8 +4,13 @@
 # No `name` on purpose: the site takes the name of your folder, so a checkout
 # in `vito` is served at vito.test and one in `vito4` at vito4.test.
 #
-# Settings you change in Yerd are saved to .yerd.local.toml, which is not
-# committed. Use it for a second checkout that needs another WebSocket port.
+# Site settings you change in Yerd (PHP, HTTPS, idle timeout, proxy rules) are
+# saved to .yerd.local.toml, which is not committed. Process changes are kept
+# by Yerd itself, in neither file, and `yerd init` resets them to this file.
+#
+# A second checkout needs another WebSocket port: in Yerd, change the `/ws`
+# rule and the `ws` process (`ws:serve --port=...` and its ready port), then
+# set WS_PORT in .env to the same port.
 
 php = "8.5"
 secure = true
@@ -33,7 +38,8 @@ command = "php artisan ws:serve"
 ready = { tcp = 8085 }
 
 # Restarts Horizon when PHP code, config or .env changes. Needs `npm install`
-# for chokidar; the watched paths are `watch` in config/horizon.php.
+# for chokidar; the watched paths are Horizon's defaults unless you add a
+# `watch` list to config/horizon.php.
 [[processes]]
 name = "horizon"
 command = "php artisan horizon:listen"
