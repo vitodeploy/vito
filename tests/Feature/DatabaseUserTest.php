@@ -1583,6 +1583,25 @@ test('clickhouse user permissions become grants', function (string $permission, 
     'admin' => ['admin', 'ALL'],
 ]);
 
+test('changing the permission of an unlinked clickhouse user revokes its grants', function () {
+    $this->actingAs($this->user);
+    $clickhouse = vitoPestFeatureDatabaseUserTestAddClickhouse();
+    $user = DatabaseUser::factory()->create(['server_id' => $this->server, 'service_id' => $clickhouse->id, 'username' => 'ch_user', 'host' => '', 'databases' => [], 'permission' => 'read']);
+    $other = DatabaseUser::factory()->create(['server_id' => $this->server, 'username' => 'my_user', 'databases' => [], 'permission' => 'read']);
+    SSH::fake();
+
+    $this->put(route('database-users.update', ['server' => $this->server, 'databaseUser' => $other]), ['permission' => 'write'])
+        ->assertSessionDoesntHaveErrors();
+    SSH::assertNotExecutedContains('REVOKE');
+
+    $this->put(route('database-users.update', ['server' => $this->server, 'databaseUser' => $user]), ['permission' => 'write'])
+        ->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains('REVOKE ALL ON *.* FROM `ch_user`');
+    SSH::assertNotExecutedContains('GRANT');
+    expect($user->refresh()->permission->value)->toBe('write');
+});
+
 test('clickhouse password changes send only the hash and never log a failed query', function () {
     $this->actingAs($this->user);
     $clickhouse = vitoPestFeatureDatabaseUserTestAddClickhouse();

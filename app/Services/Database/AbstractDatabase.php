@@ -57,6 +57,11 @@ abstract class AbstractDatabase extends AbstractService implements Database
         return true;
     }
 
+    public function hasUnlistedGrants(): bool
+    {
+        return false;
+    }
+
     public function reservedNames(): array
     {
         return [];

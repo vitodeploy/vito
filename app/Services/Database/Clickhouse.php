@@ -48,6 +48,11 @@ class Clickhouse extends AbstractDatabase implements HasLogs, SupportsNetworking
         return false;
     }
 
+    public function hasUnlistedGrants(): bool
+    {
+        return true;
+    }
+
     public function reservedNames(): array
     {
         return array_values(array_unique([...$this->systemDbs, ...$this->systemUsers]));

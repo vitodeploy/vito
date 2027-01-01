@@ -171,7 +171,8 @@ Users can have the following permissions:
 When Sync finds a ClickHouse user that was created outside Vito, it lists a database as linked only if the user can
 `SELECT` from the whole database, and it sets the permission to the lowest level the user holds across those databases.
 Grants on single tables or columns, and global grants, are not shown. Linking the user or changing its permission in Vito
-replaces all of its grants with the ones listed above.
+replaces all of its grants with the ones listed above. Changing the permission of a user with no linked database removes
+all of its grants.
 
 ## Link user to database
 

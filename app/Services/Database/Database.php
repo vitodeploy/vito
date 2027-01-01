@@ -13,6 +13,8 @@ interface Database extends ServiceInterface
 
     public function usesCharsets(): bool;
 
+    public function hasUnlistedGrants(): bool;
+
     /**
      * The database names and usernames that belong to the engine itself.
      *

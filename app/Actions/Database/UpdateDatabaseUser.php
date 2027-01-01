@@ -137,12 +137,16 @@ class UpdateDatabaseUser
 
     private function updatePermissions(DatabaseUser $databaseUser, Service $service, string $oldHost, ?string $newHost): void
     {
-        if (count($databaseUser->databases) === 0) {
-            return;
-        }
-
         /** @var Database $databaseHandler */
         $databaseHandler = $service->handler();
+
+        if (count($databaseUser->databases) === 0) {
+            if ($databaseHandler->hasUnlistedGrants()) {
+                $databaseHandler->unlink($databaseUser->username, $oldHost);
+            }
+
+            return;
+        }
 
         $databaseHandler->unlink($databaseUser->username, $oldHost);
 
