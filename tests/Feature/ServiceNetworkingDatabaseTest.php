@@ -8,6 +8,8 @@ use App\Models\Service;
 use App\Support\Testing\SSHFake;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
 
@@ -30,7 +32,8 @@ test('enable mysql networking', function () {
     expect($service->secret)->toBeNull();
 
     SSH::assertExecutedContains('sudo mkdir -p /etc/mysql/mysql.conf.d');
-    SSH::assertExecutedContains('sudo cp /etc/mysql/mysql.conf.d/zz-vito-networking.cnf /etc/mysql/mysql.conf.d/zz-vito-networking.cnf.vito.bak');
+    SSH::assertExecutedContains('sudo cp /etc/mysql/mysql.conf.d/zz-vito-networking.cnf /etc/mysql/mysql.conf.d/zz-vito-networking.cnf.vito.bak.tmp');
+    SSH::assertExecutedContains('sudo mv /etc/mysql/mysql.conf.d/zz-vito-networking.cnf.vito.bak.tmp /etc/mysql/mysql.conf.d/zz-vito-networking.cnf.vito.bak');
     SSH::assertExecutedContains('printf \'[mysqld]\nbind-address = %s\n\' \'*\' | sudo tee /etc/mysql/mysql.conf.d/zz-vito-networking.cnf > /dev/null');
     SSH::assertExecutedContains('printf \'loose-mysqlx-bind-address = %s\n\' \'*\' | sudo tee -a /etc/mysql/mysql.conf.d/zz-vito-networking.cnf > /dev/null');
     SSH::assertExecutedContains('sudo systemctl restart mysql');
@@ -62,6 +65,8 @@ test('disable mysql networking', function () {
     SSH::assertExecutedContains('printf \'loose-mysqlx-bind-address = %s\n\' \'127.0.0.1\' | sudo tee -a /etc/mysql/mysql.conf.d/zz-vito-networking.cnf > /dev/null');
     SSH::assertExecutedContains('sudo systemctl restart mysql');
     SSH::assertNotExecutedContains('0.0.0.0');
+    SSH::assertNotExecutedContains('.vito.bak.tmp', 'Disable must not need space for a backup.');
+    SSH::assertExecutedContains('sudo rm -f /etc/mysql/mysql.conf.d/zz-vito-networking.cnf.vito.attempt');
 });
 
 test('enable mysql networking tolerates a disabled x plugin', function () {
@@ -103,7 +108,7 @@ test('enable mysql networking fails when the x plugin stays local', function () 
     expect($service->type_data['networking'])->toBeFalse();
     expect($service->type_data['networking_failed'])->toBeTrue();
 
-    SSH::assertExecutedContains('sudo rm -f /etc/mysql/mysql.conf.d/zz-vito-networking.cnf');
+    SSH::assertExecutedContains("sudo rm -f /etc/mysql/mysql.conf.d/zz-vito-networking.cnf\n");
 });
 
 test('enable mariadb networking does not manage the x plugin', function () {
@@ -150,6 +155,8 @@ test('disable mariadb networking', function () {
 
     SSH::assertExecutedContains('printf \'[mysqld]\nbind-address = %s\n\' \'127.0.0.1\' | sudo tee /etc/mysql/mariadb.conf.d/zz-vito-networking.cnf > /dev/null');
     SSH::assertNotExecutedContains('loose-mysqlx-bind-address');
+    SSH::assertNotExecutedContains('.vito.bak.tmp', 'Disable must not need space for a backup.');
+    SSH::assertExecutedContains('sudo rm -f /etc/mysql/mariadb.conf.d/zz-vito-networking.cnf.vito.attempt');
 });
 
 test('enable postgresql networking', function () {
@@ -169,8 +176,10 @@ test('enable postgresql networking', function () {
     expect($service->type_data['networking'])->toBeTrue();
     expect($service->status)->toEqual(ServiceStatus::READY);
 
-    SSH::assertExecutedContains('sudo cp /etc/postgresql/16/main/postgresql.conf /etc/postgresql/16/main/postgresql.conf.vito.bak');
-    SSH::assertExecutedContains('sudo cp /etc/postgresql/16/main/pg_hba.conf /etc/postgresql/16/main/pg_hba.conf.vito.bak');
+    SSH::assertExecutedContains('sudo cp /etc/postgresql/16/main/postgresql.conf /etc/postgresql/16/main/postgresql.conf.vito.bak.tmp');
+    SSH::assertExecutedContains('sudo mv /etc/postgresql/16/main/postgresql.conf.vito.bak.tmp /etc/postgresql/16/main/postgresql.conf.vito.bak');
+    SSH::assertExecutedContains('sudo cp /etc/postgresql/16/main/pg_hba.conf /etc/postgresql/16/main/pg_hba.conf.vito.bak.tmp');
+    SSH::assertExecutedContains('sudo mv /etc/postgresql/16/main/pg_hba.conf.vito.bak.tmp /etc/postgresql/16/main/pg_hba.conf.vito.bak');
     SSH::assertExecutedContains('sudo grep -Eq \'^[[:space:]]*include_dir[[:space:]]*=\' /etc/postgresql/16/main/postgresql.conf || printf "\ninclude_dir = \'conf.d\'\n" | sudo tee -a /etc/postgresql/16/main/postgresql.conf > /dev/null');
     SSH::assertExecutedContains('sudo mkdir -p /etc/postgresql/16/main/conf.d');
     SSH::assertExecutedContains('printf "listen_addresses = \'%s\'\n" \'*\' | sudo tee /etc/postgresql/16/main/conf.d/zz-vito-networking.conf > /dev/null');
@@ -205,7 +214,9 @@ test('disable postgresql networking', function () {
     SSH::assertExecutedContains('sudo sed -i \'/^# BEGIN VITO NETWORKING$/,/^# END VITO NETWORKING$/d\' /etc/postgresql/16/main/pg_hba.conf');
     SSH::assertExecutedContains('sudo systemctl restart postgresql');
     SSH::assertNotExecutedContains('scram-sha-256', 'The managed pg_hba block must not be written back on disable.');
-    SSH::assertNotExecutedContains('sudo rm -f /etc/postgresql/16/main/conf.d/zz-vito-networking.conf', 'Disable rewrites the drop-in instead of deleting it.');
+    SSH::assertNotExecutedContains("sudo rm -f /etc/postgresql/16/main/conf.d/zz-vito-networking.conf\n", 'Disable rewrites the drop-in instead of deleting it.');
+    SSH::assertNotExecutedContains('.vito.bak.tmp', 'Disable must not need space for a backup.');
+    SSH::assertExecutedContains('sudo rm -f /etc/postgresql/16/main/postgresql.conf.vito.attempt');
 });
 
 test('enable networking skips the restart when the service is not running', function (string $name, string $version) {
@@ -252,7 +263,7 @@ test('failed mysql enable rolls back the drop in and marks the service as failed
     expect($service->type_data['networking'])->toBeFalse();
     expect($service->type_data['networking_failed'])->toBeTrue();
 
-    SSH::assertExecutedContains('sudo rm -f /etc/mysql/mysql.conf.d/zz-vito-networking.cnf');
+    SSH::assertExecutedContains("sudo rm -f /etc/mysql/mysql.conf.d/zz-vito-networking.cnf\n");
     $this->assertDatabaseHas('server_logs', [
         'server_id' => $this->server->id,
         'type' => 'enable-networking-failed',
@@ -320,7 +331,7 @@ test('failed postgresql enable restores both backups', function () {
 
     SSH::assertExecutedContains('sudo cp /etc/postgresql/16/main/postgresql.conf.vito.bak /etc/postgresql/16/main/postgresql.conf');
     SSH::assertExecutedContains('sudo cp /etc/postgresql/16/main/pg_hba.conf.vito.bak /etc/postgresql/16/main/pg_hba.conf');
-    SSH::assertExecutedContains('sudo rm -f /etc/postgresql/16/main/conf.d/zz-vito-networking.conf');
+    SSH::assertExecutedContains("sudo rm -f /etc/postgresql/16/main/conf.d/zz-vito-networking.conf\n");
 });
 
 test('failed postgresql config write rolls back the drop in', function () {
@@ -449,6 +460,122 @@ test('resource supports networking', function (string $name, string $version) {
     expect($payload['networking_enabled'])->toBeFalse();
 })->with('databases');
 
+test('rollback ignores a backup from an earlier attempt', function (string $name, string $version, array $files, ?string $marker) {
+    [$root, , $rollback] = vitoPestFeatureServiceNetworkingDatabaseTestFailedEnable($name, $version, $files);
+    $this->beforeApplicationDestroyed(fn () => File::deleteDirectory($root));
+
+    foreach ($files as $file) {
+        File::put($root.$file, 'closed');
+        File::put($root.$file.'.vito.bak', 'open');
+    }
+
+    if ($marker !== null) {
+        File::put($root.$files[0].'.vito.attempt', $marker."\n");
+    }
+
+    expect(vitoPestRunNetworkingScript($rollback, $root))->toBe(0);
+
+    foreach ($files as $file) {
+        expect(File::get($root.$file))->toBe('closed');
+    }
+})->with('networkingFiles')->with(['no marker' => [null], 'marker of another attempt' => ['anotherAttempt00']]);
+
+test('an incomplete backup leaves the config alone', function (string $name, string $version, array $files) {
+    [$root, $write, $rollback] = vitoPestFeatureServiceNetworkingDatabaseTestFailedEnable($name, $version, $files);
+    $this->beforeApplicationDestroyed(fn () => File::deleteDirectory($root));
+
+    foreach ($files as $failing) {
+        foreach ($files as $file) {
+            File::put($root.$file, 'closed');
+        }
+
+        expect(vitoPestRunNetworkingScript($write, $root, $failing))->not->toBe(0)
+            ->and(vitoPestRunNetworkingScript($rollback, $root))->toBe(0);
+
+        foreach ($files as $file) {
+            expect(File::get($root.$file))->toBe('closed');
+        }
+    }
+})->with('networkingFiles');
+
+test('rollback restores the pre-attempt state', function (string $name, string $version, array $files, bool $optionalExists) {
+    [$root, $write, $rollback] = vitoPestFeatureServiceNetworkingDatabaseTestFailedEnable($name, $version, $files);
+    $this->beforeApplicationDestroyed(fn () => File::deleteDirectory($root));
+    $existing = $optionalExists ? $files : array_slice($files, 0, -1);
+
+    foreach ($existing as $file) {
+        File::put($root.$file, 'closed');
+    }
+
+    expect(vitoPestRunNetworkingScript($write, $root))->toBe(0);
+
+    foreach ($files as $file) {
+        expect(File::get($root.$file))->not->toBe('closed');
+    }
+
+    expect(vitoPestRunNetworkingScript($rollback, $root))->toBe(0);
+
+    foreach ($existing as $file) {
+        expect(File::get($root.$file))->toBe('closed');
+    }
+
+    expect(File::exists($root.last($files)))->toBe($optionalExists);
+})->with('networkingFiles')->with(['optional file exists' => [true], 'optional file missing' => [false]]);
+
+test('rollback does not reopen a service that was disabled after the attempt', function () {
+    $file = '/etc/mysql/mysql.conf.d/zz-vito-networking.cnf';
+    [$root, $write, $rollback] = vitoPestFeatureServiceNetworkingDatabaseTestFailedEnable('mysql', '8.4', [$file]);
+    $this->beforeApplicationDestroyed(fn () => File::deleteDirectory($root));
+
+    SSH::fake();
+
+    $this->postJson(route('services.networking.disable', [
+        'server' => $this->server,
+        'service' => $this->server->services()->where('name', 'mysql')->firstOrFail()->id,
+    ]))->assertNoContent();
+
+    $disable = collect(SSH::getExecutedCommands())->firstOrFail(fn (string $command): bool => str_contains($command, $file));
+
+    File::put($root.$file, 'open');
+
+    expect(vitoPestRunNetworkingScript($write, $root))->toBe(0)
+        ->and(vitoPestRunNetworkingScript($disable, $root))->toBe(0);
+
+    $closed = File::get($root.$file);
+
+    expect($closed)->toContain('bind-address = 127.0.0.1')
+        ->and(vitoPestRunNetworkingScript($rollback, $root))->toBe(0)
+        ->and(File::get($root.$file))->toBe($closed);
+});
+
+/**
+ * @param  array<int, string>  $files
+ * @return array{string, string, string}
+ */
+function vitoPestFeatureServiceNetworkingDatabaseTestFailedEnable(string $name, string $version, array $files): array
+{
+    test()->actingAs(test()->user);
+    $service = vitoPestFeatureServiceNetworkingDatabaseTestDatabaseService($name, $version);
+
+    SSH::fake("Active: active\n127.0.0.1");
+
+    test()->postJson(route('services.networking.enable', [
+        'server' => test()->server,
+        'service' => $service->id,
+    ]))->assertNoContent();
+
+    $root = sys_get_temp_dir().'/vito-networking-'.Str::random(16);
+
+    foreach ($files as $file) {
+        File::ensureDirectoryExists(dirname($root.$file));
+    }
+
+    return [
+        $root,
+        ...array_values(array_filter(SSH::getExecutedCommands(), fn (string $command): bool => str_contains($command, '.vito.attempt'))),
+    ];
+}
+
 function vitoPestFeatureServiceNetworkingDatabaseTestDatabaseService(string $name, string $version): Service
 {
     test()->server->services()->where('type', 'database')->delete();
@@ -470,5 +597,19 @@ dataset('databases', function () {
         ['mysql', '8.4'],
         ['mariadb', '11.4'],
         ['postgresql', '16'],
+    ];
+});
+
+/**
+ * @return array<string, array{string, string, array<int, string>}>
+ */
+dataset('networkingFiles', function () {
+    return [
+        'mysql' => ['mysql', '8.4', ['/etc/mysql/mysql.conf.d/zz-vito-networking.cnf']],
+        'postgresql' => ['postgresql', '16', [
+            '/etc/postgresql/16/main/postgresql.conf',
+            '/etc/postgresql/16/main/pg_hba.conf',
+            '/etc/postgresql/16/main/conf.d/zz-vito-networking.conf',
+        ]],
     ];
 });

@@ -1,3 +1,5 @@
+sudo rm -f {{ $conf }}.vito.attempt
+
 if sudo test -f {{ $conf }}; then
     sudo cp {{ $conf }} {{ $conf }}.vito.bak
 fi

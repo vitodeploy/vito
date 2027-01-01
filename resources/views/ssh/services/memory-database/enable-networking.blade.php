@@ -1,16 +1,18 @@
-if sudo test -f {{ $conf }}; then
-    sudo cp {{ $conf }} {{ $conf }}.vito.bak
+sudo cp {{ $conf }} {{ $conf }}.vito.bak.tmp
+sudo mv {{ $conf }}.vito.bak.tmp {{ $conf }}.vito.bak
+
+if sudo test -f {{ $include }}; then
+    sudo cp {{ $include }} {{ $include }}.vito.bak.tmp
+    sudo mv {{ $include }}.vito.bak.tmp {{ $include }}.vito.bak
+else
+    sudo rm -f {{ $include }}.vito.bak
 fi
+
+printf '%s\n' '{{ $attempt }}' | sudo tee {{ $conf }}.vito.attempt > /dev/null
 
 sudo sed -i -E 's/^([[:space:]]*bind[[:space:]]+)(0\.0\.0\.0|\*).*$/\1127.0.0.1/' {{ $conf }}
 
 [ -n "$(sudo tail -c1 {{ $conf }})" ] && printf '\n' | sudo tee -a {{ $conf }} > /dev/null || true
-
-if sudo test -f {{ $include }}; then
-    sudo cp {{ $include }} {{ $include }}.vito.bak
-else
-    sudo rm -f {{ $include }}.vito.bak
-fi
 
 sudo install -o {{ $owner }} -g {{ $owner }} -m 600 /dev/null {{ $include }}
 

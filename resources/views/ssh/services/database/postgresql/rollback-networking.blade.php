@@ -1,9 +1,10 @@
-if sudo test -f {{ $conf }}.vito.bak; then
+if [ "$(sudo cat {{ $conf }}.vito.attempt 2>/dev/null)" = '{{ $attempt }}' ]; then
     sudo cp {{ $conf }}.vito.bak {{ $conf }}
-fi
-
-if sudo test -f {{ $hba }}.vito.bak; then
     sudo cp {{ $hba }}.vito.bak {{ $hba }}
-fi
 
-sudo rm -f {{ $dropIn }}
+    if sudo test -f {{ $dropIn }}.vito.bak; then
+        sudo cp {{ $dropIn }}.vito.bak {{ $dropIn }}
+    else
+        sudo rm -f {{ $dropIn }}
+    fi
+fi

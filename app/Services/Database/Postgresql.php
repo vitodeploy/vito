@@ -84,11 +84,12 @@ class Postgresql extends AbstractDatabase implements HasLogs, SupportsNetworking
     /**
      * @throws SSHError
      */
-    protected function writeNetworkingConfig(bool $enable): void
+    protected function writeNetworkingConfig(bool $enable, string $attempt): void
     {
         $this->service->server->ssh()->exec(
             view($this->getNetworkingScriptView('write-networking'), [
                 ...$this->networkingScriptData(),
+                'attempt' => $attempt,
                 'address' => $enable ? '*' : 'localhost',
                 'open' => $enable,
             ]),
@@ -99,10 +100,13 @@ class Postgresql extends AbstractDatabase implements HasLogs, SupportsNetworking
     /**
      * @throws SSHError
      */
-    protected function runNetworkingRollback(): void
+    protected function runNetworkingRollback(string $attempt): void
     {
         $this->service->server->ssh()->exec(
-            view($this->getNetworkingScriptView('rollback-networking'), $this->networkingScriptData()),
+            view($this->getNetworkingScriptView('rollback-networking'), [
+                ...$this->networkingScriptData(),
+                'attempt' => $attempt,
+            ]),
             'rollback-postgresql-networking'
         );
     }
