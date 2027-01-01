@@ -123,7 +123,11 @@ WS_PORT=8086
 SESSION_COOKIE=vito_second_session
 ```
 
-`REDIS_PREFIX` also separates the cache. Run `php artisan config:clear` after changing them.
+`REDIS_PREFIX` also separates the cache.
+
+After changing them, run `php artisan config:clear` and restart Horizon and the WebSocket server if they are already
+running. A running process keeps the values it started with, so until it restarts Horizon still uses the old prefixes
+and can take another checkout's jobs. `horizon:listen` restarts Horizon by itself when `.env` changes.
 
 `WS_PORT` tells Vito where to send live updates. It does not move the WebSocket server: `ws:serve` listens on `8085`
 unless you pass `--port`. How you pass it depends on how you run the checkout.
