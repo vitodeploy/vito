@@ -9,6 +9,7 @@ import { pages, type Shot, type Step, type Theme } from './shots';
 const SCREENSHOTS_NOW = parseEnv(readFileSync(resolve(ROOT, '.env.screenshots'), 'utf8')).SCREENSHOTS_NOW as string;
 const SIZE_BUDGET = 300 * 1024;
 const NO_MOTION = '*,*::before,*::after{animation:none!important;transition:none!important}';
+const NO_DEV_BADGE = '.aspect-square>.bg-yellow-400{display:none!important}';
 
 async function runStep(page: Page, step: Step): Promise<void> {
   if ('click' in step) {
@@ -74,7 +75,7 @@ for (const docPage of pages) {
               document.head.appendChild(style);
             });
           },
-          [theme, NO_MOTION],
+          [theme, NO_MOTION + NO_DEV_BADGE],
         );
 
         for (const mock of shot.mocks ?? []) {

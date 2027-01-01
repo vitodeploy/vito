@@ -22,7 +22,8 @@ npm --prefix scripts/screenshots run capture -- --project=dark      # one theme
 Each run:
 
 1. Recreates `storage/screenshots.sqlite` and seeds it with `ScreenshotsSeeder` (`APP_ENV=screenshots`, see `.env.screenshots`).
-2. Starts `php artisan serve` on port 8799, captures every shot, then stops the server.
+2. Starts `php artisan serve` on port 8799, captures every shot, then stops the server. Animations and the **DEV** badge on the logo
+   are hidden.
 3. Writes `docs/4.x/images/<section>/<id>.<light|dark>.webp`, the HTML contact sheet at `output/report/index.html` and the
    machine-readable report at `output/results.json`.
 

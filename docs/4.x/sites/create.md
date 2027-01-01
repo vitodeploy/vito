@@ -7,7 +7,7 @@ menu.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/sites/sites-list.dark.webp" />
-  <img src="../images/sites/sites-list.light.webp" alt="Sites on a server" width="1024" height="317" loading="lazy" />
+  <img src="../images/sites/sites-list.light.webp" alt="Sites on a server" width="1024" height="545" loading="lazy" />
 </picture>
 
 Vito allows you to see all the sites in a project (main menu) or sites in a specific server (server's own menu).

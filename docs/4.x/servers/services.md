@@ -40,6 +40,8 @@ To add more services, you can develop a plugin for Vito. You can find more infor
 - Disable
 - Uninstall
 
+Services that are stopped or have failed appear on the [Dashboard](../dashboard.md#needs-attention).
+
 ## Edit Service Configuration
 
 For many services, Vito lets you edit the main configuration file directly from the dashboard. Open the service's `Config` action to view and edit files such as:

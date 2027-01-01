@@ -13,7 +13,7 @@ export type Shot = {
   themes?: Theme[];
   settle?: boolean;
   mocks?: { url: string; json: unknown }[];
-  status: 'approved' | 'approved';
+  status: 'draft' | 'approved';
 };
 
 export type ShotPage = {
@@ -205,6 +205,52 @@ const STATS_FIXTURE = {
 };
 
 export const pages: ShotPage[] = [
+  {
+    doc: 'dashboard',
+    shots: [
+      {
+        id: 'dashboard',
+        route: '/',
+        alt: 'The Dashboard with summary tiles, open problems, fleet resources, servers and sites',
+        crop: { clip: { x: 0, y: 0, width: 1328, height: 1640 } },
+        viewport: { width: 1328, height: 1640 },
+        settle: true,
+        status: 'approved',
+      },
+      {
+        id: 'dashboard-needs-attention',
+        route: '/',
+        alt: 'Open problems sorted by severity, each with its server and age',
+        crop: { selector: '[data-slot="card"]:has(h2:text-is("Needs attention"))' },
+        settle: true,
+        status: 'approved',
+      },
+      {
+        id: 'dashboard-fleet-resources',
+        route: '/?range=7d',
+        alt: 'Average CPU, memory and disk usage of all servers over the last 7 days',
+        crop: { selector: '[data-slot="card"]:has(h2:text-is("Fleet resources"))' },
+        settle: true,
+        status: 'approved',
+      },
+      {
+        id: 'dashboard-servers',
+        route: '/',
+        alt: 'The Servers table with usage, pending updates and status badges',
+        crop: { selector: '[data-slot="card"]:has(h2:text-is("Servers"))' },
+        settle: true,
+        status: 'approved',
+      },
+      {
+        id: 'dashboard-sites',
+        route: '/',
+        alt: 'Sites grouped by server with their status',
+        crop: { selector: '[data-slot="card"]:has(h2:text-is("Sites"))' },
+        settle: true,
+        status: 'approved',
+      },
+    ],
+  },
   {
     doc: 'servers/create',
     shots: [

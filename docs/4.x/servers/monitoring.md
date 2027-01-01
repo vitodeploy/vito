@@ -65,6 +65,8 @@ the data coming from your server.
 VitoAgent sends information to Vito instance once per minute.
 :::
 
+The [Dashboard](../dashboard.md) uses the same metrics to show the resource usage of all servers in the project together.
+
 ## Data Retention
 
 In the `Metrics` page you can modify the data retention time (in days) so Vito will delete older data

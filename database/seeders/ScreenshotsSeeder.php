@@ -56,7 +56,10 @@ use App\Models\Workflow;
 use App\SSH\OS\AptRepositories;
 use App\WorkflowActions\General\Notify;
 use App\WorkflowActions\General\RunCommand;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -92,7 +95,11 @@ class ScreenshotsSeeder extends Seeder
             'ssl_enabled' => true,
         ]);
 
-        $this->extraServers($user, $project);
+        $this->extraServers($user, $project, [
+            ['db-1', 'hetzner', '203.0.113.11', '10.0.0.11'],
+            ['worker-1', 'digitalocean', '203.0.113.12', '10.0.0.12'],
+            ['cache-1', 'vultr', '203.0.113.13', '10.0.0.13'],
+        ]);
         $this->autoUpdates($project);
         $this->pinLogNames($project);
         $this->deployments($site);
@@ -105,6 +112,7 @@ class ScreenshotsSeeder extends Seeder
         $this->projectResources($user, $project, $server);
         $this->network($project);
         $this->application($project, $server);
+        $this->fleet($user, $project);
 
         File::put(
             storage_path(config('core.ssh_public_key_name')),
@@ -132,14 +140,11 @@ class ScreenshotsSeeder extends Seeder
         ]);
     }
 
-    private function extraServers(User $user, Project $project): void
+    /**
+     * @param  list<array{string, string, string, string}>  $servers
+     */
+    private function extraServers(User $user, Project $project, array $servers): void
     {
-        $servers = [
-            ['db-1', 'hetzner', '203.0.113.11', '10.0.0.11'],
-            ['worker-1', 'digitalocean', '203.0.113.12', '10.0.0.12'],
-            ['cache-1', 'vultr', '203.0.113.13', '10.0.0.13'],
-        ];
-
         foreach ($servers as [$name, $provider, $ip, $localIp]) {
             /** @var Server $server */
             $server = Server::factory()->create([
@@ -169,28 +174,33 @@ class ScreenshotsSeeder extends Seeder
         ]);
 
         $deployments = [
-            [DeploymentStatus::FINISHED, 'a1b2c3d', 'Add billing export', now()->subHours(2)],
-            [DeploymentStatus::FINISHED, 'e4f5a6b', 'Fix invoice totals', now()->subDay()],
             [DeploymentStatus::FAILED, 'c7d8e9f', 'Upgrade dependencies', now()->subDays(3)],
+            [DeploymentStatus::FINISHED, 'e4f5a6b', 'Fix invoice totals', now()->subDay()],
+            [DeploymentStatus::FINISHED, 'a1b2c3d', 'Add billing export', now()->subHours(2)],
         ];
 
         foreach ($deployments as [$status, $commit, $message, $createdAt]) {
-            Deployment::factory()->create([
-                'site_id' => $site->id,
-                'deployment_script_id' => $site->deploymentScript->id,
-                'log_id' => null,
-                'commit_id' => $commit,
-                'commit_data' => [
-                    'name' => 'Jane Doe',
-                    'email' => 'jane@example.com',
-                    'message' => $message,
-                    'url' => 'https://github.com/acme/app/commit/'.$commit,
-                ],
-                'status' => $status,
-                'created_at' => $createdAt,
-                'updated_at' => $createdAt,
-            ]);
+            $this->deployment($site, $status, $commit, $message, $createdAt);
         }
+    }
+
+    private function deployment(Site $site, DeploymentStatus $status, string $commit, string $message, CarbonInterface $createdAt): void
+    {
+        Deployment::factory()->create([
+            'site_id' => $site->id,
+            'deployment_script_id' => $site->deploymentScript->id,
+            'log_id' => null,
+            'commit_id' => $commit,
+            'commit_data' => [
+                'name' => 'Jane Doe',
+                'email' => 'jane@example.com',
+                'message' => $message,
+                'url' => 'https://github.com/acme/app/commit/'.$commit,
+            ],
+            'status' => $status,
+            'created_at' => $createdAt,
+            'updated_at' => $createdAt,
+        ]);
     }
 
     private function metrics(Server $server): void
@@ -617,5 +627,174 @@ class ScreenshotsSeeder extends Seeder
         foreach ($variables as $key => [$value, $secret]) {
             EnvironmentVariable::factory()->create(['environment_id' => $environment->id, 'key' => $key, 'value' => $value, 'is_secret' => $secret]);
         }
+    }
+
+    private function fleet(User $user, Project $project): void
+    {
+        $this->extraServers($user, $project, [
+            ['app-2', 'aws', '203.0.113.14', '10.0.0.14'],
+            ['staging-1', 'hetzner', '203.0.113.15', '10.0.0.15'],
+        ]);
+
+        $servers = $project->servers()->get()->keyBy('name');
+        foreach (['app-2' => 160, 'staging-1' => 210] as $name => $days) {
+            $servers[$name]->forceFill(['created_at' => now()->subDays($days)])->saveQuietly();
+        }
+        foreach ($servers->where('name', '!=', 'app-1') as $server) {
+            Service::factory()->create(['server_id' => $server->id, 'type' => 'monitoring', 'name' => 'remote-monitor']);
+        }
+        Service::factory()->create(['server_id' => $servers['app-2']->id]);
+        Service::factory()->create(['server_id' => $servers['staging-1']->id]);
+        Service::factory()->create([
+            'server_id' => $servers['db-1']->id,
+            'type' => 'fail2ban',
+            'name' => 'fail2ban',
+            'status' => ServiceStatus::STOPPED,
+            'updated_at' => now()->subMinutes(38),
+        ]);
+
+        $this->fleetMetrics($servers['app-1'], ['cpu' => 8, 'swing' => 16, 'peak' => 14, 'ripple' => 1.5, 'memory' => 58, 'disk' => 38, 'growth' => 2], 70);
+        $this->fleetMetrics($servers['app-2'], ['cpu' => 12, 'swing' => 60, 'peak' => 14, 'ripple' => 3, 'memory' => 59, 'disk' => 47, 'growth' => 2]);
+        $this->fleetMetrics($servers['cache-1'], ['cpu' => 7, 'swing' => 13, 'peak' => 16, 'ripple' => 1, 'memory' => 74, 'disk' => 22, 'growth' => 1]);
+        $this->fleetMetrics($servers['db-1'], ['cpu' => 20, 'swing' => 36, 'peak' => 13, 'ripple' => 3, 'nightly' => 30, 'memory' => 62, 'disk' => 85, 'growth' => 3.6, 'jump' => [200, 2.6]]);
+        $this->fleetMetrics($servers['staging-1'], ['cpu' => 4, 'swing' => 12, 'peak' => 11, 'ripple' => 1.5, 'memory' => 33, 'disk' => 42, 'growth' => 3, 'reboot' => 1560]);
+        $this->fleetMetrics($servers['worker-1'], ['cpu' => 26, 'swing' => 34, 'peak' => 18, 'ripple' => 5, 'memory' => 48, 'disk' => 35, 'growth' => 2]);
+
+        $this->stagingUpdates($servers['staging-1']);
+        $this->fleetSites($servers->all());
+    }
+
+    /**
+     * @param  array{cpu: int, swing: int, peak: int, ripple: float|int, memory: int, disk: int, growth: float|int, nightly?: int, jump?: array{int, float}, reboot?: int}  $profile
+     */
+    private function fleetMetrics(Server $server, array $profile, int $until = 0): void
+    {
+        $recent = $server->metrics()->toBase()->oldest('id')->get()->map(fn (object $row): array => Arr::except((array) $row, 'id'));
+        $server->metrics()->delete();
+
+        [$jumpAt, $jump] = $profile['jump'] ?? [0, 0];
+        $rows = collect(range(7 * 24 * 60, $until, 10))->map(function (int $ago) use ($server, $profile, $jumpAt, $jump): array {
+            $at = now()->subMinutes($ago);
+            $hour = $at->hour + $at->minute / 60;
+            $traffic = (1 + cos(2 * M_PI * ($hour - $profile['peak']) / 24)) / 2 * ($at->isWeekend() ? 0.55 : 1);
+            $ripple = $profile['ripple'] * (sin($ago / 47) + 0.7 * sin($ago / 19 + $server->id) + 0.5 * sin($ago / 8.3));
+            $cpu = round(max(1, $profile['cpu'] + $profile['swing'] * $traffic + $ripple + ($hour >= 2 && $hour < 3 ? $profile['nightly'] ?? 0 : 0)), 2);
+            $memoryUsed = round(8388608 * ($profile['memory'] + 7 * $traffic + $ripple / 3) / 100);
+            $diskUsed = round(160000 * ($profile['disk'] + $profile['growth'] * (1 - $ago / 10080) + ($ago <= $jumpAt ? $jump : 0)) / 100);
+
+            return [
+                'server_id' => $server->id,
+                'load' => round($cpu / 40, 2),
+                'memory_total' => 8388608,
+                'memory_used' => $memoryUsed,
+                'memory_free' => 8388608 - $memoryUsed,
+                'disk_total' => 160000,
+                'disk_used' => $diskUsed,
+                'disk_free' => 160000 - $diskUsed,
+                'cpu_cores' => 4,
+                'cpu_physical_cores' => 2,
+                'cpu_usage_percent' => $cpu,
+                'uptime_seconds' => 3456000 - $ago * 60,
+                'oom_kill_count' => 0,
+                'reboot_required' => $ago <= ($profile['reboot'] ?? -1),
+                'created_at' => $at->toDateTimeString(),
+                'updated_at' => $at->toDateTimeString(),
+            ];
+        });
+
+        $rows->chunk(500)->each(fn (Collection $chunk) => Metric::query()->insert($chunk->values()->all()));
+        $recent->chunk(500)->each(fn (Collection $chunk) => Metric::query()->insert($chunk->values()->all()));
+    }
+
+    private function stagingUpdates(Server $server): void
+    {
+        $file = '/etc/apt/sources.list.d/php.list';
+        $keyring = '/usr/share/keyrings/sury-php-archive-keyring.gpg';
+        $result = AptRepositories::parse('VITO_APT_FILE|'.$file.'|'.hash('sha256', $file)."\n|deb [signed-by={$keyring}] https://packages.sury.org/php/ noble main\n\n");
+        $packages = [
+            ['openssl', '3.0.13-0ubuntu3.4', '3.0.13-0ubuntu3.5', true],
+            ['libssl3t64', '3.0.13-0ubuntu3.4', '3.0.13-0ubuntu3.5', true],
+            ['curl', '8.5.0-2ubuntu10.5', '8.5.0-2ubuntu10.6', true],
+            ['nginx-common', '1.24.0-2ubuntu7.1', '1.24.0-2ubuntu7.3', false],
+            ['tzdata', '2024a-3ubuntu1.1', '2025b-0ubuntu0.24.04', false],
+        ];
+
+        $server->jsonUpdate('feature_data', 'apt_repositories', [
+            'status' => SecurityControlStatus::READY->value,
+            'checked_at' => now()->subHours(8)->toIso8601String(),
+            'codename' => 'noble',
+            'files' => $result['files'],
+            'repositories' => $result['repositories'],
+            'keys' => [$keyring => [
+                'status' => 'ok',
+                'fingerprints' => ['15058500A0235D97F5D10063B188E2B695BD4743'],
+                'expires_at' => now()->addDays(9)->addHours(12)->toIso8601String(),
+            ]],
+        ], false);
+        $server->jsonUpdate('feature_data', 'package_updates', [
+            'packages' => array_map(fn (array $package): array => [
+                'name' => $package[0],
+                'current' => $package[1],
+                'candidate' => $package[2],
+                'security' => $package[3],
+                'kind' => 'regular',
+            ], $packages),
+            'approved' => [],
+            'ignored' => [],
+        ], false);
+        $server->updates = count($packages);
+        $server->last_update_check = now()->subHours(8);
+        $server->save();
+    }
+
+    /**
+     * @param  array<string, Server>  $servers
+     */
+    private function fleetSites(array $servers): void
+    {
+        $domains = [
+            'app-1' => ['blog' => 'wordpress', 'docs' => 'php', 'help' => 'laravel', 'status' => 'laravel'],
+            'app-2' => ['accounts' => 'laravel', 'api' => 'laravel', 'booking' => 'laravel', 'checkout' => 'laravel', 'shop' => 'laravel', 'www' => 'wordpress'],
+            'staging-1' => ['api.staging' => 'laravel', 'beta' => 'laravel', 'checkout.staging' => 'laravel', 'preview' => 'laravel', 'shop.staging' => 'laravel'],
+            'worker-1' => ['events' => 'laravel', 'images' => 'laravel', 'reports' => 'laravel', 'search' => 'laravel', 'webhooks' => 'laravel'],
+        ];
+
+        $sites = [];
+        $age = 20;
+        foreach ($domains as $server => $types) {
+            foreach ($types as $subdomain => $type) {
+                $domain = $subdomain.'.example.com';
+                $sites[$subdomain] = Site::factory()->create([
+                    'server_id' => $servers[$server]->id,
+                    'domain' => $domain,
+                    'type' => $type,
+                    'path' => '/home/vito/'.$domain,
+                    'ssl_enabled' => true,
+                    'created_at' => now()->subDays($age += 9)->subMinutes($age * 37),
+                ]);
+            }
+        }
+
+        $deployments = [
+            'shop' => [DeploymentStatus::FINISHED, 'b2c3d4e', 'Add gift cards', now()->subHours(20)],
+            'api' => [DeploymentStatus::FAILED, 'd4e5f6a', 'Add rate limits to the orders endpoint', now()->subMinutes(24)],
+            'beta' => [DeploymentStatus::DEPLOYING, 'f6a7b8c', 'Redesign the onboarding flow', now()->subMinutes(2)],
+        ];
+        foreach ($deployments as $subdomain => $deployment) {
+            $sites[$subdomain]->ensureDeploymentScriptsExist();
+            $this->deployment($sites[$subdomain]->refresh(), ...$deployment);
+        }
+
+        $ssl = Ssl::factory()->create([
+            'site_id' => $sites['checkout']->id,
+            'type' => SslType::LETSENCRYPT,
+            'domains' => ['checkout.example.com'],
+            'expires_at' => now()->addDays(6)->addHours(12),
+        ]);
+        HostedDomain::factory()->primary()->create([
+            'site_id' => $sites['checkout']->id,
+            'domain' => 'checkout.example.com',
+            'ssl_id' => $ssl->id,
+        ]);
     }
 }
