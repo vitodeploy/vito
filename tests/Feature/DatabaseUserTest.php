@@ -1618,6 +1618,36 @@ test('a database user is not updated while another operation holds the server', 
     expect($user->refresh()->permission->value)->toBe('admin');
 });
 
+test('a database user is not linked while another operation holds the server', function () {
+    $this->actingAs($this->user);
+    Database::factory()->create(['server_id' => $this->server, 'name' => 'test_db']);
+    $user = DatabaseUser::factory()->create(['server_id' => $this->server, 'permission' => 'admin', 'databases' => []]);
+    SSH::fake();
+    $lock = Mockery::mock(Lock::class);
+    $lock->shouldReceive('block')->once()->andThrow(new LockTimeoutException);
+    Cache::partialMock()->shouldReceive('lock')->once()->with('unique-queue:server-'.$this->server->id, 600)->andReturn($lock);
+
+    $this->put(route('database-users.link', ['server' => $this->server, 'databaseUser' => $user]), ['databases' => ['test_db']])
+        ->assertSessionHasErrors('databases');
+
+    expect($user->refresh()->databases)->toBe([]);
+});
+
+test('creating a database user with links does not take the server lock again', function () {
+    Database::factory()->create(['server_id' => $this->server, 'name' => 'test_db']);
+    SSH::fake();
+    $lock = Cache::lock('unique-queue:server-'.$this->server->id, 600);
+    $lock->get();
+
+    try {
+        $user = app(CreateDatabaseUser::class)->create($this->server, ['username' => 'linked', 'password' => 'password', 'permission' => 'read'], ['test_db']);
+    } finally {
+        $lock->release();
+    }
+
+    expect($user->databases)->toBe(['test_db']);
+});
+
 test('lowering a postgresql user permission grants the new level', function () {
     $this->actingAs($this->user);
     vitoPestFeatureDatabaseUserTestUsePostgresql();

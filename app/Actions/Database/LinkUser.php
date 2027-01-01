@@ -6,6 +6,8 @@ use App\Actions\EnvironmentAttachment\ValidateEnvironmentResource;
 use App\Models\Database;
 use App\Models\DatabaseUser;
 use App\Models\EnvironmentAttachment;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -19,6 +21,25 @@ class LinkUser
      * @throws ValidationException
      */
     public function link(DatabaseUser $databaseUser, array $input, ?EnvironmentAttachment $attachment = null, bool $checked = false): DatabaseUser
+    {
+        if ($checked) {
+            return $this->apply($databaseUser, $input, $attachment, true);
+        }
+
+        try {
+            return Cache::lock('unique-queue:server-'.$databaseUser->server_id, 600)
+                ->block(10, fn (): DatabaseUser => $this->apply($databaseUser, $input, $attachment, false));
+        } catch (LockTimeoutException) {
+            throw ValidationException::withMessages(['databases' => 'Another operation on this server is in progress. Please retry.']);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     *
+     * @throws ValidationException
+     */
+    private function apply(DatabaseUser $databaseUser, array $input, ?EnvironmentAttachment $attachment, bool $checked): DatabaseUser
     {
         app(ValidateEnvironmentResource::class)->databaseUser($databaseUser, $attachment);
         $this->validate($databaseUser, $input);
