@@ -507,3 +507,59 @@ test('modern deployment carries the newest release first and the initial release
 
     expect($matches[1])->toBe(['20260102000000', '20260101000000', 'initial']);
 });
+
+test('enabling modern deployment clears the cached files of the application before activating the release', function () {
+    SSH::fake();
+    Http::fake(['https://api.github.com/repos/*' => Http::response([], 201)]);
+
+    $this->site->update(['type' => Laravel::id()]);
+    $base = $this->site->basePath();
+
+    $this->actingAs($this->user)
+        ->post(route('site-features.action', [
+            'server' => $this->server,
+            'site' => $this->site,
+            'feature' => 'modern-deployment',
+            'action' => 'enable',
+        ]), [
+            'shared_resources' => '.env,storage',
+            'history' => 10,
+        ])
+        ->assertRedirect();
+
+    $script = collect(SSH::getExecutedCommands())->first(fn (string $command): bool => str_contains($command, 'releases/initial'));
+    $clear = 'rm -f '.escapeshellarg($base.'/releases/initial/bootstrap/cache').'/*.php';
+
+    expect($script)->toContain($clear);
+    expect(strpos($script, 'rsync -a'))->toBeLessThan(strpos($script, $clear));
+    expect(strpos($script, $clear))->toBeLessThan(strpos($script, 'ln -sfn '.$base.'/releases/initial '.$base.'/current'));
+});
+
+test('disabling modern deployment clears the cached files of the application before moving the release', function () {
+    SSH::fake();
+
+    $this->site->update([
+        'type' => Laravel::id(),
+        'path' => '/home/vito/vito.test/current',
+        'type_data' => [
+            'modern_deployment' => true,
+            'modern_deployment_history' => 10,
+            'modern_deployment_shared_resources' => ['.env', 'storage'],
+        ],
+    ]);
+
+    $this->actingAs($this->user)
+        ->post(route('site-features.action', [
+            'server' => $this->server,
+            'site' => $this->site,
+            'feature' => 'modern-deployment',
+            'action' => 'disable',
+        ]))
+        ->assertRedirect();
+
+    $script = collect(SSH::getExecutedCommands())->first(fn (string $command): bool => str_contains($command, 'RELEASE_PATH'));
+    $clear = '"$RELEASE_PATH"/bootstrap/cache/*.php';
+
+    expect($script)->toContain($clear);
+    expect(strpos($script, $clear))->toBeLessThan(strpos($script, 'mv "$RELEASE_PATH" \'/home/vito/vito.test-tmp\''));
+});
