@@ -112,7 +112,7 @@ class Clickhouse extends AbstractDatabase implements HasLogs, SupportsNetworking
     public function getUsers(): array
     {
         return array_map(
-            fn (array $row): array => [$row[0], '', array_values(array_diff($row[2], $this->systemDbs))],
+            fn (array $row): array => [$row[0], '', array_values(array_diff($row[2], $this->systemDbs)), $row[3] ?? 'admin'],
             $this->rows('get-users-list', $this->systemUsers),
         );
     }
@@ -142,7 +142,7 @@ class Clickhouse extends AbstractDatabase implements HasLogs, SupportsNetworking
     protected function runNetworkingRollback(): void
     {
         $this->service->server->ssh()->exec(
-            view('ssh.services.database.mysql-family.rollback-networking', $this->networkingScriptData()),
+            view($this->getNetworkingScriptView('rollback-networking'), $this->networkingScriptData()),
             'rollback-clickhouse-networking'
         );
     }

@@ -2,6 +2,7 @@
 
 namespace App\Actions\Database;
 
+use App\Enums\DatabaseUserPermission;
 use App\Enums\DatabaseUserStatus;
 use App\Models\DatabaseUser;
 use App\Models\Server;
@@ -41,7 +42,7 @@ class SyncDatabaseUsers
     }
 
     /**
-     * @param  array<int, array{string, string, array<int, string>}>  $users
+     * @param  array<int, array{0: string, 1: string, 2: array<int, string>, 3?: string}>  $users
      */
     public function syncService(Service $service, array $users, bool $complete = true): void
     {
@@ -63,6 +64,7 @@ class SyncDatabaseUsers
                     'username' => $user[0],
                     'host' => $user[1],
                     'databases' => $databases,
+                    'permission' => DatabaseUserPermission::tryFrom($user[3] ?? '') ?? DatabaseUserPermission::ADMIN,
                     'status' => DatabaseUserStatus::READY,
                 ]);
 
@@ -70,6 +72,11 @@ class SyncDatabaseUsers
             }
 
             if ($databaseUser->environment_attachment_id === null) {
+                $live = DatabaseUserPermission::tryFrom($user[3] ?? '');
+                $levels = array_column(DatabaseUserPermission::cases(), 'value');
+                if ($live !== null && $databases !== [] && array_search($live->value, $levels, true) < array_search($databaseUser->permission->value, $levels, true)) {
+                    $databaseUser->permission = $live;
+                }
                 $databaseUser->databases = $databases;
                 $databaseUser->save();
             }

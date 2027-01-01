@@ -195,8 +195,8 @@ test('clickhouse cannot be attached and is not offered', function () {
     $clickhouse = $this->server->services()->create(['type' => 'database', 'name' => 'clickhouse', 'version' => '26.8', 'status' => ServiceStatus::READY, 'is_default' => 0]);
 
     expect(collect(app(GetEnvironmentResourceOptions::class)->get($this->environment)['services'])->pluck('name'))->not->toContain('clickhouse');
-    $this->postJson($this->url.'/database', ['server_id' => $this->server->id, 'service_id' => $clickhouse->id, 'name' => 'events'])
-        ->assertUnprocessable();
+    $this->postJson($this->url.'/database', ['server_id' => $this->server->id, 'service_id' => $clickhouse->id, 'name' => 'events', 'charset' => 'utf8mb4', 'collation' => 'utf8mb4_unicode_ci'])
+        ->assertJsonValidationErrors('resource');
     $this->assertDatabaseMissing('databases', ['name' => 'events']);
 });
 

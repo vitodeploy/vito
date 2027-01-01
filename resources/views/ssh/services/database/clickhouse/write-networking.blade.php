@@ -1,7 +1,8 @@
-sudo rm -f {{ $dropIn }}.vito.bak
+sudo rm -f {{ $dropIn }}.vito.bak {{ $dropIn }}.vito.bak.tmp
 
 if sudo test -f {{ $dropIn }}; then
-    sudo cp {{ $dropIn }} {{ $dropIn }}.vito.bak
+    sudo cp {{ $dropIn }} {{ $dropIn }}.vito.bak.tmp
+    sudo mv {{ $dropIn }}.vito.bak.tmp {{ $dropIn }}.vito.bak
 else
     sudo install -m 644 /dev/null {{ $dropIn }}.vito.bak
 fi

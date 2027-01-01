@@ -168,6 +168,11 @@ Users can have the following permissions:
 - WRITE: SHOW, SELECT, dictGet, INSERT, ALTER, CREATE TABLE, CREATE VIEW, CREATE DICTIONARY, OPTIMIZE (excludes DROP and TRUNCATE, but ALTER can delete rows and columns)
 - ADMIN: ALL on the database
 
+When Sync finds a ClickHouse user that was created outside Vito, it lists a database as linked only if the user can
+`SELECT` from the whole database, and it sets the permission to the lowest level the user holds across those databases.
+Grants on single tables or columns, and global grants, are not shown. Linking the user or changing its permission in Vito
+replaces all of its grants with the ones listed above.
+
 ## Link user to database
 
 Creating a database and a user is not enough to use the database, You need to link the user to the database.

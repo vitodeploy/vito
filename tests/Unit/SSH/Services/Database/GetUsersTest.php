@@ -103,10 +103,10 @@ test('get clickhouse users keeps unusual names and drops system objects', functi
     $database = $this->server->database();
     $database->update(['name' => 'clickhouse', 'version' => '26.8']);
 
-    SSH::fake(implode("\n", ['["default", "", ["events"]]', 'noise', '["my user", "", ["events","a\tb","system","back\\\\slash"]]', '["empty", "", []]']));
+    SSH::fake(implode("\n", ['["default", "", ["events"], "admin"]', 'noise', '["my user", "", ["events","a\tb","system","back\\\\slash"], "write"]', '["empty", "", [], "read"]']));
 
     expect($database->handler()->getUsers())->toBe([
-        ['my user', '', ['events', "a\tb", 'back\\slash']],
-        ['empty', '', []],
+        ['my user', '', ['events', "a\tb", 'back\\slash'], 'write'],
+        ['empty', '', [], 'read'],
     ]);
 });

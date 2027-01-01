@@ -502,6 +502,63 @@ test('sync database users is idempotent for mysql multi host', function () {
     expect(DatabaseUser::where('server_id', $this->server->id)->where('username', 'app')->count())->toBe(2);
 });
 
+test('sync database users gives clickhouse users the permission their grants give and never raises it', function () {
+    $this->actingAs($this->user);
+
+    $this->server->services()->where('type', Mysql::type())->delete();
+    $this->server->services()->create([
+        'type' => 'database',
+        'name' => 'clickhouse',
+        'version' => '26.8',
+        'status' => ServiceStatus::READY,
+    ]);
+    $this->server->refresh();
+
+    DatabaseUser::factory()->create([
+        'server_id' => $this->server->id,
+        'service_id' => $this->server->database()->id,
+        'username' => 'existing',
+        'host' => 'localhost',
+        'databases' => [],
+        'permission' => 'write',
+    ]);
+    DatabaseUser::factory()->create([
+        'server_id' => $this->server->id,
+        'service_id' => $this->server->database()->id,
+        'username' => 'unlinked',
+        'host' => 'localhost',
+        'databases' => [],
+        'permission' => 'admin',
+    ]);
+    DatabaseUser::factory()->create([
+        'server_id' => $this->server->id,
+        'service_id' => $this->server->database()->id,
+        'username' => 'raised',
+        'host' => 'localhost',
+        'databases' => ['events'],
+        'permission' => 'read',
+    ]);
+
+    SSH::fake(implode("\n", [
+        '["reader", "", ["events"], "read"]',
+        '["writer", "", ["events"], "write"]',
+        '["owner", "", ["events"], "admin"]',
+        '["existing", "", ["events"], "read"]',
+        '["unlinked", "", [], "read"]',
+        '["raised", "", ["events"], "admin"]',
+    ]));
+
+    $this->patch(route('database-users.sync', ['server' => $this->server]));
+
+    foreach (['reader' => 'read', 'writer' => 'write', 'owner' => 'admin', 'existing' => 'read', 'unlinked' => 'admin', 'raised' => 'read'] as $username => $permission) {
+        $this->assertDatabaseHas('database_users', [
+            'server_id' => $this->server->id,
+            'username' => $username,
+            'permission' => $permission,
+        ]);
+    }
+});
+
 test('sync database users does not duplicate postgresql rows', function () {
     $this->actingAs($this->user);
 
