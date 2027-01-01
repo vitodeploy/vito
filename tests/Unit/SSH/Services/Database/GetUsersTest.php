@@ -25,7 +25,7 @@ test('get users shows the names of databases and not the patterns of grants', fu
     $database = $this->server->database();
     $database->update(['name' => $name]);
 
-    SSH::fake("User\tHost\tPrivileges\nvito\tlocalhost\tmy_db\tmy\\_db\ta\\\\b\t50\\%\tmy shop, v2\t tenant \tperformance\\_schema");
+    SSH::fake("User\tHost\tPermission\tPrivileges\nvito\tlocalhost\tadmin\tmy_db\tmy\\_db\ta\\\\b\t50\\%\tmy shop, v2\t tenant \tperformance\\_schema");
 
     expect($database->handler()->getUsers()[0][2])->toBe(['my_db', 'a\\b', '50%', 'my shop, v2', ' tenant ']);
 })->with(['mysql', 'mariadb']);
@@ -43,6 +43,48 @@ test('get users joins the databases with the column separator of the engine', fu
     ['mysql', "SEPARATOR '\\t'"],
     ['mariadb', "SEPARATOR '\\t'"],
     ['postgresql', "STRING_AGG(d.datname, '|')"],
+]);
+
+test('get users returns the level and every database of each user', function (string $name, string $output, array $users) {
+    $database = $this->server->database();
+    $database->update(['name' => $name]);
+
+    SSH::fake($output);
+
+    expect($database->handler()->getUsers())->toBe($users);
+})->with([
+    ...array_map(fn (string $name): array => [
+        $name,
+        implode("\n", [
+            "User\tHost\tPermission\tPrivileges",
+            "reader\tlocalhost\tread\tshop",
+            "writer\t%\twrite\tshop\tblog\tmy\\_db",
+            "owner\tlocalhost\tadmin\tshop\tperformance\\_schema",
+        ]),
+        [
+            ['reader', 'localhost', ['shop'], 'read'],
+            ['writer', '%', ['shop', 'blog', 'my_db'], 'write'],
+            ['owner', 'localhost', ['shop'], 'admin'],
+        ],
+    ], ['mysql' => 'mysql', 'mariadb' => 'mariadb']),
+    'postgresql' => [
+        'postgresql',
+        implode("\n", [
+            ' username | host | permission | databases',
+            '----------+------+------------+-----------',
+            ' reader   |      | read       | shop',
+            ' writer   |      | write      | shop|blog|my_db',
+            ' owner    |      | admin      | postgres|shop',
+            ' unknown  |      |            | shop|blog',
+            '(4 rows)',
+        ]),
+        [
+            ['reader', '', ['shop'], 'read'],
+            ['writer', '', ['shop', 'blog', 'my_db'], 'write'],
+            ['owner', '', ['shop'], 'admin'],
+            ['unknown', '', ['shop', 'blog'], ''],
+        ],
+    ],
 ]);
 
 test('get users links a postgresql user only to databases it owns or was granted', function () {
@@ -66,45 +108,45 @@ dataset('data', function () {
             'mysql',
             '8.0',
             <<<'EOD'
-                User	Host	Privileges
-                vito	localhost	mydb	testdb
-                mysql.infoschema	localhost	NULL
-                mysql.session	localhost	performance_schema
-                mysql.sys	localhost	sys
-                root	localhost	NULL
+                User	Host	Permission	Privileges
+                vito	localhost	admin	mydb	testdb
+                mysql.infoschema	localhost	NULL	NULL
+                mysql.session	localhost	NULL	performance_schema
+                mysql.sys	localhost	NULL	sys
+                root	localhost	NULL	NULL
                 EOD
         ],
         [
             'mysql',
             '5.7',
             <<<'EOD'
-                User	Host	Privileges
-                vito	localhost	mydb	testdb
-                mysql.infoschema	localhost	NULL
-                mysql.session	localhost	performance_schema
-                mysql.sys	localhost	sys
-                root	localhost	NULL
+                User	Host	Permission	Privileges
+                vito	localhost	admin	mydb	testdb
+                mysql.infoschema	localhost	NULL	NULL
+                mysql.session	localhost	NULL	performance_schema
+                mysql.sys	localhost	NULL	sys
+                root	localhost	NULL	NULL
                 EOD
         ],
         [
             'mariadb',
             '11.4',
             <<<'EOD'
-                User	Host	Privileges
-                mariadb.sys	localhost	NULL
-                mysql	localhost	NULL
-                root	localhost	NULL
-                vito	localhost	NULL
+                User	Host	Permission	Privileges
+                mariadb.sys	localhost	NULL	NULL
+                mysql	localhost	NULL	NULL
+                root	localhost	NULL	NULL
+                vito	localhost	NULL	NULL
                 EOD
         ],
         [
             'postgresql',
             '16',
             <<<'EOD'
-                 username | host |                databases
-                ----------+------+------------------------------------------
-                 postgres |      | template1|template0|postgres|test|vitodb
-                 vito     |      | template1|template0|postgres|test|vitodb
+                 username | host | permission |                databases
+                ----------+------+------------+------------------------------------------
+                 postgres |      |            | template1|template0|postgres|test|vitodb
+                 vito     |      | admin      | template1|template0|postgres|test|vitodb
                 (2 rows)
                 EOD
         ],

@@ -435,17 +435,17 @@ abstract class AbstractDatabase extends AbstractService implements Database
             'get-users-list'
         );
 
-        $users = $this->tableToArray($data, columns: 3);
+        $users = $this->tableToArray($data, columns: 4);
 
         $users = array_values(array_filter($users, fn ($users): bool => ! in_array($users[0], $this->systemUsers)));
 
         foreach ($users as $key => $user) {
-            $databases = explode($this->separator ?: "\t", $user[2]);
+            $databases = explode($this->separator ?: "\t", $user[3]);
             if ($this->usesHost()) {
                 $databases = preg_replace('/\\\\([\\\\_%])/', '$1', $databases);
             }
             $databases = array_values(array_filter(array_unique($databases), fn ($database): bool => ! in_array($database, $this->systemDbs)));
-            $users[$key] = [$user[0], $user[1], $databases];
+            $users[$key] = [$user[0], $user[1], $databases, $user[2]];
         }
 
         return $users;

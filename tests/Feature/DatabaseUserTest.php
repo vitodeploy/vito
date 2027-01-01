@@ -455,10 +455,10 @@ test('sync database users creates rows per host for mysql', function () {
     $this->actingAs($this->user);
 
     $mysqlFakeOutput = implode("\n", [
-        "User\tHost\tPrivileges",
-        "app\tlocalhost\tappdb",
-        "app\t127.0.0.1\tappdb\tdevdb",
-        "monitor\tlocalhost\tsys\tperformance_schema",
+        "User\tHost\tPermission\tPrivileges",
+        "app\tlocalhost\tadmin\tappdb",
+        "app\t127.0.0.1\tadmin\tappdb\tdevdb",
+        "monitor\tlocalhost\tNULL\tsys\tperformance_schema",
     ]);
 
     SSH::fake($mysqlFakeOutput);
@@ -489,9 +489,9 @@ test('sync database users is idempotent for mysql multi host', function () {
     $this->actingAs($this->user);
 
     $mysqlFakeOutput = implode("\n", [
-        "User\tHost\tPrivileges",
-        "app\tlocalhost\tappdb",
-        "app\t127.0.0.1\tappdb\tdevdb",
+        "User\tHost\tPermission\tPrivileges",
+        "app\tlocalhost\tadmin\tappdb",
+        "app\t127.0.0.1\tadmin\tappdb\tdevdb",
     ]);
 
     SSH::fake($mysqlFakeOutput);
@@ -522,9 +522,9 @@ test('sync database users does not duplicate postgresql rows', function () {
     ]);
 
     $pgFakeOutput = implode("\n", [
-        ' username | host | databases',
-        '----------+------+-----------',
-        ' appuser  |      | appdb',
+        ' username | host | permission | databases',
+        '----------+------+------------+-----------',
+        ' appuser  |      | admin      | appdb',
         '(1 row)',
     ]);
 
@@ -556,11 +556,11 @@ test('sync database users stores no databases for postgresql users without a lin
     ]);
 
     SSH::fake(implode("\n", [
-        ' username | host | databases',
-        '----------+------+-----------',
-        ' alice    |      | shop',
-        ' bob      |      | ',
-        ' dave     |      | ',
+        ' username | host | permission | databases',
+        '----------+------+------------+-----------',
+        ' alice    |      | admin      | shop',
+        ' bob      |      |            | ',
+        ' dave     |      |            | ',
         '(3 rows)',
     ]));
 
@@ -613,9 +613,96 @@ test('a synced user keeps a database name with a comma and can be linked and del
 
     $this->assertDatabaseMissing('database_users', ['id' => $databaseUser->id]);
 })->with([
-    'mysql' => ['mysql', "User\tHost\tPrivileges\napp\tlocalhost\tmy shop, v2\tperformance\\_schema"],
-    'postgresql' => ['postgresql', " username | host | databases\n----------+------+-----------\n app      |      | template1|my shop, v2|postgres\n(1 row)"],
+    'mysql' => ['mysql', "User\tHost\tPermission\tPrivileges\napp\tlocalhost\tadmin\tmy shop, v2\tperformance\\_schema"],
+    'postgresql' => ['postgresql', " username | host | permission | databases\n----------+------+------------+-----------\n app      |      | admin      | template1|my shop, v2|postgres\n(1 row)"],
 ]);
+
+test('sync database users stores the level of the grants and never raises it', function (string $engine) {
+    $this->actingAs($this->user);
+
+    if ($engine === 'postgresql') {
+        vitoPestFeatureDatabaseUserTestUsePostgresql();
+    } else {
+        vitoPestFeatureDatabaseUserTestUseEngine($engine);
+    }
+
+    foreach (['lowered' => 'admin', 'raised' => 'read', 'unlinked' => 'admin'] as $username => $permission) {
+        DatabaseUser::factory()->create([
+            'server_id' => $this->server,
+            'username' => $username,
+            'host' => $engine === 'postgresql' ? '' : 'localhost',
+            'databases' => ['shop'],
+            'permission' => $permission,
+        ]);
+    }
+
+    SSH::fake(vitoPestFeatureDatabaseUserTestUsersOutput($engine, [
+        'reader' => ['read', 'shop'],
+        'writer' => ['write', 'shop'],
+        'owner' => ['admin', 'shop'],
+        'lowered' => ['read', 'shop'],
+        'raised' => ['admin', 'shop'],
+        'unlinked' => ['read', ''],
+    ]));
+
+    $this->patch(route('database-users.sync', ['server' => $this->server]))
+        ->assertSessionDoesntHaveErrors();
+
+    expect(DatabaseUser::query()->pluck('permission', 'username')->all())->toEqual([
+        'reader' => DatabaseUserPermission::READ,
+        'writer' => DatabaseUserPermission::WRITE,
+        'owner' => DatabaseUserPermission::ADMIN,
+        'lowered' => DatabaseUserPermission::READ,
+        'raised' => DatabaseUserPermission::READ,
+        'unlinked' => DatabaseUserPermission::ADMIN,
+    ]);
+})->with(['mysql', 'mariadb', 'postgresql']);
+
+test('sync database users stores read for a new user with an unknown level and keeps the level of an existing one', function (string $level) {
+    $this->actingAs($this->user);
+
+    vitoPestFeatureDatabaseUserTestUsePostgresql();
+
+    $existing = DatabaseUser::factory()->create([
+        'server_id' => $this->server,
+        'username' => 'existing',
+        'host' => '',
+        'databases' => ['shop'],
+        'permission' => 'admin',
+    ]);
+
+    SSH::fake(vitoPestFeatureDatabaseUserTestUsersOutput('postgresql', [
+        'existing' => [$level, 'shop'],
+        'created' => [$level, 'shop'],
+    ]));
+
+    $this->patch(route('database-users.sync', ['server' => $this->server]))
+        ->assertSessionDoesntHaveErrors();
+
+    expect($existing->refresh()->permission)->toBe(DatabaseUserPermission::ADMIN)
+        ->and(DatabaseUser::query()->where('username', 'created')->sole()->permission)->toBe(DatabaseUserPermission::READ);
+})->with(['blank' => '', 'unrecognised' => 'owner']);
+
+test('sync database users keeps the level of a user that an environment manages', function () {
+    $this->actingAs($this->user);
+
+    $database = Database::factory()->create(['server_id' => $this->server, 'name' => 'shop']);
+    $databaseUser = DatabaseUser::factory()->create([
+        'server_id' => $this->server,
+        'username' => 'managed',
+        'host' => 'localhost',
+        'databases' => ['shop'],
+        'permission' => 'admin',
+        'environment_attachment_id' => EnvironmentAttachment::factory()->create(['attachable_id' => $database->id])->id,
+    ]);
+
+    SSH::fake(vitoPestFeatureDatabaseUserTestUsersOutput('mysql', ['managed' => ['read', 'shop']]));
+
+    $this->patch(route('database-users.sync', ['server' => $this->server]))
+        ->assertSessionDoesntHaveErrors();
+
+    expect($databaseUser->refresh()->permission)->toBe(DatabaseUserPermission::ADMIN);
+});
 
 test('create database user same username different host succeeds', function () {
     $this->actingAs($this->user);
@@ -1239,6 +1326,26 @@ function vitoPestFeatureDatabaseUserTestUsePostgresql(): void
         'status' => ServiceStatus::READY,
     ]);
     test()->server->refresh();
+}
+
+/**
+ * @param  array<string, array{string, string}>  $users
+ */
+function vitoPestFeatureDatabaseUserTestUsersOutput(string $engine, array $users): string
+{
+    if ($engine === 'postgresql') {
+        return implode("\n", [
+            ' username | host | permission | databases',
+            '----------+------+------------+-----------',
+            ...array_map(fn (string $username, array $user): string => " {$username} |      | {$user[0]} | {$user[1]}", array_keys($users), $users),
+            '('.count($users).' rows)',
+        ]);
+    }
+
+    return implode("\n", [
+        "User\tHost\tPermission\tPrivileges",
+        ...array_map(fn (string $username, array $user): string => "{$username}\tlocalhost\t{$user[0]}\t".($user[1] ?: 'NULL'), array_keys($users), $users),
+    ]);
 }
 
 test('database user routes reject a user from another server', function (string $method, string $route) {
