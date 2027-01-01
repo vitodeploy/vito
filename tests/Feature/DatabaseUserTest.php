@@ -12,6 +12,7 @@ use App\Models\DatabaseUser;
 use App\Models\EnvironmentAttachment;
 use App\Models\Server;
 use App\Models\Service;
+use App\Services\Database\AbstractDatabase;
 use App\Services\Database\Mysql;
 use App\Services\Database\Postgresql;
 use App\Support\Sql;
@@ -1481,3 +1482,35 @@ test('a user that an environment starts to manage while its database is created 
     $this->assertDatabaseHas('databases', ['name' => 'newdb', 'status' => DatabaseStatus::READY]);
     SSH::assertNotExecutedContains('GRANT');
 });
+
+test('a failing database user command keeps the password out of the trace', function (string $engine, string $verb, string $route, string $method, int $argument): void {
+    $engine === 'postgresql'
+        ? vitoPestFeatureDatabaseUserTestUsePostgresql()
+        : vitoPestFeatureDatabaseUserTestUseEngine($engine);
+    $databaseUser = DatabaseUser::factory()->create([
+        'server_id' => $this->server,
+        'service_id' => $this->server->database()->id,
+    ]);
+    SSH::fake()->execWillFail();
+    $ignoreArgs = ini_set('zend.exception_ignore_args', '0');
+
+    try {
+        $exception = $this->actingAs($this->user)
+            ->{$verb}(route($route, ['server' => $this->server, 'databaseUser' => $databaseUser]), [
+                'username' => 'new_user',
+                'password' => 'trace-secret',
+                'permission' => DatabaseUserPermission::ADMIN->value,
+            ])
+            ->exception;
+        $frame = collect($exception->getTrace())->first(fn (array $frame): bool => ($frame['class'] ?? null) === AbstractDatabase::class && $frame['function'] === $method);
+
+        expect($frame)->not->toBeNull()
+            ->and($frame['args'][$argument] ?? null)->toBeInstanceOf(SensitiveParameterValue::class)
+            ->and($exception->getTraceAsString())->not->toContain('trace-secret');
+    } finally {
+        ini_set('zend.exception_ignore_args', (string) $ignoreArgs);
+    }
+})->with(['mysql', 'mariadb', 'postgresql'])->with([
+    'create' => ['post', 'database-users.store', 'createUser', 1],
+    'update' => ['put', 'database-users.update', 'updateUser', 2],
+]);
