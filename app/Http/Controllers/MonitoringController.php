@@ -87,6 +87,7 @@ class MonitoringController extends Controller
 
         $this->authorize('update', $monitoring);
 
+        $server->services()->where('type', 'monitoring')->where('status', ServiceStatus::READY)->touch();
         $server->metrics()->delete();
 
         return back()->with('success', 'All metrics deleted!');

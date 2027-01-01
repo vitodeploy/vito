@@ -182,7 +182,7 @@ class GetDashboardOverview
             ->without('isolatedUser')
             ->whereIn('server_id', $serverIds)
             ->orderBy('domain')
-            ->get(['id', 'server_id', 'domain', 'status'])
+            ->get(['id', 'server_id', 'domain', 'status', 'updated_at'])
             ->keyBy('id');
         $deployments = $this->unfinishedDeployments($serverIds);
         $domains = $this->domainsWithExpiringCertificate($serverIds);
@@ -445,6 +445,7 @@ class GetDashboardOverview
             'load' => $item['load'],
             'sites_count' => $siteCounts->get($id, 0),
             'updates' => $item['updates'],
+            'updates_checked' => $item['server']->last_update_check !== null,
             'security_updates' => $item['security_updates'],
             'badges' => $this->badges($item),
         ])->values()->all();
@@ -537,7 +538,7 @@ class GetDashboardOverview
             ->filter(fn (array $item): bool => $item['disk_full'] || $item['reboot_required'])
             ->keys()
             ->all());
-        $groups = array_fill_keys(['disk', 'service', 'deployment', 'not-reporting', 'security', 'reboot', 'key', 'certificate', 'held-back'], []);
+        $groups = array_fill_keys(['disk', 'service', 'deployment', 'site', 'not-reporting', 'security', 'reboot', 'key', 'certificate', 'held-back'], []);
 
         foreach ($health as $id => $item) {
             $server = $item['server'];
@@ -602,11 +603,23 @@ class GetDashboardOverview
 
         foreach ($deployments->where('status', DeploymentStatus::FAILED) as $deployment) {
             $site = $sites[$deployment->site_id];
+            if ($site->status === SiteStatus::INSTALLATION_FAILED) {
+                continue;
+            }
+
             $server = $health[$site->server_id]['server'];
             $message = trim(Str::before((string) ($deployment->commit_data['message'] ?? ''), "\n"));
             $groups['deployment'][] = $this->item(
                 "deployment-{$deployment->id}", 'danger', 'Deployment failed', $site->domain.($message === '' ? '' : " — {$message}"),
                 $server, $this->link($server, "/sites/{$site->id}"), $deployment->updated_at->toIso8601String(),
+            );
+        }
+
+        foreach ($sites->where('status', SiteStatus::INSTALLATION_FAILED) as $id => $site) {
+            $server = $health[$site->server_id]['server'];
+            $groups['site'][] = $this->item(
+                "site-{$id}", 'danger', 'Site installation failed', "{$site->domain} could not be installed",
+                $server, $this->link($server, "/sites/{$id}"), $site->updated_at->toIso8601String(),
             );
         }
 
@@ -623,7 +636,7 @@ class GetDashboardOverview
         }
 
         return collect($groups)
-            ->flatMap(fn (array $items): array => collect($items)->sortByDesc('at')->values()->all())
+            ->flatMap(fn (array $items, string $type): array => collect($items)->sortBy('at', descending: $type !== 'certificate')->values()->all())
             ->values()
             ->all();
     }

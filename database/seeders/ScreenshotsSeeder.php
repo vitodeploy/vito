@@ -642,6 +642,7 @@ class ScreenshotsSeeder extends Seeder
             $servers[$name]->forceFill(['created_at' => now()->subDays($days)])->saveQuietly();
         }
         foreach ($servers->where('name', '!=', 'app-1') as $server) {
+            $server->forceFill(['last_update_check' => now()->subHours(8)])->saveQuietly();
             Service::factory()->create(['server_id' => $server->id, 'type' => 'monitoring', 'name' => 'remote-monitor']);
         }
         Service::factory()->create(['server_id' => $servers['app-2']->id]);

@@ -87,7 +87,7 @@ function Updates({ server }: { server: DashboardServerRow }) {
     return <SmallSkeleton className="h-3 w-16" />;
   }
   if (server.updates === 0) {
-    return <span className="text-muted-foreground">Up to date</span>;
+    return <span className="text-muted-foreground">{server.updates_checked === false ? 'Not checked' : 'Up to date'}</span>;
   }
 
   return (

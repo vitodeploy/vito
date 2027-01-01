@@ -36,6 +36,7 @@ const deferredProps = ['overview', 'resources', 'sparklines'] as const;
 export default function Dashboard() {
   const { auth, project_id, range, ...data } = usePage<DashboardProps>().props;
   const [pendingRange, setPendingRange] = useState<DashboardRange | null>(null);
+  const [failedRange, setFailedRange] = useState<DashboardRange>();
   const [correction, setCorrection] = useState<'pending' | 'failed'>();
   const [unloaded, setUnloaded] = useState<string[]>([]);
   const mismatch = project_id !== auth.currentProject?.id;
@@ -46,7 +47,8 @@ export default function Dashboard() {
   const sparklines = current(data.sparklines);
   const loaded = { overview, resources, sparklines };
   const missing = deferredProps.filter((prop) => !loaded[prop]);
-  const failed = mismatch ? correction === 'failed' : correction !== 'pending' && missing.some((prop) => unloaded.includes(prop));
+  const incomplete = failedRange !== undefined || missing.some((prop) => unloaded.includes(prop));
+  const failed = mismatch ? correction === 'failed' : correction !== 'pending' && incomplete;
   const missingRef = useRef<string[]>(missing);
   const hasServers = !inventory || (overview ?? inventory).servers.length > 0;
   const updatedAt = overview && resources && (overview.generated_at < resources.generated_at ? overview.generated_at : resources.generated_at);
@@ -78,7 +80,13 @@ export default function Dashboard() {
   useEffect(() => {
     const forget = (requested: string[]) => setUnloaded((props) => props.filter((prop) => !requested.includes(prop)));
     const removeListeners = [
-      router.on('beforeUpdate', ({ detail: { page } }) => forget(Object.values(page.deferredProps ?? {}).flat())),
+      router.on('beforeUpdate', ({ detail: { page } }) => {
+        const requested = Object.values(page.deferredProps ?? {}).flat();
+        forget(requested);
+        if (requested.length > 0) {
+          setFailedRange(undefined);
+        }
+      }),
       router.on('start', ({ detail: { visit } }) => forget(visit.only)),
       router.on('finish', ({ detail: { visit } }) => {
         if (visit.completed) {
@@ -90,15 +98,30 @@ export default function Dashboard() {
     return () => removeListeners.forEach((remove) => remove());
   }, []);
 
-  const retry = () => (mismatch ? correct() : router.reload({ only: missing }));
-
   const changeRange = (value: DashboardRange) => {
+    const fail = () => setFailedRange(value);
+
     router.reload({
       data: { range: value },
       only: ['range', 'resources'],
-      onStart: () => setPendingRange(value),
+      onStart: () => {
+        setPendingRange(value);
+        setFailedRange(undefined);
+      },
+      onHttpException: fail,
+      onNetworkError: fail,
       onFinish: () => setPendingRange(null),
     });
+  };
+
+  const retry = () => {
+    if (mismatch) {
+      correct();
+    } else if (failedRange) {
+      changeRange(failedRange);
+    } else {
+      router.reload({ only: missing });
+    }
   };
 
   return (

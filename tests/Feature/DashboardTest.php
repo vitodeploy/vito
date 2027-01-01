@@ -357,8 +357,8 @@ test('every attention type is listed critical first', function (): void {
         ['warning', 'Security updates pending', '2 security updates are waiting to be installed', "/servers/{$server->id}/security/updates"],
         ['warning', 'Reboot required', 'A kernel or critical package update needs a restart', "/servers/{$server->id}"],
         ['warning', 'Repository key expiring', 'Signing key for https://packages.sury.org/php/ expires in 9 days', "/servers/{$server->id}/security/repositories"],
-        ['warning', 'Certificate expiring', 'app-01.test certificate expires in 6 days', "/servers/{$server->id}/sites/{$site->id}/domains"],
         ['warning', 'Certificate expiring', 'Server certificate for wild.example.com: recorded expiry is in 5 days', "/servers/{$server->id}/ssl"],
+        ['warning', 'Certificate expiring', 'app-01.test certificate expires in 6 days', "/servers/{$server->id}/sites/{$site->id}/domains"],
         ['warning', 'Packages held back', '1 package needs approval before it can be upgraded', "/servers/{$server->id}/security/updates"],
     ])
         ->and($overview['attention_counts'])->toBe(['critical' => 3, 'warning' => 6, 'servers' => 1])
@@ -577,6 +577,7 @@ test('an unready server or site only emits links that open', function (ServerSta
 })->with([
     'disconnected server' => [ServerStatus::DISCONNECTED, SiteStatus::READY],
     'installing site' => [ServerStatus::READY, SiteStatus::INSTALLING],
+    'failed site' => [ServerStatus::READY, SiteStatus::INSTALLATION_FAILED],
     'everything ready' => [ServerStatus::READY, SiteStatus::READY],
 ]);
 
@@ -624,6 +625,90 @@ test('reboot age is blank when the latest reading is older than the window', fun
 
     expect(vitoPestFeatureDashboardTestOverview($this->server->project)['attention'][0])
         ->toMatchArray(['title' => 'Reboot required', 'at' => null, 'at_is_minimum' => false]);
+});
+
+test('certificates are listed most urgent first', function (): void {
+    foreach (['soon.test' => 3, 'late.test' => 13, 'expired.test' => -2, 'long-expired.test' => -20] as $domain => $days) {
+        vitoPestFeatureDashboardTestCertificate($this->site, $domain, now()->addDays($days));
+    }
+
+    expect(array_column(vitoPestFeatureDashboardTestOverview($this->server->project)['attention'], 'detail'))->toBe([
+        'long-expired.test certificate expired 20 days ago',
+        'expired.test certificate expired 2 days ago',
+        'soon.test certificate expires in 3 days',
+        'late.test certificate expires in 13 days',
+    ]);
+});
+
+test('a site that failed to install is listed once after failed deployments', function (): void {
+    $other = Site::factory()->create(['server_id' => $this->server->id, 'domain' => 'other.test']);
+    foreach ([$this->site, $other] as $site) {
+        Deployment::factory()->create(['site_id' => $site->id, 'status' => DeploymentStatus::FAILED, 'commit_data' => []]);
+    }
+    Site::query()->whereKey($this->site->id)->update(['status' => SiteStatus::INSTALLATION_FAILED, 'updated_at' => now()->subHours(2)]);
+
+    $overview = vitoPestFeatureDashboardTestOverview($this->server->project);
+
+    expect(array_column($overview['attention'], 'title'))->toBe(['Deployment failed', 'Site installation failed'])
+        ->and($overview['attention'][0]['detail'])->toBe('other.test')
+        ->and($overview['attention'][1])->toMatchArray([
+            'tone' => 'danger',
+            'detail' => 'vito.test could not be installed',
+            'server' => $this->server->name,
+            'at' => now()->subHours(2)->toIso8601String(),
+            'href' => "/servers/{$this->server->id}/sites/{$this->site->id}",
+        ])
+        ->and($overview['servers'][0]['tone'])->toBe('success')
+        ->and($overview['site_counts']['failed_deployments'])->toBe(2);
+});
+
+test('a server says whether its updates were ever checked', function (): void {
+    $row = fn (): array => vitoPestFeatureDashboardTestOverview($this->server->project)['servers'][0];
+
+    expect($row())->toMatchArray(['updates' => 0, 'updates_checked' => false, 'tone' => 'success']);
+
+    vitoPestFeatureDashboardTestPackages($this->server, []);
+
+    expect($row())->toMatchArray(['updates' => 0, 'updates_checked' => true]);
+});
+
+test('resetting the metrics gives the server 15 minutes to report again', function (): void {
+    vitoPestFeatureDashboardTestAgent($this->server, now()->subDays(90));
+    vitoPestFeatureDashboardTestMetric($this->server, now()->subHours(3));
+
+    $this->actingAs($this->user)
+        ->delete(route('monitoring.destroy', $this->server))
+        ->assertSessionDoesntHaveErrors();
+
+    expect($this->server->metrics()->exists())->toBeFalse()
+        ->and(vitoPestFeatureDashboardTestOverview($this->server->project)['attention'])->toBe([]);
+
+    $resetAt = now();
+    Carbon::setTestNow($resetAt->copy()->addMinutes(15));
+
+    expect(vitoPestFeatureDashboardTestOverview($this->server->project)['attention'])->toHaveCount(1)
+        ->and(vitoPestFeatureDashboardTestOverview($this->server->project)['attention'][0])
+        ->toMatchArray(['title' => 'Not reporting', 'detail' => 'No readings stored', 'at' => $resetAt->toIso8601String()]);
+});
+
+test('resetting the metrics keeps the age of a stopped agent', function (): void {
+    vitoPestFeatureDashboardTestAgent($this->server, now()->subDays(2), ServiceStatus::STOPPED);
+
+    $this->actingAs($this->user)->delete(route('monitoring.destroy', $this->server));
+
+    expect(vitoPestFeatureDashboardTestOverview($this->server->project)['attention'][0])
+        ->toMatchArray(['title' => 'Service stopped', 'at' => now()->subDays(2)->toIso8601String()]);
+});
+
+test('pruning old metrics keeps a silent server flagged', function (): void {
+    vitoPestFeatureDashboardTestAgent($this->server, now()->subDays(90));
+    vitoPestFeatureDashboardTestMetric($this->server, now()->subDays(30));
+
+    $this->artisan('metrics:delete-older-metrics');
+
+    expect($this->server->metrics()->exists())->toBeFalse()
+        ->and(vitoPestFeatureDashboardTestOverview($this->server->project)['attention'][0])
+        ->toMatchArray(['title' => 'Not reporting', 'at' => now()->subDays(90)->toIso8601String()]);
 });
 
 test('a certificate shared by two domains counts once', function (): void {

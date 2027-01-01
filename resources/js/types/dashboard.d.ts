@@ -20,6 +20,7 @@ export interface DashboardServerHealth {
   disk: number | null;
   load: number | null;
   updates: number;
+  updates_checked: boolean;
   security_updates: number;
 }
 
