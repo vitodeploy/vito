@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 import { type DashboardInventory, type DashboardOverview, type DashboardServerRow, type DashboardSparklines } from '@/types/dashboard';
 import SectionCard from '@/pages/dashboard/components/section-card';
 import { plural, SmallSkeleton, ToneBadge, ToneDot } from '@/pages/dashboard/components/tone';
-import { useHasMore } from '@/pages/dashboard/components/use-has-more';
+import { useScrollMeasure } from '@/pages/dashboard/components/use-scroll-measure';
 
 const headClasses = 'text-muted-foreground h-[35px] px-0 text-xs';
 const cellClasses = 'px-0 py-2 text-xs';
@@ -108,6 +108,10 @@ function summary({ servers, server_counts: counts }: DashboardOverview): string 
   return [plural(servers.length, 'server'), parts.join(', ')].filter(Boolean).join(' · ');
 }
 
+function hasMoreRight(scroller: HTMLElement): boolean {
+  return scroller.scrollWidth - scroller.clientWidth - scroller.scrollLeft > 1;
+}
+
 export default function ServersTable({
   inventory,
   overview,
@@ -117,7 +121,7 @@ export default function ServersTable({
   overview?: DashboardOverview;
   sparklines?: DashboardSparklines;
 }) {
-  const { contentRef, hasMore } = useHasMore('x');
+  const { contentRef, value: hasMore } = useScrollMeasure(hasMoreRight);
   const servers: DashboardServerRow[] = overview?.servers ?? inventory.servers;
 
   return (

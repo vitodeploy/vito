@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
-import { ChevronRightIcon, CircleAlertIcon, TriangleAlertIcon } from 'lucide-react';
+import { ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, CircleAlertIcon, TriangleAlertIcon } from 'lucide-react';
 import moment from 'moment';
+import { useRef } from 'react';
 import DateTime from '@/components/date-time';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -8,7 +9,7 @@ import { cn } from '@/lib/utils';
 import { type DashboardAttentionItem, type DashboardOverview } from '@/types/dashboard';
 import SectionCard from '@/pages/dashboard/components/section-card';
 import { iconClasses, plural, SmallSkeleton, ToneBadge } from '@/pages/dashboard/components/tone';
-import { useHasMore } from '@/pages/dashboard/components/use-has-more';
+import { useScrollMeasure } from '@/pages/dashboard/components/use-scroll-measure';
 
 const ageUnits = [
   { word: 'day', seconds: 86400 },
@@ -99,8 +100,37 @@ function LoadingRow() {
   );
 }
 
+const ROW_TOLERANCE = 0.2;
+
+function countPassedRows(scroller: HTMLElement, rowHeight: number): number {
+  return Math.floor((scroller.scrollTop + scroller.clientHeight) / rowHeight + ROW_TOLERANCE);
+}
+
+function countHiddenRows(scroller: HTMLElement, content: HTMLElement): number | null {
+  const rowHeight = content.firstElementChild?.getBoundingClientRect().height;
+  if (!rowHeight || content.offsetHeight <= (scroller.parentElement?.clientHeight ?? 0) + rowHeight * ROW_TOLERANCE) {
+    return null;
+  }
+
+  return Math.max(content.childElementCount - countPassedRows(scroller, rowHeight), 0);
+}
+
 export default function NeedsAttention({ overview }: { overview?: DashboardOverview }) {
-  const { contentRef, hasMore } = useHasMore('y');
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const { contentRef, value: hiddenRows } = useScrollMeasure(countHiddenRows);
+
+  const scrollList = () => {
+    const scroller = scrollerRef.current;
+    const content = scroller?.firstElementChild;
+    const rowHeight = content?.firstElementChild?.getBoundingClientRect().height;
+    if (!scroller || !content || !rowHeight) {
+      return;
+    }
+
+    const passedRows = countPassedRows(scroller, rowHeight);
+
+    scroller.scrollTop = passedRows >= content.childElementCount ? 0 : passedRows * rowHeight;
+  };
 
   if (!overview) {
     return (
@@ -132,16 +162,26 @@ export default function NeedsAttention({ overview }: { overview?: DashboardOverv
       {overview.attention.length === 0 ? (
         <p className="text-muted-foreground flex flex-1 items-center justify-center p-6 text-sm">Nothing needs attention</p>
       ) : (
-        <div className="relative min-h-0 flex-1">
-          <div className="h-full overflow-y-auto">
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div ref={scrollerRef} className="min-h-0 flex-1 overflow-y-auto">
             <div ref={contentRef} className="divide-y">
               {overview.attention.map((item) => (
                 <AttentionRow key={item.key} item={item} />
               ))}
             </div>
           </div>
-          {hasMore && (
-            <div className="from-foreground/15 pointer-events-none absolute inset-x-0 bottom-0 h-2 bg-linear-to-t to-transparent dark:from-black/60" />
+          {hiddenRows !== null && (
+            <div className="bg-card relative -mt-px shrink-0 border-t">
+              <button
+                type="button"
+                onClick={scrollList}
+                aria-label={hiddenRows > 0 ? `Show ${plural(hiddenRows, 'more problem')}` : 'Back to the first problem'}
+                className="text-muted-foreground hover:bg-muted/50 hover:text-foreground focus-visible:ring-ring/50 flex h-[52px] w-full items-center justify-center gap-1.5 text-xs font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-inset"
+              >
+                {hiddenRows > 0 ? `${hiddenRows} more` : 'Back to top'}
+                {hiddenRows > 0 ? <ChevronDownIcon className="size-3.5" /> : <ChevronUpIcon className="size-3.5" />}
+              </button>
+            </div>
           )}
         </div>
       )}

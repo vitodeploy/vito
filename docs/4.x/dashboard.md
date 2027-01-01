@@ -22,14 +22,14 @@ CPU, memory and disk figures, and the disk and reboot alerts, need a [monitoring
 | Tile | What it counts |
 | --- | --- |
 | **Servers** | All servers in the project, with how many are critical or have warnings. See [server status](#server-status). |
-| **Sites** | All sites on those servers, with how many have a failed latest deployment. |
-| **Pending updates** | Packages the next update run installs: regular updates and approved held-back packages. Kernel updates are not included. The note shows how many are security updates. |
+| **Sites** | All sites on those servers, with how many have a failed latest deployment. A site whose installation failed is not in that number. |
+| **Pending updates** | Packages the next update run installs: regular updates and approved held-back packages. Kernel updates are not included. The note shows how many are security updates. **unchecked** counts the servers that no update check has succeeded on yet, leaving out servers that are disconnected, still installing or failed to install. |
 | **Reboot required** | Servers that need a restart, according to their last reading. If kernel updates are waiting on any server, the note shows how many. |
 | **Certificates expiring** | Certificates that expire within 14 days or have expired: those used by a site's domain, and the [server certificates](./servers/ssl.md). A certificate that covers several domains counts once. |
 
 ## Needs Attention
 
-This card lists the problems in the table below. Click a row to go to the page where you can fix it.
+This card lists the problems in the table below. Click a row to go to the page where you can fix it. When there are more problems than fit, click **N more** at the bottom of the card to scroll down, and **Back to top** at the end of the list to return.
 
 Some problems have no row of their own here: a disconnected server, or one whose installation failed, shows in the [Servers](#server-status) table.
 
@@ -38,7 +38,7 @@ Some problems have no row of their own here: a disconnected server, or one whose
   <img src="images/dashboard/dashboard-needs-attention.light.webp" alt="Open problems sorted by severity, each with its server and age" width="816" height="528" loading="lazy" />
 </picture>
 
-Critical problems come first, then warnings, in the order of this table. Problems of the same type are sorted newest first, except certificates: the most urgent comes first, so expired ones are at the top. Stopped services and failed service installations are sorted together.
+Critical problems come first, then warnings, in the order of this table. Problems of the same type are sorted newest first, except certificates and repository keys: the most urgent comes first, so expired ones are at the top. Stopped services and failed service installations are sorted together.
 
 | Problem | Level | Shown when | Opens |
 | --- | --- | --- | --- |
@@ -141,7 +141,7 @@ Sites are grouped by server, with a colored dot for the status of each one. Serv
 | **Error** | The latest deployment failed, or the installation failed |
 | **Deploying** | A deployment is running, or the site is being installed or deleted |
 
-A site shows one status. A failed deployment or installation comes first, then a running one, then an expiring certificate.
+A site shows one status. A failed installation comes first, then a failed deployment, then a running deployment or installation, then an expiring certificate.
 
 ## How Fresh the Data Is
 

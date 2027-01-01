@@ -16,6 +16,7 @@ use App\Http\Resources\ServiceResource;
 use App\Models\Server;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Inertia\Inertia;
 use Inertia\Response;
 use Spatie\RouteAttributes\Attributes\Delete;
@@ -82,7 +83,7 @@ class SecurityController extends Controller
         return Inertia::render('security/updates', [
             'packages' => $server->packageUpdates(),
             'aptErrors' => app(ManageAptRepositories::class)->errors($server),
-            'aptKeyWarnings' => app(ManageAptRepositories::class)->keyWarnings($server),
+            'aptKeyWarnings' => array_map(fn (array $warning): array => Arr::except($warning, 'expires_at'), app(ManageAptRepositories::class)->keyWarnings($server)),
             'autoUpdate' => [
                 'enabled' => (bool) $server->auto_update,
                 'schedule' => $server->auto_update_schedule,

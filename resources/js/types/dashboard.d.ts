@@ -67,7 +67,7 @@ export interface DashboardOverview {
   current: Record<FleetMetric, number | null>;
   attention: DashboardAttentionItem[];
   attention_counts: { critical: number; warning: number; servers: number };
-  updates: { pending: number; security: number; kernel: number; reboot_required: number };
+  updates: { pending: number; security: number; kernel: number; unchecked: number; reboot_required: number };
   certificates_expiring: number;
   sites: DashboardSiteGroup[];
   site_counts: { total: number; healthy: number; warning: number; error: number; deploying: number; failed_deployments: number };

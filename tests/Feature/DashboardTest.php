@@ -363,7 +363,7 @@ test('every attention type is listed critical first', function (): void {
     ])
         ->and($overview['attention_counts'])->toBe(['critical' => 3, 'warning' => 6, 'servers' => 1])
         ->and($overview['attention'][0])->not->toHaveKey('server_id')
-        ->and($overview['updates'])->toBe(['pending' => 3, 'security' => 2, 'kernel' => 0, 'reboot_required' => 1])
+        ->and($overview['updates'])->toBe(['pending' => 3, 'security' => 2, 'kernel' => 0, 'unchecked' => 0, 'reboot_required' => 1])
         ->and($overview['certificates_expiring'])->toBe(2)
         ->and($overview['servers'][0]['tone'])->toBe('danger')
         ->and(array_column($overview['servers'][0]['badges'], 'label'))->toBe([
@@ -659,7 +659,35 @@ test('a site that failed to install is listed once after failed deployments', fu
             'href' => "/servers/{$this->server->id}/sites/{$this->site->id}",
         ])
         ->and($overview['servers'][0]['tone'])->toBe('success')
-        ->and($overview['site_counts']['failed_deployments'])->toBe(2);
+        ->and($overview['site_counts'])->toBe(['total' => 2, 'healthy' => 0, 'warning' => 0, 'error' => 2, 'deploying' => 0, 'failed_deployments' => 1])
+        ->and(array_column($overview['sites'][0]['sites'], 'note', 'domain'))->toBe(['other.test' => 'Deployment failed', 'vito.test' => 'Installation failed']);
+});
+
+test('repository keys are listed most urgent first across servers', function (): void {
+    foreach (['later' => [20 * 24 + 1, 1], 'long-expired' => [-240, 3], 'soon' => [3 * 24 + 1, 2], 'expired' => [-48, 4]] as $name => [$hours, $checked]) {
+        $server = Server::factory()->create(['project_id' => $this->server->project_id, 'name' => $name]);
+        vitoPestFeatureDashboardTestKey($server, $hours);
+        $server->jsonUpdate('feature_data', 'apt_repositories', [...$server->feature_data['apt_repositories'], 'checked_at' => now()->subHours($checked)->toIso8601String()]);
+    }
+    $unknown = Server::factory()->create(['project_id' => $this->server->project_id, 'name' => 'expired-unknown']);
+    vitoPestFeatureDashboardTestKey($unknown, 24);
+    $stored = $unknown->feature_data['apt_repositories'];
+    $stored['repositories'][0]['key_error'] = 'expired';
+    $unknown->jsonUpdate('feature_data', 'apt_repositories', [...$stored, 'keys' => []]);
+
+    $attention = vitoPestFeatureDashboardTestOverview($this->server->project)['attention'];
+
+    expect(array_column($attention, 'server'))->toBe(['long-expired', 'expired', 'expired-unknown', 'soon', 'later'])
+        ->and($attention[0]['at'])->toBe(now()->subHours(3)->toIso8601String());
+});
+
+test('servers that were never checked for updates are counted when a check could run', function (): void {
+    vitoPestFeatureDashboardTestPackages($this->server, [['name' => 'nano']]);
+    foreach ([ServerStatus::READY, ServerStatus::UPDATING, ServerStatus::DISCONNECTED, ServerStatus::INSTALLING, ServerStatus::INSTALLATION_FAILED] as $status) {
+        Server::factory()->create(['project_id' => $this->server->project_id, 'status' => $status]);
+    }
+
+    expect(vitoPestFeatureDashboardTestOverview($this->server->project)['updates'])->toMatchArray(['pending' => 1, 'unchecked' => 2]);
 });
 
 test('a server says whether its updates were ever checked', function (): void {
@@ -761,6 +789,7 @@ test('site tone follows error, deploying, warning, healthy', function (?Deployme
         ->toBe(['id' => $this->site->id, 'domain' => 'vito.test', 'noted' => $note !== null]);
 })->with([
     [DeploymentStatus::FAILED, SiteStatus::INSTALLING, 'danger', 'Deployment failed'],
+    [DeploymentStatus::FAILED, SiteStatus::INSTALLATION_FAILED, 'danger', 'Installation failed'],
     [DeploymentStatus::DEPLOYING, SiteStatus::INSTALLATION_FAILED, 'danger', 'Installation failed'],
     [DeploymentStatus::DEPLOYING, SiteStatus::READY, 'info', 'Deploying · started 2 minutes ago'],
     [null, SiteStatus::INSTALLING, 'info', 'Installing'],

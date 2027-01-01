@@ -29,7 +29,7 @@ use Illuminate\Support\Str;
 use stdClass;
 
 /**
- * @phpstan-type KeyWarning array{label: string, uri: string, status: string, days: ?int}
+ * @phpstan-type KeyWarning array{label: string, uri: string, status: string, days: ?int, expires_at: ?string}
  * @phpstan-type ServerHealth array{
  *     server: Server,
  *     cpu: ?float,
@@ -184,7 +184,8 @@ class GetDashboardOverview
             ->orderBy('domain')
             ->get(['id', 'server_id', 'domain', 'status', 'updated_at'])
             ->keyBy('id');
-        $deployments = $this->unfinishedDeployments($serverIds);
+        $deployments = $this->unfinishedDeployments($serverIds)
+            ->reject(fn (Deployment $deployment): bool => $sites->get($deployment->site_id)?->status === SiteStatus::INSTALLATION_FAILED);
         $domains = $this->domainsWithExpiringCertificate($serverIds);
         $certificates = $this->certificates($health, $sites, $domains);
 
@@ -218,6 +219,7 @@ class GetDashboardOverview
                 'pending' => $health->sum('updates'),
                 'security' => $health->sum('security_updates'),
                 'kernel' => $health->sum('kernel'),
+                'unchecked' => $health->filter(fn (array $item): bool => $item['server']->isReady() && $item['server']->last_update_check === null)->count(),
                 'reboot_required' => $health->where('reboot_required', true)->count(),
             ],
             'certificates_expiring' => $certificates->count(),
@@ -584,14 +586,6 @@ class GetDashboardOverview
                 );
             }
 
-            foreach ($item['key_warnings'] as $warning) {
-                $groups['key'][] = $this->item(
-                    "key-{$id}-{$warning['label']}-{$warning['uri']}", 'warning', 'Repository key expiring',
-                    "Signing key for {$warning['uri']} ".($warning['status'] === 'expired' ? 'has expired' : 'expires in '.Str::plural('day', (int) $warning['days'], true)),
-                    $server, $this->link($server, '/security/repositories'), $server->feature_data['apt_repositories']['checked_at'] ?? null,
-                );
-            }
-
             if ($item['held_back'] > 0) {
                 $groups['held-back'][] = $this->item(
                     "held-back-{$id}", 'warning', 'Packages held back',
@@ -601,12 +595,23 @@ class GetDashboardOverview
             }
         }
 
+        $keyWarnings = $health
+            ->flatMap(fn (array $item): array => array_map(fn (array $warning): array => [$item['server'], $warning], $item['key_warnings']))
+            ->sortBy(fn (array $pair): array => [
+                $pair[1]['status'] !== 'expired',
+                $pair[1]['expires_at'] === null ? PHP_INT_MAX : Carbon::parse($pair[1]['expires_at'])->getTimestamp(),
+            ]);
+
+        foreach ($keyWarnings as [$server, $warning]) {
+            $groups['key'][] = $this->item(
+                "key-{$server->id}-{$warning['label']}-{$warning['uri']}", 'warning', 'Repository key expiring',
+                "Signing key for {$warning['uri']} ".($warning['status'] === 'expired' ? 'has expired' : 'expires in '.Str::plural('day', (int) $warning['days'], true)),
+                $server, $this->link($server, '/security/repositories'), $server->feature_data['apt_repositories']['checked_at'] ?? null,
+            );
+        }
+
         foreach ($deployments->where('status', DeploymentStatus::FAILED) as $deployment) {
             $site = $sites[$deployment->site_id];
-            if ($site->status === SiteStatus::INSTALLATION_FAILED) {
-                continue;
-            }
-
             $server = $health[$site->server_id]['server'];
             $message = trim(Str::before((string) ($deployment->commit_data['message'] ?? ''), "\n"));
             $groups['deployment'][] = $this->item(
@@ -636,7 +641,7 @@ class GetDashboardOverview
         }
 
         return collect($groups)
-            ->flatMap(fn (array $items, string $type): array => collect($items)->sortBy('at', descending: $type !== 'certificate')->values()->all())
+            ->flatMap(fn (array $items, string $type): array => $type === 'key' ? $items : collect($items)->sortBy('at', descending: $type !== 'certificate')->values()->all())
             ->values()
             ->all();
     }

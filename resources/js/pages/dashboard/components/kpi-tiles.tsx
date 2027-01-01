@@ -51,14 +51,15 @@ const updatesTile: TileBuilder = (_, overview) => {
 
   const updates = overview.updates;
   const tile = { label: 'Pending updates', value: updates.pending };
+  const unchecked = updates.unchecked > 0 && `${updates.unchecked} unchecked`;
 
   if (updates.pending === 0) {
-    return { ...tile, note: 'Up to date', tone: 'success' };
+    return unchecked ? { ...tile, note: unchecked, tone: 'muted' } : { ...tile, note: 'Up to date', tone: 'success' };
   }
-  if (updates.security === 0) {
-    return { ...tile, note: 'No security updates', tone: 'info' };
-  }
-  return { ...tile, note: `${updates.security} security`, tone: 'warning' };
+
+  const note = [updates.security === 0 ? 'No security updates' : `${updates.security} security`, unchecked].filter(Boolean).join(' · ');
+
+  return { ...tile, note, tone: updates.security === 0 ? 'info' : 'warning' };
 };
 
 const rebootTile: TileBuilder = (_, overview) => {
@@ -106,7 +107,13 @@ export default function KpiTiles({ inventory, overview }: { inventory?: Dashboar
           </div>
           <div className="text-muted-foreground flex h-4 min-w-0 items-center gap-1.5 text-xs leading-4">
             {tile.tone ? <ToneDot tone={tile.tone} className="size-1.5" /> : <SmallSkeleton className="size-1.5 shrink-0 rounded-full" />}
-            {tile.note ? <span className="truncate">{tile.note}</span> : <SmallSkeleton className="h-3 w-24" />}
+            {tile.note ? (
+              <span className="truncate" title={tile.note}>
+                {tile.note}
+              </span>
+            ) : (
+              <SmallSkeleton className="h-3 w-24" />
+            )}
           </div>
         </Card>
       ))}

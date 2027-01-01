@@ -1,21 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 
-export function useHasMore(axis: 'x' | 'y') {
+export function useScrollMeasure<T extends number | boolean>(measure: (scroller: HTMLElement, content: HTMLElement) => T | null) {
   const [content, setContent] = useState<HTMLElement | null>(null);
-  const [hasMore, setHasMore] = useState(false);
+  const [value, setValue] = useState<T | null>(null);
+  const isEmpty = value === null;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const scroller = content?.parentElement;
     if (!content || !scroller) {
       return;
     }
 
-    const update = () =>
-      setHasMore(
-        axis === 'x'
-          ? scroller.scrollWidth - scroller.clientWidth - scroller.scrollLeft > 1
-          : scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop > 1,
-      );
+    const update = () => setValue(measure(scroller, content));
     const observer = new ResizeObserver(update);
 
     update();
@@ -27,7 +23,7 @@ export function useHasMore(axis: 'x' | 'y') {
       observer.disconnect();
       scroller.removeEventListener('scroll', update);
     };
-  }, [axis, content]);
+  }, [measure, content, isEmpty]);
 
-  return { contentRef: setContent, hasMore };
+  return { contentRef: setContent, value };
 }
