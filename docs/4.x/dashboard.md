@@ -9,7 +9,7 @@ The **Dashboard** shows the health of every server and site in the current proje
   <img src="images/dashboard/dashboard.light.webp" alt="The Dashboard with summary tiles, open problems, fleet resources, servers and sites" width="1328" height="1640" loading="lazy" />
 </picture>
 
-To open it, click the Vito logo or the **Dashboard** icon at the top of the sidebar. It is the page at `/` of your Vito instance. Signing in still takes you to the servers list.
+To open it, click the Vito logo or the **Dashboard** icon at the top of the sidebar. It is the page at `/` of your Vito instance. Signing in takes you there too.
 
 The Dashboard covers one project at a time. When you [switch projects](./settings/projects.md#switching-projects), it shows the project you switched to. [Applications](./applications/concepts.md) are not included.
 
