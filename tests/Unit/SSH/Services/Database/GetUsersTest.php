@@ -45,6 +45,18 @@ test('get users joins the databases with the column separator of the engine', fu
     ['postgresql', "STRING_AGG(d.datname, '|')"],
 ]);
 
+test('get users links a postgresql user only to databases it owns or was granted', function () {
+    $database = $this->server->database();
+    $database->update(['name' => 'postgresql']);
+
+    SSH::fake();
+
+    $database->handler()->getUsers();
+
+    SSH::assertExecutedContains('LEFT JOIN');
+    SSH::assertExecutedContains('(d.datdba = r.oid OR EXISTS (SELECT 1 FROM aclexplode(d.datacl) a WHERE a.grantee = r.oid))');
+});
+
 /**
  * @return array<int, array<int, mixed>>
  */
