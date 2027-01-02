@@ -29,6 +29,7 @@ else
     printf '%s\n' {!! escapeshellarg('VITO_SSH_ERROR: '.$currentPath.' does not point to a release.') !!}
     exit 1
 fi
+SITE_PATH={!! escapeshellarg($basePath) !!}
 SOURCE_PATH={!! escapeshellarg($sourcePath) !!}
 
 @foreach ($resources as $resource)
@@ -63,12 +64,24 @@ for LINK in "${SHARED_LINKS[@]}"; do
     TARGET=$(readlink "$LINK")
     case "$TARGET" in
         "$SOURCE_PATH"/*)
-            rm -f "$LINK"
             if [ -e "$TARGET" ] || [ -L "$TARGET" ]; then
+                rm -f "$LINK"
                 mv "$TARGET" "$LINK"
                 printf '%s restored\n' "${LINK#"$RELEASE_PATH"/}"
+            elif [ "${TARGET#"$SOURCE_PATH"/}" = "${LINK#"$RELEASE_PATH"/}" ]; then
+                rm -f "$LINK"
             fi
             ;;
+    esac
+done
+
+mapfile -d '' -t LINKS < <(find "$RELEASE_PATH" -type l -print0)
+for LINK in "${LINKS[@]}"; do
+    TARGET=$(readlink "$LINK")
+    case "$TARGET" in
+        "$SOURCE_PATH"/*) ln -sfn -- "$SITE_PATH/${TARGET#"$SOURCE_PATH"/}" "$LINK" || printf 'Warning: could not update the link %s\n' "$LINK" ;;
+        "$SITE_PATH"/current/*) ln -sfn -- "$SITE_PATH/${TARGET#"$SITE_PATH"/current/}" "$LINK" || printf 'Warning: could not update the link %s\n' "$LINK" ;;
+        "$SITE_PATH"/releases/*/*) ln -sfn -- "$SITE_PATH/${TARGET#"$SITE_PATH"/releases/*/}" "$LINK" || printf 'Warning: could not update the link %s\n' "$LINK" ;;
     esac
 done
 
