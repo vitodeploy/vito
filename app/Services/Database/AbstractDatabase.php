@@ -18,6 +18,7 @@ use App\Services\AbstractService;
 use App\SSH\OS\AptSources;
 use Closure;
 use Illuminate\Contracts\View\View;
+use SensitiveParameter;
 use Throwable;
 
 abstract class AbstractDatabase extends AbstractService implements Database
@@ -205,7 +206,7 @@ abstract class AbstractDatabase extends AbstractService implements Database
     /**
      * @throws SSHError
      */
-    public function createUser(string $username, string $password, string $host): void
+    public function createUser(string $username, #[SensitiveParameter] string $password, string $host): void
     {
         $this->service->server->ssh()->exec(
             view($this->getScriptView('create-user'), [
@@ -222,7 +223,7 @@ abstract class AbstractDatabase extends AbstractService implements Database
     /**
      * @throws SSHError
      */
-    public function updateUser(string $username, string $host, ?string $newPassword = null, ?string $newHost = null): void
+    public function updateUser(string $username, string $host, #[SensitiveParameter] ?string $newPassword = null, ?string $newHost = null): void
     {
         $this->service->server->ssh()->exec(
             view($this->getScriptView('update-user'), [

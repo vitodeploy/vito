@@ -6,6 +6,7 @@ use App\Models\BackupFile;
 use App\Models\DatabaseUser;
 use App\Models\Server;
 use App\Services\ServiceInterface;
+use SensitiveParameter;
 
 interface Database extends ServiceInterface
 {
@@ -17,9 +18,9 @@ interface Database extends ServiceInterface
 
     public function delete(string $name): void;
 
-    public function createUser(string $username, string $password, string $host): void;
+    public function createUser(string $username, #[SensitiveParameter] string $password, string $host): void;
 
-    public function updateUser(string $username, string $host, ?string $newPassword = null, ?string $newHost = null): void;
+    public function updateUser(string $username, string $host, #[SensitiveParameter] ?string $newPassword = null, ?string $newHost = null): void;
 
     public function deleteUser(string $username, string $host): void;
 
