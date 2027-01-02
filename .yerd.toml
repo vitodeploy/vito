@@ -1,0 +1,51 @@
+# Yerd project file. Run `yerd init` in this folder to apply it.
+# Reference: https://yerd.app/reference/project-file
+#
+# No `name` on purpose: the site takes the name of your folder, so a checkout
+# in `vito` is served at vito.test and one in `vito4` at vito4.test.
+#
+# Site settings you change in Yerd (PHP, HTTPS, idle timeout, proxy rules) are
+# saved to .yerd.local.toml, which is not committed. Process changes are kept
+# by Yerd itself, in neither file, and `yerd init` resets them to this file.
+#
+# A second checkout needs another WebSocket port: in Yerd, change the `/ws`
+# rule and the `ws` process (`ws:serve --port=...` and its ready port), then
+# set WS_PORT in .env to the same port. It also needs its own REDIS_PREFIX and
+# HORIZON_PREFIX in .env, or its Horizon runs the other checkout's jobs. See
+# docs/4.x/prologue/development-guide.md.
+
+php = "8.5"
+secure = true
+
+# Minutes without a request before the processes below are stopped.
+idle_timeout = 60
+
+# The WebSocket server (terminal and live events) behind the site's own domain.
+# Set WS_URL in .env to the same value as APP_URL to use it. Without WS_URL a
+# local install sends the browser straight to port 8085, which has no HTTPS.
+[proxy_rules]
+"/ws" = "http://127.0.0.1:8085"
+
+# All four start together on the first request to the site and stop when it
+# has been idle.
+
+[[processes]]
+name = "vite"
+command = "npm run dev"
+ready = { file = "public/hot" }
+
+[[processes]]
+name = "ws"
+command = "php artisan ws:serve"
+ready = { tcp = 8085 }
+
+# Restarts Horizon when PHP code, config or .env changes. Needs `npm install`
+# for chokidar; the watched paths are Horizon's defaults unless you add a
+# `watch` list to config/horizon.php.
+[[processes]]
+name = "horizon"
+command = "php artisan horizon:listen"
+
+[[processes]]
+name = "schedule"
+command = "php artisan schedule:work"

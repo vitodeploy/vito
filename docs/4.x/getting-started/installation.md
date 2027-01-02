@@ -195,6 +195,9 @@ Now you can [attach a domain and secure it](./securing).
 
 ## Install Locally
 
+To run Vito from source without Docker, including the optional Yerd setup and running several checkouts side by side,
+see the [Development Guide](../prologue/development-guide).
+
 To contribute to VitoDeploy and run it locally we have Laravel Sail ready!
 
 VitoDeploy is a Laravel project which means you can follow [Laravel Documentation](https://laravel.com) to see how you can run it locally but
