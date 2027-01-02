@@ -36,6 +36,7 @@ use App\Models\FirewallRule;
 use App\Models\Network;
 use App\Models\NetworkServer;
 use App\Models\Server;
+use App\Support\Sql;
 use App\Support\Testing\SSHFake;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -447,9 +448,11 @@ test('PostgreSQL retains a nonlogin owner and preserves component roles through 
     $this->assertDatabaseMissing('database_users', ['id' => $user->id]);
     $this->assertDatabaseHas('database_users', ['id' => $owner->id]);
     SSH::assertExecutedContains('REASSIGN OWNED BY "'.$user->username.'" TO "'.$owner->username.'"');
+    SSH::fake(json_encode(['reports']));
     app(DetachEnvironmentResource::class)->detach($attachment);
     $this->sync->sync($attachment);
     SSH::assertExecutedContains('REASSIGN OWNED BY "'.$owner->username.'" TO "postgres"');
+    SSH::assertExecutedContains(escapeshellarg(Sql::postgresConnection('reports')));
     $this->assertDatabaseCount('database_users', 0);
 });
 
