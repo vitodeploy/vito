@@ -23,11 +23,13 @@ trait ManagesMysqlNetworking
     /**
      * @throws SSHError
      */
-    protected function writeNetworkingConfig(bool $enable): void
+    protected function writeNetworkingConfig(bool $enable, string $attempt): void
     {
         $this->service->server->ssh()->exec(
             view($this->getNetworkingScriptView('write-networking'), [
                 ...$this->networkingScriptData(),
+                'attempt' => $attempt,
+                'enable' => $enable,
                 'address' => $enable ? '*' : '127.0.0.1',
                 'managesXPlugin' => $this->networkingManagesXPlugin(),
                 'xAddress' => $enable && ! EnvironmentAttachment::forService($this->service)->exists() ? '*' : '127.0.0.1',
@@ -39,10 +41,13 @@ trait ManagesMysqlNetworking
     /**
      * @throws SSHError
      */
-    protected function runNetworkingRollback(): void
+    protected function runNetworkingRollback(string $attempt): void
     {
         $this->service->server->ssh()->exec(
-            view($this->getNetworkingScriptView('rollback-networking'), $this->networkingScriptData()),
+            view($this->getNetworkingScriptView('rollback-networking'), [
+                ...$this->networkingScriptData(),
+                'attempt' => $attempt,
+            ]),
             'rollback-'.static::id().'-networking'
         );
     }

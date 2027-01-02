@@ -1,6 +1,4 @@
-if sudo test -f {{ $conf }}; then
-    sudo cp {{ $conf }} {{ $conf }}.vito.bak
-fi
+sudo rm -f {{ $conf }}.vito.attempt
 
 sudo sed -i -E 's/^([[:space:]]*bind[[:space:]]+)(0\.0\.0\.0|\*).*$/\1127.0.0.1/' {{ $conf }}
 

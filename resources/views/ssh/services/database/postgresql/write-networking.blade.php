@@ -1,11 +1,23 @@
-if sudo test -f {{ $conf }}; then
-    sudo cp {{ $conf }} {{ $conf }}.vito.bak
+@if ($open)
+sudo cp {{ $conf }} {{ $conf }}.vito.bak.tmp
+sudo mv {{ $conf }}.vito.bak.tmp {{ $conf }}.vito.bak
+
+sudo cp {{ $hba }} {{ $hba }}.vito.bak.tmp
+sudo mv {{ $hba }}.vito.bak.tmp {{ $hba }}.vito.bak
+
+if sudo test -f {{ $dropIn }}; then
+    sudo cp {{ $dropIn }} {{ $dropIn }}.vito.bak.tmp
+    sudo mv {{ $dropIn }}.vito.bak.tmp {{ $dropIn }}.vito.bak
+else
+    sudo rm -f {{ $dropIn }}.vito.bak
 fi
 
-if sudo test -f {{ $hba }}; then
-    sudo cp {{ $hba }} {{ $hba }}.vito.bak
-fi
+printf '%s\n' '{{ $attempt }}' | sudo tee {{ $conf }}.vito.attempt > /dev/null
 
+@else
+sudo rm -f {{ $conf }}.vito.attempt
+
+@endif
 sudo grep -Eq '^[[:space:]]*include_dir[[:space:]]*=' {{ $conf }} || printf "\ninclude_dir = 'conf.d'\n" | sudo tee -a {{ $conf }} > /dev/null
 
 sudo mkdir -p {{ $directory }}

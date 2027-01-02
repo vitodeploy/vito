@@ -6,6 +6,7 @@ use App\Enums\ServiceStatus;
 use App\Exceptions\SSHCommandError;
 use App\Exceptions\SSHError;
 use App\Models\ServerLog;
+use Illuminate\Support\Str;
 
 trait ManagesNetworking
 {
@@ -82,8 +83,10 @@ trait ManagesNetworking
      */
     private function applyNetworking(bool $enable): void
     {
+        $attempt = Str::random(16);
+
         try {
-            $this->writeNetworkingConfig($enable);
+            $this->writeNetworkingConfig($enable, $attempt);
 
             if ($this->service->status !== ServiceStatus::READY) {
                 return;
@@ -96,17 +99,17 @@ trait ManagesNetworking
             $this->verifyNetworking($enable);
         } catch (SSHError $e) {
             if ($enable) {
-                $this->rollbackNetworking();
+                $this->rollbackNetworking($attempt);
             }
 
             throw $e;
         }
     }
 
-    private function rollbackNetworking(): void
+    private function rollbackNetworking(string $attempt): void
     {
         try {
-            $this->runNetworkingRollback();
+            $this->runNetworkingRollback($attempt);
         } catch (SSHError $e) {
             $this->logFailedRollback($e);
 
@@ -161,12 +164,12 @@ trait ManagesNetworking
     /**
      * @throws SSHError
      */
-    abstract protected function writeNetworkingConfig(bool $enable): void;
+    abstract protected function writeNetworkingConfig(bool $enable, string $attempt): void;
 
     /**
      * @throws SSHError
      */
-    abstract protected function runNetworkingRollback(): void;
+    abstract protected function runNetworkingRollback(string $attempt): void;
 
     /**
      * @throws SSHError

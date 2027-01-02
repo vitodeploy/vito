@@ -10,7 +10,9 @@ use App\Models\Service;
 use App\Support\Testing\SSHFake;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
 
@@ -34,11 +36,13 @@ test('enable networking', function (string $name) {
     expect($service->status)->toEqual(ServiceStatus::READY);
     expect($service->secret)->not->toBeNull();
 
-    SSH::assertExecutedContains("sudo cp /etc/{$name}/{$name}.conf /etc/{$name}/{$name}.conf.vito.bak");
+    SSH::assertExecutedContains("sudo cp /etc/{$name}/{$name}.conf /etc/{$name}/{$name}.conf.vito.bak.tmp");
+    SSH::assertExecutedContains("sudo mv /etc/{$name}/{$name}.conf.vito.bak.tmp /etc/{$name}/{$name}.conf.vito.bak");
     SSH::assertNotExecutedContains('.vito.bak || true', 'A failed backup must abort the write, not be suppressed.');
     SSH::assertNotExecutedContains("[ -f /etc/{$name}/", 'Guards must run under sudo — the conf directory is not readable by the SSH user.');
     SSH::assertExecutedContains('bind[[:space:]]+)(0\.0\.0\.0|\*).*$/\1127.0.0.1/');
-    SSH::assertExecutedContains("sudo cp /etc/{$name}/vito-networking.conf /etc/{$name}/vito-networking.conf.vito.bak");
+    SSH::assertExecutedContains("sudo cp /etc/{$name}/vito-networking.conf /etc/{$name}/vito-networking.conf.vito.bak.tmp");
+    SSH::assertExecutedContains("sudo mv /etc/{$name}/vito-networking.conf.vito.bak.tmp /etc/{$name}/vito-networking.conf.vito.bak");
     SSH::assertExecutedContains("sudo install -o {$name} -g {$name} -m 600 /dev/null /etc/{$name}/vito-networking.conf");
     SSH::assertExecutedContains('printf \'requirepass "%s"\n\' "$VITO_MEMDB_PASSWORD"');
     SSH::assertExecutedContains('sudo sed -i \'/^# BEGIN VITO NETWORKING$/,/^# END VITO NETWORKING$/d\'');
@@ -98,10 +102,12 @@ test('disable networking', function (string $name) {
     expect($service->secret)->toEqual('existing-secret');
     expect($service->status)->toEqual(ServiceStatus::READY);
 
+    SSH::assertExecutedContains("sudo rm -f /etc/{$name}/{$name}.conf.vito.attempt");
     SSH::assertExecutedContains('# BEGIN VITO NETWORKING\nbind 127.0.0.1\ninclude %s\n# END VITO NETWORKING\n');
     SSH::assertExecutedContains("sudo test -f /etc/{$name}/vito-networking.conf || sudo install -o {$name}");
     SSH::assertExecutedContains("sudo systemctl restart {$name}-server");
     SSH::assertNotExecutedContains('bind 0.0.0.0');
+    SSH::assertNotExecutedContains('.vito.bak', 'Disable must not take a backup that nothing reads.');
     SSH::assertNotExecutedContains("[ -f /etc/{$name}/", 'An unprivileged guard would truncate the include file and drop the password.');
 })->with('memoryDatabases');
 
@@ -718,6 +724,96 @@ test('failed password write restores the previous password', function () {
     ]);
 });
 
+test('rollback ignores a backup from an earlier attempt', function (array $files, ?string $marker) {
+    [$root, , $rollback] = vitoPestFeatureServiceNetworkingTestFailedEnable($files);
+    $this->beforeApplicationDestroyed(fn () => File::deleteDirectory($root));
+
+    foreach ($files as $file) {
+        File::put($root.$file, 'closed');
+        File::put($root.$file.'.vito.bak', 'open');
+    }
+
+    if ($marker !== null) {
+        File::put($root.$files[0].'.vito.attempt', $marker."\n");
+    }
+
+    expect(vitoPestRunNetworkingScript($rollback, $root))->toBe(0);
+
+    foreach ($files as $file) {
+        expect(File::get($root.$file))->toBe('closed');
+    }
+})->with('networkingFiles')->with(['no marker' => [null], 'marker of another attempt' => ['anotherAttempt00']]);
+
+test('an incomplete backup leaves the config alone', function (array $files) {
+    [$root, $write, $rollback] = vitoPestFeatureServiceNetworkingTestFailedEnable($files);
+    $this->beforeApplicationDestroyed(fn () => File::deleteDirectory($root));
+
+    foreach ($files as $failing) {
+        foreach ($files as $file) {
+            File::put($root.$file, 'closed');
+        }
+
+        expect(vitoPestRunNetworkingScript($write, $root, $failing))->not->toBe(0)
+            ->and(vitoPestRunNetworkingScript($rollback, $root))->toBe(0);
+
+        foreach ($files as $file) {
+            expect(File::get($root.$file))->toBe('closed');
+        }
+    }
+})->with('networkingFiles');
+
+test('rollback restores the pre-attempt state', function (array $files, bool $optionalExists) {
+    [$root, $write, $rollback] = vitoPestFeatureServiceNetworkingTestFailedEnable($files);
+    $this->beforeApplicationDestroyed(fn () => File::deleteDirectory($root));
+    $existing = $optionalExists ? $files : array_slice($files, 0, -1);
+
+    foreach ($existing as $file) {
+        File::put($root.$file, 'closed');
+    }
+
+    expect(vitoPestRunNetworkingScript($write, $root))->toBe(0);
+
+    foreach ($files as $file) {
+        expect(File::get($root.$file))->not->toBe('closed');
+    }
+
+    expect(vitoPestRunNetworkingScript($rollback, $root))->toBe(0);
+
+    foreach ($existing as $file) {
+        expect(File::get($root.$file))->toBe('closed');
+    }
+
+    expect(File::exists($root.last($files)))->toBe($optionalExists);
+})->with('networkingFiles')->with(['optional file exists' => [true], 'optional file missing' => [false]]);
+
+/**
+ * @param  array<int, string>  $files
+ * @return array{string, string, string}
+ */
+function vitoPestFeatureServiceNetworkingTestFailedEnable(array $files): array
+{
+    test()->actingAs(test()->user);
+    $service = vitoPestFeatureServiceNetworkingTestMemoryDatabase('redis');
+
+    SSH::fake("Active: active\nbind 127.0.0.1");
+
+    test()->postJson(route('services.networking.enable', [
+        'server' => test()->server,
+        'service' => $service->id,
+    ]))->assertNoContent();
+
+    $root = sys_get_temp_dir().'/vito-networking-'.Str::random(16);
+
+    foreach ($files as $file) {
+        File::ensureDirectoryExists(dirname($root.$file));
+    }
+
+    return [
+        $root,
+        ...array_values(array_filter(SSH::getExecutedCommands(), fn (string $command): bool => str_contains($command, '.vito.attempt'))),
+    ];
+}
+
 test('networking rollback resets the unit before restarting and logs a restart that does not come up', function (string $name) {
     $this->actingAs($this->user);
 
@@ -837,5 +933,14 @@ dataset('settledStatuses', function () {
         [ServiceStatus::STOPPED->value],
         [ServiceStatus::DISABLED->value],
         [ServiceStatus::FAILED->value],
+    ];
+});
+
+/**
+ * @return array<string, array{array<int, string>}>
+ */
+dataset('networkingFiles', function () {
+    return [
+        'redis' => [['/etc/redis/redis.conf', '/etc/redis/vito-networking.conf']],
     ];
 });

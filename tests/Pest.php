@@ -217,3 +217,30 @@ function vitoPestSiteCreateData(): array
         ],
     ];
 }
+
+function vitoPestRunNetworkingScript(string $script, string $root, string $failCopyOf = ''): int
+{
+    $sudo = <<<'BASH'
+    set -e
+    sudo() {
+        case "$1" in
+            sed) echo '# edited' >> "${@: -1}" ;;
+            install) : > "${@: -1}" ;;
+            cp)
+                if [ "$2" = "$fail_copy_of" ]; then
+                    : > "$3"
+                    return 1
+                fi
+                command "$@"
+                ;;
+            *) command "$@" ;;
+        esac
+    }
+    BASH;
+
+    $script = str_replace('/etc/', $root.'/etc/', "fail_copy_of='{$failCopyOf}'\n{$sudo}\n{$script}");
+
+    exec('bash -c '.escapeshellarg($script).' 2>&1', $output, $exitCode);
+
+    return $exitCode;
+}

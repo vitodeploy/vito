@@ -102,7 +102,7 @@ trait ManagesMemoryDatabaseNetworking
     /**
      * @throws SSHError
      */
-    protected function writeNetworkingConfig(bool $enable): void
+    protected function writeNetworkingConfig(bool $enable, string $attempt): void
     {
         if (! $enable) {
             $this->service->server->ssh()->exec(
@@ -122,7 +122,10 @@ trait ManagesMemoryDatabaseNetworking
         $this->service->server->ssh()
             ->variables(['VITO_MEMDB_PASSWORD' => $secret])
             ->exec(
-                view('ssh.services.memory-database.enable-networking', $this->networkingScriptData()),
+                view('ssh.services.memory-database.enable-networking', [
+                    ...$this->networkingScriptData(),
+                    'attempt' => $attempt,
+                ]),
                 'enable-'.static::id().'-networking'
             );
     }
@@ -130,10 +133,13 @@ trait ManagesMemoryDatabaseNetworking
     /**
      * @throws SSHError
      */
-    protected function runNetworkingRollback(): void
+    protected function runNetworkingRollback(string $attempt): void
     {
         $this->service->server->ssh()->exec(
-            view('ssh.services.memory-database.rollback-networking', $this->networkingScriptData()),
+            view('ssh.services.memory-database.rollback-networking', [
+                ...$this->networkingScriptData(),
+                'attempt' => $attempt,
+            ]),
             'rollback-'.static::id().'-networking'
         );
     }
