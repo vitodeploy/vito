@@ -14,7 +14,7 @@ return [
 
     'lowercase_usernames' => true,
 
-    'home' => '/servers',
+    'home' => '/',
 
     'prefix' => '',
 

@@ -44,6 +44,8 @@ You can download a server-level certificate (for example a generated CSR) from i
 
 Wildcard Let's Encrypt certificates are renewed automatically when they are within 30 days of expiry, provided the domain is still reachable through a configured DNS provider. Custom certificates are not auto-renewed — you must re-install a new certificate before the old one expires.
 
+Installed certificates that expire within 14 days or have expired appear on the [Dashboard](../dashboard.md#needs-attention).
+
 ## Force HTTPS
 
 Issuing a certificate does not by itself redirect HTTP traffic to HTTPS. To force HTTPS for a site, enable [Force SSL](../sites/settings.md#force-ssl) on the site's Settings page.

@@ -65,6 +65,15 @@ the data coming from your server.
 VitoAgent sends information to Vito instance once per minute.
 :::
 
+The [Dashboard](../dashboard.md) uses the same metrics to show the resource usage of all servers in the project together.
+
+### A Server Is Not Reporting
+
+If a ready server with a ready Remote Monitor or Vito Agent service sends no readings for 15 minutes, the Dashboard marks it [Not reporting](../dashboard.md#not-reporting). What to check depends on the service:
+
+- **Remote Monitor**: use **Check connection** in the [server actions](./overview.md#server-actions) to see whether Vito can reach the server over SSH. Vito's [scheduler](../automation.md) reads these servers every minute, so if all of them show **Not reporting** at once, check that the scheduler is running.
+- **VitoAgent**: restart the service on the [Services](./services.md) page, and check that the server can reach the URL of your Vito instance.
+
 ## Data Retention
 
 In the `Metrics` page you can modify the data retention time (in days) so Vito will delete older data

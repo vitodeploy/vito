@@ -24,6 +24,12 @@ databases, deploy sites, and more — all from a clean dashboard.
 | [Configuration](getting-started/configuration.md) | Configure your Vito instance |
 | [Update](getting-started/update.md) | Keep your instance up to date |
 
+## Dashboard
+
+| Page | What's in it |
+| --- | --- |
+| [Dashboard](dashboard.md) | The health of every server and site in a project |
+
 ## Networks
 
 | Page | What's in it |

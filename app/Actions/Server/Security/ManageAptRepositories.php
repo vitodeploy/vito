@@ -59,7 +59,7 @@ class ManageAptRepositories
     }
 
     /**
-     * @return list<array{label: string, uri: string, status: string, days: ?int}>
+     * @return list<array{label: string, uri: string, status: string, days: ?int, expires_at: ?string}>
      */
     public function keyWarnings(Server $server): array
     {
@@ -74,6 +74,7 @@ class ManageAptRepositories
                 'uri' => $pair[0]['uris'][0],
                 'status' => $pair[1]['key']['status'],
                 'days' => $pair[1]['key']['days'],
+                'expires_at' => $pair[1]['key']['expires_at'],
             ])
             ->unique(fn (array $warning): string => $warning['label'].'|'.$warning['uri'])
             ->values()

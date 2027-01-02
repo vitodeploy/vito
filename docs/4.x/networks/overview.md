@@ -11,7 +11,7 @@
 
 This is useful when you want a web server to reach a database server, or a group of application servers to share a cache, without opening those services to the world.
 
-Networks live at the top of the sidebar, above **Servers**.
+Networks live near the top of the sidebar, between **Dashboard** and **Servers**.
 
 ## Network Types
 

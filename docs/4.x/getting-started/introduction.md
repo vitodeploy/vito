@@ -4,13 +4,22 @@ Vito is a powerful, open-source server management tool designed to simplify the 
 
 Here are a list of features that Vito provides:
 
+## Dashboard
+
+The [Dashboard](/docs/4.x/dashboard) shows the health of every server and site in a project on one page: common problems, resource usage, pending updates and expiring certificates.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/dashboard/dashboard.dark.webp" />
+  <img src="../images/dashboard/dashboard.light.webp" alt="The Dashboard with summary tiles, open problems, fleet resources, servers and sites" width="1328" height="1640" loading="lazy" />
+</picture>
+
 ## Server Provisioning
 
 Vito allows you to quickly set up and configure servers with the necessary software stack for your web application.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/servers/server-overview.dark.webp" />
-  <img src="../images/servers/server-overview.light.webp" alt="The server overview with monitoring stats and recent logs" width="1024" height="1010" loading="lazy" />
+  <img src="../images/servers/server-overview.light.webp" alt="The server overview with monitoring stats and recent logs" width="1024" height="1072" loading="lazy" />
 </picture>
 
 You can create servers on the top cloud providers like AWS, DigitalOcean, and Linode, etc. with just a few clicks. Vito supports various server configurations, including different operating systems and software stacks.
