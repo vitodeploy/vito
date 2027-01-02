@@ -973,6 +973,35 @@ test('postgresql deleting user revokes its default privileges before drop', func
     $this->assertDatabaseMissing('database_users', ['id' => $adminB->id]);
 });
 
+test('postgresql deleting a user removes its privileges in databases it is not linked to', function () {
+    $this->actingAs($this->user);
+
+    vitoPestFeatureDatabaseUserTestUsePostgresql();
+
+    SSH::fake(json_encode(['my shop, v2']));
+
+    $databaseUser = DatabaseUser::factory()->create([
+        'server_id' => $this->server,
+        'username' => 'dave',
+        'host' => '',
+        'databases' => [],
+    ]);
+
+    $this->delete(route('database-users.destroy', [
+        'server' => $this->server,
+        'databaseUser' => $databaseUser,
+    ]))->assertSessionDoesntHaveErrors();
+
+    SSH::assertExecutedContains('pg_catalog.pg_shdepend');
+    SSH::assertExecutedContains(escapeshellarg(Sql::postgresConnection('my shop, v2')));
+    SSH::assertExecutedContains('DROP OWNED BY "dave"');
+    SSH::assertExecutedContains("s.deptype IN ('o', 'r')");
+    SSH::assertExecutedContains('DROP USER "dave"');
+    SSH::assertNotExecutedContains('REASSIGN OWNED');
+    SSH::assertNotExecutedContains('BEGIN;');
+    $this->assertDatabaseMissing('database_users', ['id' => $databaseUser->id]);
+});
+
 test('postgresql links users and databases with unusual names', function (string $database, string $username) {
     $this->actingAs($this->user);
 

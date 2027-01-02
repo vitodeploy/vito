@@ -155,6 +155,14 @@ environment, attach it again with the same alias, and redeploy. Your data stays,
 the redeploy is done.
 :::
 
+## Delete database user
+
+To delete a database user, click on `Delete` in the user's menu in the `Database Users` section.
+
+In PostgreSQL, Vito first removes the user's privileges in every database where it has any, also in databases the user
+isn't linked to. PostgreSQL doesn't delete a user that still owns a database, a table or another object, or that a row
+security policy names. Change the owner or the policy on the server first.
+
 ## Sync database users
 
 Sometimes you might need to create a database user manually on the server, or you might have created a user using the

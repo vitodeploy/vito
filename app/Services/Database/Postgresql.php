@@ -185,14 +185,21 @@ class Postgresql extends AbstractDatabase implements HasLogs, SupportsNetworking
     public function deleteUser(string $username, string $host): void
     {
         $attachment = $this->service->databaseUsers()->where('username', $username)->where('host', $host)->first()?->environmentAttachment;
-        foreach ($this->userDatabases($username, $host) as $database) {
+        $linked = $this->userDatabases($username, $host);
+        foreach (array_unique([...$linked, ...$this->dependentDatabases($username)]) as $database) {
             if ($attachment) {
                 $this->service->server->ssh()->exec(view($this->getScriptView('reassign-user'), [
                     'username' => $username, 'database' => $database,
                     'owner' => ! $attachment->isDeleting() && $username !== $attachment->credentials['username'] ? $attachment->credentials['username'] : 'postgres',
                 ]), 'reassign-database-user');
+            } else {
+                $this->service->server->ssh()->exec(view($this->getScriptView('drop-privileges'), [
+                    'username' => $username, 'database' => $database,
+                ]), 'drop-database-user-privileges');
             }
-            $this->reconcilePrivileges($database, [$username]);
+            if (in_array($database, $linked, true)) {
+                $this->reconcilePrivileges($database, [$username]);
+            }
         }
 
         parent::deleteUser($username, $host);
@@ -262,6 +269,24 @@ class Postgresql extends AbstractDatabase implements HasLogs, SupportsNetworking
             ]),
             'sync-database-privileges'
         );
+    }
+
+    /**
+     * The databases where the role owns something or holds a privilege, whether it is linked to them or not.
+     *
+     * @return array<int, string>
+     *
+     * @throws SSHError
+     */
+    private function dependentDatabases(string $username): array
+    {
+        $output = $this->service->server->ssh()->exec(
+            view($this->getScriptView('get-user-databases'), ['username' => $username]),
+            'get-database-user-databases'
+        );
+        preg_match('/^\[.*\]/m', $output, $json);
+
+        return (array) json_decode($json[0] ?? '[]', true);
     }
 
     /**
