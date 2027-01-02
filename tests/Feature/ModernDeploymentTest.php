@@ -8,6 +8,7 @@ use App\Models\Site;
 use App\SiteTypes\Laravel;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
 
@@ -563,3 +564,97 @@ test('disabling modern deployment clears the cached files of the application bef
     expect($script)->toContain($clear);
     expect(strpos($script, $clear))->toBeLessThan(strpos($script, 'mv "$RELEASE_PATH" \'/home/vito/vito.test-tmp\''));
 });
+
+function linkedLaravelSite(): string
+{
+    $base = sys_get_temp_dir().'/vito-links-'.bin2hex(random_bytes(6)).'/vito.test';
+    File::ensureDirectoryExists($base.'/storage/app/public');
+    File::ensureDirectoryExists($base.'/public');
+    File::put($base.'/storage/app/public/hello.txt', 'hello');
+    symlink($base.'/storage/app/public', $base.'/public/storage');
+
+    return $base;
+}
+
+function runModernDeploymentScript(string $name, Site $site, array $sharedResources): void
+{
+    $script = view('ssh.modern-deployment.'.$name, ['site' => $site, 'sharedResources' => $sharedResources])->render();
+
+    exec('bash -c '.escapeshellarg('set -e; '.$script).' 2>&1', $output, $exitCode);
+
+    expect($exitCode)->toBe(0, implode("\n", $output));
+}
+
+test('public storage keeps loading when modern deployment is enabled and disabled', function (array $sharedResources) {
+    $base = linkedLaravelSite();
+    $this->site->path = $base;
+
+    runModernDeploymentScript('enable', $this->site, $sharedResources);
+
+    expect(file_exists($base.'/current/public/storage/hello.txt'))->toBeTrue();
+
+    runModernDeploymentScript('disable', $this->site, $sharedResources);
+
+    expect(readlink($base.'/public/storage'))->toBe($base.'/storage/app/public')
+        ->and(file_get_contents($base.'/public/storage/hello.txt'))->toBe('hello');
+
+    File::deleteDirectory(dirname($base));
+})->with([
+    'storage shared' => [['.env', 'storage']],
+    'storage not shared' => [['.env']],
+    'the link shared too' => [['storage', 'public/storage']],
+])->skip(PHP_OS_FAMILY !== 'Linux', 'The scripts need the GNU tools of a server.');
+
+test('public storage linked while modern deployment is on keeps loading after it is disabled', function (string $target) {
+    $base = linkedLaravelSite();
+    $this->site->path = $base;
+    runModernDeploymentScript('enable', $this->site, ['.env', 'storage']);
+
+    unlink($base.'/current/public/storage');
+    symlink($base.$target, $base.'/current/public/storage');
+
+    runModernDeploymentScript('disable', $this->site, ['.env', 'storage']);
+
+    expect(readlink($base.'/public/storage'))->toBe($base.'/storage/app/public')
+        ->and(file_get_contents($base.'/public/storage/hello.txt'))->toBe('hello')
+        ->and(is_link($base.'/.env'))->toBeFalse();
+
+    File::deleteDirectory(dirname($base));
+})->with([
+    'into the release' => '/releases/initial/storage/app/public',
+    'through current' => '/current/storage/app/public',
+    'into the source' => '/source/storage/app/public',
+])->skip(PHP_OS_FAMILY !== 'Linux', 'The scripts need the GNU tools of a server.');
+
+test('disabling modern deployment keeps the files behind a link to a folder that is not shared', function (array $sharedResources, string $folder, string $link) {
+    $base = linkedLaravelSite();
+    File::ensureDirectoryExists($base.'/public/media');
+    symlink($base.'/public/media', $base.'/storage/app/public/media');
+    $this->site->path = $base;
+
+    runModernDeploymentScript('enable', $this->site, $sharedResources);
+    File::put($base.'/current/'.$folder.'/new.txt', 'new');
+    runModernDeploymentScript('disable', $this->site, $sharedResources);
+
+    expect(is_link($base.'/'.$link))->toBeTrue()
+        ->and(file_get_contents($base.'/'.$link.'/new.txt'))->toBe('new');
+
+    File::deleteDirectory(dirname($base));
+})->with([
+    'the public storage link shared without storage' => [['.env', 'public/storage'], 'storage/app/public', 'public/storage'],
+    'a link inside the shared storage' => [['.env', 'storage'], 'public/media', 'storage/app/public/media'],
+])->skip(PHP_OS_FAMILY !== 'Linux', 'The scripts need the GNU tools of a server.');
+
+test('a link that cannot be updated does not stop modern deployment from being enabled', function () {
+    $base = linkedLaravelSite();
+    chmod($base.'/public', 0555);
+    $this->site->path = $base;
+
+    runModernDeploymentScript('enable', $this->site, ['.env', 'storage']);
+
+    expect(is_link($base.'/current'))->toBeTrue();
+
+    chmod($base.'/source/public', 0755);
+    chmod($base.'/releases/initial/public', 0755);
+    File::deleteDirectory(dirname($base));
+})->skip(PHP_OS_FAMILY !== 'Linux' || (function_exists('posix_geteuid') && posix_geteuid() === 0), 'Needs the GNU tools of a server and a user that permissions apply to.');
