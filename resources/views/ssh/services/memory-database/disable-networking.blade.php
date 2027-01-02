@@ -1,9 +1,5 @@
 sudo rm -f {{ $conf }}.vito.attempt
 
-if sudo test -f {{ $conf }}; then
-    sudo cp {{ $conf }} {{ $conf }}.vito.bak
-fi
-
 sudo sed -i -E 's/^([[:space:]]*bind[[:space:]]+)(0\.0\.0\.0|\*).*$/\1127.0.0.1/' {{ $conf }}
 
 [ -n "$(sudo tail -c1 {{ $conf }})" ] && printf '\n' | sudo tee -a {{ $conf }} > /dev/null || true

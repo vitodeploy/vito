@@ -22,6 +22,7 @@ import {
   CogIcon,
   Folder,
   Globe,
+  LayoutDashboardIcon,
   ListEndIcon,
   LogsIcon,
   MousePointerClickIcon,
@@ -47,6 +48,13 @@ export function AppSidebar({ secondNavItems, secondNavTitle }: { secondNavItems?
   const dashboardUrls = configs?.dashboard_urls;
 
   const mainNavItems: NavItem[] = [
+    {
+      title: 'Dashboard',
+      href: '/',
+      onlyActivePath: '/',
+      order: 50,
+      icon: LayoutDashboardIcon,
+    },
     {
       title: 'Networks',
       href: '/networks',
@@ -143,7 +151,7 @@ export function AppSidebar({ secondNavItems, secondNavTitle }: { secondNavItems?
           <SidebarMenu>
             <SidebarMenuItem>
               <SidebarMenuButton size="lg" asChild className="md:h-8 md:p-0">
-                <Link href="/servers" prefetch>
+                <Link href="/">
                   <Tooltip>
                     <TooltipTrigger>
                       <AppLogo />

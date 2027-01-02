@@ -121,9 +121,21 @@ trait ManagesNetworking
         }
 
         try {
-            $this->manage('restart');
+            $this->restartAfterRollback();
         } catch (SSHError $e) {
             $this->logFailedRollback($e);
+        }
+    }
+
+    /**
+     * @throws SSHError
+     */
+    private function restartAfterRollback(): void
+    {
+        rescue(fn (): string => $this->service->server->systemd()->resetFailed($this->unit()), report: false);
+
+        if (! $this->manage('restart')) {
+            throw new SSHCommandError("Failed to restart {$this->service->name} after the rollback.");
         }
     }
 
@@ -139,6 +151,8 @@ trait ManagesNetworking
     abstract public static function id(): string;
 
     abstract public function manage(string $action): bool;
+
+    abstract public function unit(): string;
 
     abstract public function networkingPort(): int;
 

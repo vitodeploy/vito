@@ -996,7 +996,7 @@ The built-in items use these orders:
 
 | Menu | Orders |
 | --- | --- |
-| Main sidebar | Networks 50, Servers 100, Sites 150, Applications 200, Backups 250, Scripts 300, Workflows 350, Domains 400, Settings 450, Admin 500 |
+| Main sidebar | Dashboard 50, Networks 50, Servers 100, Sites 150, Applications 200, Backups 250, Scripts 300, Workflows 350, Domains 400, Settings 450, Admin 500 |
 | Server sidebar | Overview 0, Database 50, Backups 100, Sites 150, PHP 200, Security 250, Network 300, CronJobs 350, Workers 400, SSH Keys 450, SSL 500, Services 550, Monitoring 600, Logs 650, Features 700, Settings 750 |
 | Site submenu | All sites 0, Application 0, Domains 50, Features 100, Tooling 150, Commands 200, Workers 250, CronJobs 300, Redirects 350, Logs 400, Stats 450, Settings 500 |
 

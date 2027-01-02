@@ -44,3 +44,4 @@ opencode.json
 .agents/
 skills-lock.json
 .plans/
+.yerd.local.toml

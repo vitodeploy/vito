@@ -95,6 +95,14 @@ class Systemd
     /**
      * @throws SSHError
      */
+    public function resetFailed(string $unit): string
+    {
+        return $this->server->ssh()->exec('sudo systemctl reset-failed '.escapeshellarg($unit), sprintf('reset-failed-%s', $unit));
+    }
+
+    /**
+     * @throws SSHError
+     */
     public function enable(string $unit): string
     {
         $command = <<<EOD

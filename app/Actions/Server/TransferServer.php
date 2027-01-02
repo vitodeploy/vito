@@ -2,6 +2,7 @@
 
 namespace App\Actions\Server;
 
+use App\Actions\Dashboard\GetDashboardOverview;
 use App\Enums\ServerStatus;
 use App\Models\Component;
 use App\Models\EnvironmentAttachment;
@@ -36,20 +37,28 @@ class TransferServer
         }
 
         try {
-            return $server->withPackageUpdatesLock(fn (): Server => DB::transaction(fn (): Server => $this->move($server, $project)), false);
+            [$transferred, $previousProjectId] = $server->withPackageUpdatesLock(fn (): array => DB::transaction(fn (): array => $this->move($server, $project)), false);
         } catch (LockTimeoutException) {
             throw ValidationException::withMessages(['project_id' => 'Updates are being refreshed. Try again in a moment.']);
         } finally {
             $runLock->release();
         }
+
+        GetDashboardOverview::forget($previousProjectId);
+        GetDashboardOverview::forget($project->id);
+
+        return $transferred;
     }
 
     /**
+     * @return array{Server, int}
+     *
      * @throws ValidationException
      */
-    private function move(Server $server, Project $project): Server
+    private function move(Server $server, Project $project): array
     {
         $server = Server::query()->lockForUpdate()->findOrFail($server->id);
+        $previousProjectId = $server->project_id;
 
         if ($server->status === ServerStatus::UPDATING) {
             throw ValidationException::withMessages(['project_id' => 'Wait for the update run to finish before transferring this server.']);
@@ -91,7 +100,7 @@ class TransferServer
         $server->project_id = $project->id;
         $server->save();
 
-        return $server;
+        return [$server, $previousProjectId];
     }
 
     private function validate(User $user, array $input): void

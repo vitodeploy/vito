@@ -2,7 +2,7 @@
 
 ## Introduction
 
-VitoDeploy ships with a REST API so you can automate everything you can do in the dashboard — creating servers and sites, managing databases, deploying, running workflows, and more.
+VitoDeploy ships with a REST API so you can automate most of what you can do in Vito — creating servers and sites, managing databases, deploying, running workflows, and more.
 
 ## Interactive Reference
 

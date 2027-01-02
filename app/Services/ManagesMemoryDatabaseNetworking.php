@@ -78,7 +78,7 @@ trait ManagesMemoryDatabaseNetworking
             );
 
             if ($this->service->status === ServiceStatus::READY) {
-                $this->manage('restart');
+                $this->restartAfterRollback();
             }
         } catch (SSHError $e) {
             ServerLog::log(
