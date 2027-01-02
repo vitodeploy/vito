@@ -718,6 +718,94 @@ test('failed password write restores the previous password', function () {
     ]);
 });
 
+test('networking rollback resets the unit before restarting and logs a restart that does not come up', function (string $name) {
+    $this->actingAs($this->user);
+
+    $service = vitoPestFeatureServiceNetworkingTestMemoryDatabase($name);
+
+    SSH::fake('Active: failed');
+
+    $this->postJson(route('services.networking.enable', [
+        'server' => $this->server,
+        'service' => $service->id,
+    ]))->assertNoContent();
+
+    expect(vitoPestFeatureServiceNetworkingTestRestartSequence("{$name}-server"))
+        ->toBe(['restart', 'rollback', 'reset-failed', 'restart']);
+
+    $this->assertDatabaseHas('server_logs', [
+        'server_id' => $this->server->id,
+        'type' => "rollback-{$name}-networking-failed",
+    ]);
+    $this->assertDatabaseHas('server_logs', [
+        'server_id' => $this->server->id,
+        'type' => 'enable-networking-failed',
+    ]);
+})->with('memoryDatabases');
+
+test('password rollback resets the unit before restarting and logs a restart that does not come up', function (string $name) {
+    $this->actingAs($this->user);
+
+    $service = vitoPestFeatureServiceNetworkingTestMemoryDatabase($name);
+    $service->type_data = ['networking' => true];
+    $service->secret = 'existing-secret';
+    $service->save();
+
+    SSH::fake('Active: failed');
+
+    $this->postJson(route('services.networking.secret.regenerate', [
+        'server' => $this->server,
+        'service' => $service->id,
+    ]))->assertNoContent();
+
+    expect(vitoPestFeatureServiceNetworkingTestRestartSequence("{$name}-server"))
+        ->toBe(['restart', 'rollback', 'reset-failed', 'restart']);
+    expect($service->refresh()->secret)->toEqual('existing-secret');
+
+    $this->assertDatabaseHas('server_logs', [
+        'server_id' => $this->server->id,
+        'type' => "rollback-{$name}-secret-failed",
+    ]);
+})->with('memoryDatabases');
+
+test('a failed reset does not stop the networking rollback restart', function () {
+    $this->actingAs($this->user);
+
+    $service = vitoPestFeatureServiceNetworkingTestMemoryDatabase('redis');
+
+    SSH::fake("Active: active\nbind 127.0.0.1")->execWillFail('reset-failed');
+
+    $this->postJson(route('services.networking.enable', [
+        'server' => $this->server,
+        'service' => $service->id,
+    ]))->assertNoContent();
+
+    expect(vitoPestFeatureServiceNetworkingTestRestartSequence('redis-server'))
+        ->toBe(['restart', 'rollback', 'reset-failed', 'restart']);
+
+    $this->assertDatabaseMissing('server_logs', [
+        'server_id' => $this->server->id,
+        'type' => 'rollback-redis-networking-failed',
+    ]);
+});
+
+/**
+ * @return list<string>
+ */
+function vitoPestFeatureServiceNetworkingTestRestartSequence(string $unit): array
+{
+    return collect(SSH::getExecutedCommands())
+        ->map(fn (string $command): ?string => match (true) {
+            str_contains($command, '.vito.bak /etc/') => 'rollback',
+            str_contains($command, "systemctl reset-failed '{$unit}'") => 'reset-failed',
+            str_contains($command, "systemctl restart {$unit}") => 'restart',
+            default => null,
+        })
+        ->filter()
+        ->values()
+        ->all();
+}
+
 function vitoPestFeatureServiceNetworkingTestMemoryDatabase(string $name): Service
 {
     test()->server->services()->where('type', 'memory_database')->delete();
